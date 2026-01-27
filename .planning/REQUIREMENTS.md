@@ -18,9 +18,9 @@ Requirements for initial release. Each maps to roadmap phases.
 
 ### Broker Discovery
 
-- [ ] **DISC-01**: App maintains database of known data brokers (seeded with 50-100)
-- [ ] **DISC-02**: App can discover new data brokers through web search
-- [ ] **DISC-03**: Each broker has stored removal process metadata
+- [x] **DISC-01**: App maintains database of known data brokers (seeded with 50-100)
+- [x] **DISC-02**: App can discover new data brokers through web search
+- [x] **DISC-03**: Each broker has stored removal process metadata
 
 ### AI Analysis
 
@@ -124,9 +124,9 @@ Which phases cover which requirements. Updated during roadmap creation.
 | PROF-04 | Phase 1 | Complete |
 | PROF-05 | Phase 1 | Complete |
 | PROF-06 | Phase 1 | Complete |
-| DISC-01 | Phase 2 | Pending |
-| DISC-02 | Phase 2 | Pending |
-| DISC-03 | Phase 2 | Pending |
+| DISC-01 | Phase 2 | Complete |
+| DISC-02 | Phase 2 | Complete |
+| DISC-03 | Phase 2 | Complete |
 | ANAL-01 | Phase 3 | Pending |
 | ANAL-02 | Phase 3 | Pending |
 | ANAL-03 | Phase 3 | Pending |

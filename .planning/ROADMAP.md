@@ -13,7 +13,7 @@ This roadmap delivers an automated data broker removal system in 8 phases, progr
 Decimal phases appear between their surrounding integers in numeric order.
 
 - [x] **Phase 1: Foundation & Security** - Authentication, encryption, and user profile management
-- [ ] **Phase 2: Broker Discovery** - Data broker database with removal process metadata
+- [x] **Phase 2: Broker Discovery** - Data broker database with removal process metadata
 - [ ] **Phase 3: AI Analysis** - LLM-powered page analysis and removal approach generation
 - [ ] **Phase 4: User Review** - Approval workflow for removal requests
 - [ ] **Phase 5: Submission Engine** - Browser automation and removal request submission
@@ -55,8 +55,8 @@ Plans:
 Plans:
 - [x] 02-01-PLAN.md - Broker database schema, TypeScript types, Zod validation
 - [x] 02-02-PLAN.md - Seed data (50+ brokers), query layer, discovery function, broker list UI
-- [ ] 02-03-PLAN.md - Gap closure: Database seeding migration (INSERT 59 brokers)
-- [ ] 02-04-PLAN.md - Gap closure: Discovery API route and UI button
+- [x] 02-03-PLAN.md - Gap closure: Database seeding migration (INSERT 59 brokers)
+- [x] 02-04-PLAN.md - Gap closure: Discovery API route and UI button
 
 ### Phase 3: AI Analysis
 **Goal**: AI can analyze broker removal pages and propose removal approaches
@@ -166,7 +166,7 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 -> 8
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Foundation & Security | 5/5 | Complete | 2026-01-27 |
-| 2. Broker Discovery | 2/4 | Gap Closure | - |
+| 2. Broker Discovery | 4/4 | Complete | 2026-01-27 |
 | 3. AI Analysis | 0/2 | Not started | - |
 | 4. User Review | 0/2 | Not started | - |
 | 5. Submission Engine | 0/3 | Not started | - |
