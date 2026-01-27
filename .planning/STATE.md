@@ -10,27 +10,27 @@ See: .planning/PROJECT.md (updated 2026-01-27)
 ## Current Position
 
 Phase: 1 of 8 (Foundation & Security)
-Plan: 4 of 4 in current phase
+Plan: 5 of 5 in current phase
 Status: Phase complete
-Last activity: 2026-01-27 - Completed 01-04-PLAN.md (Onboarding Wizard)
+Last activity: 2026-01-27 - Completed 01-05-PLAN.md (Profile View & Documents)
 
-Progress: [████░░░░░░] 16%
+Progress: [█████░░░░░] 20%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 4
+- Total plans completed: 5
 - Average duration: 9 min
-- Total execution time: 0.6 hours
+- Total execution time: 0.75 hours
 
 **By Phase:**
 
 | Phase | Plans | Total | Avg/Plan |
 |-------|-------|-------|----------|
-| 01-foundation-security | 4/4 | 36 min | 9 min |
+| 01-foundation-security | 5/5 | 46 min | 9 min |
 
 **Recent Trend:**
-- Last 5 plans: 01-01 (11 min), 01-02 (14 min), 01-03 (4 min), 01-04 (7 min)
+- Last 5 plans: 01-01 (11 min), 01-02 (14 min), 01-03 (4 min), 01-04 (7 min), 01-05 (10 min)
 - Trend: Stable
 
 *Updated after each plan completion*
@@ -53,6 +53,10 @@ Recent decisions affecting current work:
 - Separate type files for decrypted vs encrypted data
 - User ID as encryption passphrase (consistent across sessions)
 - Zustand persist for wizard state (localStorage)
+- Delete-and-reinsert pattern for updating profile arrays
+- AlertDialog confirmation before all profile edits
+- Documents stored as {userId}/{uuid}.encrypted in Supabase Storage
+- IV prepended to encrypted document blob (first 12 bytes)
 
 ### Pending Todos
 
@@ -61,6 +65,7 @@ Recent decisions affecting current work:
   - `supabase/migrations/001_profiles.sql`
   - `supabase/migrations/002_add_name_ivs.sql`
 - User must configure Google Address Validation API for strict address validation (optional - mock used in dev)
+- User must create Supabase Storage bucket "documents" with private access and RLS policy
 
 ### Blockers/Concerns
 
@@ -71,8 +76,8 @@ Research notes from .planning/research/SUMMARY.md:
 
 ## Session Continuity
 
-Last session: 2026-01-27T02:58:46Z
-Stopped at: Completed 01-04-PLAN.md (Phase 1 complete)
+Last session: 2026-01-27T03:12:05Z
+Stopped at: Completed 01-05-PLAN.md (Phase 1 complete)
 Resume file: None
 
 ---
