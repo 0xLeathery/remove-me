@@ -1,14 +1,20 @@
 /**
  * AI Provider Registry
- * Creates provider instances with decrypted API keys from user settings.
+ * Creates provider instances using app-level API keys from environment variables.
+ *
+ * Configuration via .env.local:
+ *   AI_PROVIDER=anthropic|openai|google|ollama (default: anthropic)
+ *   ANTHROPIC_API_KEY=sk-ant-...
+ *   OPENAI_API_KEY=sk-...
+ *   GOOGLE_GENERATIVE_AI_API_KEY=...
+ *   OLLAMA_BASE_URL=http://localhost:11434 (default)
+ *   AI_MODEL_OVERRIDE=custom-model-name (optional)
  */
 
 import { createAnthropic } from '@ai-sdk/anthropic';
 import { createOpenAI } from '@ai-sdk/openai';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { createOllama } from 'ollama-ai-provider-v2';
-import { decrypt } from '@/lib/crypto/encryption';
-import { deriveKey } from '@/lib/crypto/key-derivation';
 import type { AiProvider } from './types';
 
 // Default models per provider
@@ -19,44 +25,50 @@ const DEFAULT_MODELS: Record<AiProvider, string> = {
   ollama: 'llava:13b', // Vision-capable for screenshot fallback
 };
 
-export interface ProviderConfig {
-  provider: AiProvider;
-  encryptedApiKey: { ciphertext: string; iv: string } | null;
-  userId: string;
-  encryptionSalt: string;
-  ollamaBaseUrl?: string;
-  modelOverride?: string;
+// Environment variable mapping for API keys
+const API_KEY_ENV_VARS: Record<Exclude<AiProvider, 'ollama'>, string> = {
+  anthropic: 'ANTHROPIC_API_KEY',
+  openai: 'OPENAI_API_KEY',
+  google: 'GOOGLE_GENERATIVE_AI_API_KEY',
+};
+
+/**
+ * Gets the configured AI provider from environment.
+ * Defaults to 'anthropic' if not set.
+ */
+export function getConfiguredProvider(): AiProvider {
+  const provider = process.env.AI_PROVIDER as AiProvider | undefined;
+  if (provider && ['anthropic', 'openai', 'google', 'ollama'].includes(provider)) {
+    return provider;
+  }
+  return 'anthropic';
 }
 
 /**
- * Creates an AI provider instance with decrypted API key.
- * Throws if API key is required but not configured.
+ * Creates an AI provider instance using app-level API key from environment.
+ * Throws if required API key is not configured.
  */
-export async function createProvider(config: ProviderConfig) {
-  const {
-    provider,
-    encryptedApiKey,
-    userId,
-    encryptionSalt,
-    ollamaBaseUrl = 'http://localhost:11434',
-  } = config;
+export function createProvider(provider?: AiProvider) {
+  const selectedProvider = provider ?? getConfiguredProvider();
+  const ollamaBaseUrl = process.env.OLLAMA_BASE_URL || 'http://localhost:11434';
 
   // Ollama doesn't require API key
-  if (provider === 'ollama') {
+  if (selectedProvider === 'ollama') {
     return createOllama({ baseURL: ollamaBaseUrl });
   }
 
-  // Other providers require API key
-  if (!encryptedApiKey) {
-    throw new Error(`API key not configured for ${provider}`);
+  // Get API key from environment
+  const envVar = API_KEY_ENV_VARS[selectedProvider];
+  const apiKey = process.env[envVar];
+
+  if (!apiKey) {
+    throw new Error(
+      `API key not configured for ${selectedProvider}. ` +
+      `Set ${envVar} in your environment variables.`
+    );
   }
 
-  // Decrypt API key
-  const saltBytes = base64ToUint8Array(encryptionSalt);
-  const key = await deriveKey(userId, saltBytes);
-  const apiKey = await decrypt(encryptedApiKey, key);
-
-  switch (provider) {
+  switch (selectedProvider) {
     case 'anthropic':
       return createAnthropic({ apiKey });
     case 'openai':
@@ -64,23 +76,20 @@ export async function createProvider(config: ProviderConfig) {
     case 'google':
       return createGoogleGenerativeAI({ apiKey });
     default:
-      throw new Error(`Unknown provider: ${provider}`);
+      throw new Error(`Unknown provider: ${selectedProvider}`);
   }
 }
 
 /**
- * Gets the model instance for a provider.
- * Uses modelOverride if provided, otherwise default model.
+ * Gets the model instance for the configured provider.
+ * Uses AI_MODEL_OVERRIDE env var if set, otherwise default model.
  */
-export function getModel(
-  providerInstance: ReturnType<typeof createAnthropic> | ReturnType<typeof createOpenAI> | ReturnType<typeof createGoogleGenerativeAI> | ReturnType<typeof createOllama>,
-  provider: AiProvider,
-  modelOverride?: string
-) {
-  const modelId = modelOverride || DEFAULT_MODELS[provider];
+export function getModel(provider?: AiProvider) {
+  const selectedProvider = provider ?? getConfiguredProvider();
+  const providerInstance = createProvider(selectedProvider);
+  const modelId = process.env.AI_MODEL_OVERRIDE || DEFAULT_MODELS[selectedProvider];
 
-  // Each provider has different method to get model
-  switch (provider) {
+  switch (selectedProvider) {
     case 'anthropic':
       return (providerInstance as ReturnType<typeof createAnthropic>)(modelId);
     case 'openai':
@@ -90,7 +99,7 @@ export function getModel(
     case 'ollama':
       return (providerInstance as ReturnType<typeof createOllama>)(modelId);
     default:
-      throw new Error(`Unknown provider: ${provider}`);
+      throw new Error(`Unknown provider: ${selectedProvider}`);
   }
 }
 
@@ -101,15 +110,27 @@ export function getDefaultModel(provider: AiProvider): string {
   return DEFAULT_MODELS[provider];
 }
 
-// Helper: base64 to Uint8Array
-function base64ToUint8Array(base64: string): Uint8Array {
-  if (typeof Buffer !== 'undefined') {
-    return new Uint8Array(Buffer.from(base64, 'base64'));
+/**
+ * Checks if the AI provider is properly configured.
+ * Returns { configured: true } or { configured: false, error: string }.
+ */
+export function checkProviderConfig(): { configured: boolean; error?: string; provider?: AiProvider } {
+  const provider = getConfiguredProvider();
+
+  if (provider === 'ollama') {
+    return { configured: true, provider };
   }
-  const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    bytes[i] = binary.charCodeAt(i);
+
+  const envVar = API_KEY_ENV_VARS[provider];
+  const apiKey = process.env[envVar];
+
+  if (!apiKey) {
+    return {
+      configured: false,
+      error: `Missing ${envVar} environment variable`,
+      provider,
+    };
   }
-  return bytes;
+
+  return { configured: true, provider };
 }

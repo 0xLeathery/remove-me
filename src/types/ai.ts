@@ -3,18 +3,6 @@
 export type AiProviderType = 'anthropic' | 'openai' | 'google' | 'ollama';
 export type RemovalMethodType = 'web_form' | 'email' | 'document_upload' | 'phone' | 'mail';
 
-export interface AiSettingsRow {
-  id: string;
-  user_id: string;
-  provider: AiProviderType;
-  encrypted_api_key: string | null;
-  api_key_iv: string | null;
-  ollama_base_url: string | null;
-  model_override: string | null;
-  created_at: string;
-  updated_at: string;
-}
-
 export interface RemovalApproachRow {
   id: string;
   broker_id: string;
