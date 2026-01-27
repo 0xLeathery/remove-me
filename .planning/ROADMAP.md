@@ -33,12 +33,14 @@ Decimal phases appear between their surrounding integers in numeric order.
   3. User can input personal information (name, addresses, phone numbers, emails)
   4. User can upload identity documents for brokers requiring verification
   5. Personal data and documents are encrypted at rest (not readable in database directly)
-**Plans**: TBD
+**Plans**: 5 plans
 
 Plans:
-- [ ] 01-01: TBD
-- [ ] 01-02: TBD
-- [ ] 01-03: TBD
+- [ ] 01-01-PLAN.md - Project setup, Supabase integration, magic link auth flow
+- [ ] 01-02-PLAN.md - TDD encryption module (AES-256-GCM, PBKDF2 key derivation)
+- [ ] 01-03-PLAN.md - Database schema, TypeScript types, Zod validation schemas
+- [ ] 01-04-PLAN.md - Onboarding wizard with address validation and encrypted save
+- [ ] 01-05-PLAN.md - Profile view, inline editing, encrypted document upload
 
 ### Phase 2: Broker Discovery
 **Goal**: App maintains a comprehensive database of data brokers with removal process information
@@ -161,7 +163,7 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 -> 8
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Foundation & Security | 0/3 | Not started | - |
+| 1. Foundation & Security | 0/5 | Planned | - |
 | 2. Broker Discovery | 0/2 | Not started | - |
 | 3. AI Analysis | 0/2 | Not started | - |
 | 4. User Review | 0/2 | Not started | - |
