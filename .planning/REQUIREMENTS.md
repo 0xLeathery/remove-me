@@ -9,12 +9,12 @@ Requirements for initial release. Each maps to roadmap phases.
 
 ### Profile & Security
 
-- [ ] **PROF-01**: User can input personal information (name, addresses, phone numbers, emails)
-- [ ] **PROF-02**: User can upload identity documents for brokers requiring verification
-- [ ] **PROF-03**: Personal data is encrypted at rest with user-specific keys
-- [ ] **PROF-04**: Identity documents are stored in separate encrypted vault
-- [ ] **PROF-05**: User can create account with email and password
-- [ ] **PROF-06**: User session persists across browser refresh
+- [x] **PROF-01**: User can input personal information (name, addresses, phone numbers, emails)
+- [x] **PROF-02**: User can upload identity documents for brokers requiring verification
+- [x] **PROF-03**: Personal data is encrypted at rest with user-specific keys
+- [x] **PROF-04**: Identity documents are stored in separate encrypted vault
+- [x] **PROF-05**: User can create account with email and password
+- [x] **PROF-06**: User session persists across browser refresh
 
 ### Broker Discovery
 
@@ -118,12 +118,12 @@ Which phases cover which requirements. Updated during roadmap creation.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| PROF-01 | Phase 1 | Pending |
-| PROF-02 | Phase 1 | Pending |
-| PROF-03 | Phase 1 | Pending |
-| PROF-04 | Phase 1 | Pending |
-| PROF-05 | Phase 1 | Pending |
-| PROF-06 | Phase 1 | Pending |
+| PROF-01 | Phase 1 | Complete |
+| PROF-02 | Phase 1 | Complete |
+| PROF-03 | Phase 1 | Complete |
+| PROF-04 | Phase 1 | Complete |
+| PROF-05 | Phase 1 | Complete |
+| PROF-06 | Phase 1 | Complete |
 | DISC-01 | Phase 2 | Pending |
 | DISC-02 | Phase 2 | Pending |
 | DISC-03 | Phase 2 | Pending |
