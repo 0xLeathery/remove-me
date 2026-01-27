@@ -10,18 +10,18 @@ See: .planning/PROJECT.md (updated 2026-01-27)
 ## Current Position
 
 Phase: 3 of 8 (AI Analysis)
-Plan: 3 of 4 in current phase
+Plan: 5 of 6 in current phase
 Status: In progress
-Last activity: 2026-01-27 - Completed 03-03-PLAN.md (AI Provider Integration)
+Last activity: 2026-01-27 - Completed 03-05-PLAN.md (AI Analysis Core)
 
-Progress: [███████████░] 34%
+Progress: [██████████████░] 93%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 11
-- Average duration: 7 min
-- Total execution time: 1.2 hours
+- Total plans completed: 14
+- Average duration: 6 min
+- Total execution time: 1.4 hours
 
 **By Phase:**
 
@@ -29,10 +29,10 @@ Progress: [███████████░] 34%
 |-------|-------|-------|----------|
 | 01-foundation-security | 5/5 | 46 min | 9 min |
 | 02-broker-discovery | 4/4 | 18 min | 5 min |
-| 03-ai-analysis | 3/4 | 10 min | 3 min |
+| 03-ai-analysis | 5/6 | 13 min | 3 min |
 
 **Recent Trend:**
-- Last 5 plans: 02-02 (10 min), 02-04 (6 min), 03-01 (2 min), 03-02 (4 min), 03-03 (4 min)
+- Last 5 plans: 02-04 (6 min), 03-01 (2 min), 03-02 (4 min), 03-03 (4 min), 03-05 (3 min)
 - Trend: Consistent, improving
 
 *Updated after each plan completion*
@@ -75,6 +75,7 @@ Recent decisions affecting current work:
 - Form hash excludes CSRF tokens and dynamic hidden fields
 - Preserve existing API key on partial settings update (better UX)
 - Ollama provider works without API key (local deployment)
+- generateObject with Zod schema for AI SDK structured output (not Output.object)
 
 ### Pending Todos
 
@@ -89,6 +90,7 @@ Recent decisions affecting current work:
 - User must create Supabase Storage bucket "documents" with private access and RLS policy
 - User must apply broker seed migration: `supabase/migrations/004_seed_brokers.sql`
 - User must set SERPER_API_KEY in .env.local for broker discovery feature (optional)
+- User must set AI_PROVIDER and corresponding API key env vars for AI analysis
 
 ### Blockers/Concerns
 
@@ -99,9 +101,9 @@ Research notes from .planning/research/SUMMARY.md:
 
 ## Session Continuity
 
-Last session: 2026-01-27T06:09:00Z
-Stopped at: Completed 03-03-PLAN.md
+Last session: 2026-01-27T22:47:00Z
+Stopped at: Completed 03-05-PLAN.md
 Resume file: None
 
 ---
-*Next step: Execute 03-04-PLAN.md (AI Provider Settings UI)*
+*Next step: Execute 03-06-PLAN.md (AI Analysis API Route)*
