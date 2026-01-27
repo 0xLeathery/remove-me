@@ -5,34 +5,34 @@
 See: .planning/PROJECT.md (updated 2026-01-27)
 
 **Core value:** Automated, verified removal of personal information from data brokers
-**Current focus:** Phase 2 - Broker Discovery
+**Current focus:** Phase 2 - Broker Discovery (Complete)
 
 ## Current Position
 
 Phase: 2 of 8 (Broker Discovery)
-Plan: 1 of 2 in current phase
-Status: In progress
-Last activity: 2026-01-27 - Completed 02-01-PLAN.md
+Plan: 2 of 2 in current phase
+Status: Phase complete
+Last activity: 2026-01-27 - Completed 02-02-PLAN.md
 
-Progress: [██████░░░░] 18.75%
+Progress: [███████░░░] 21.9%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 6
+- Total plans completed: 7
 - Average duration: 8 min
-- Total execution time: 0.8 hours
+- Total execution time: 0.9 hours
 
 **By Phase:**
 
 | Phase | Plans | Total | Avg/Plan |
 |-------|-------|-------|----------|
 | 01-foundation-security | 5/5 | 46 min | 9 min |
-| 02-broker-discovery | 1/2 | 2 min | 2 min |
+| 02-broker-discovery | 2/2 | 12 min | 6 min |
 
 **Recent Trend:**
-- Last 5 plans: 01-02 (14 min), 01-03 (4 min), 01-04 (7 min), 01-05 (10 min), 02-01 (2 min)
-- Trend: Improving
+- Last 5 plans: 01-03 (4 min), 01-04 (7 min), 01-05 (10 min), 02-01 (2 min), 02-02 (10 min)
+- Trend: Consistent
 
 *Updated after each plan completion*
 
@@ -61,6 +61,8 @@ Recent decisions affecting current work:
 - Shared RLS for brokers: readable by all authenticated users (not user-specific)
 - Fuzzy search via pg_trgm with configurable similarity threshold
 - Domain as unique constraint to prevent duplicate broker entries
+- React Query for broker data fetching with 5-minute stale time
+- Server-side only for Serper discovery (API key security)
 
 ### Pending Todos
 
@@ -71,19 +73,21 @@ Recent decisions affecting current work:
   - `supabase/migrations/003_brokers.sql`
 - User must configure Google Address Validation API for strict address validation (optional - mock used in dev)
 - User must create Supabase Storage bucket "documents" with private access and RLS policy
+- User must seed brokers table with data from src/lib/brokers/seed-data.ts
+- User must set SERPER_API_KEY in .env.local for broker discovery feature (optional)
 
 ### Blockers/Concerns
 
 Research notes from .planning/research/SUMMARY.md:
-- Phase 2 (Broker Discovery): HIGH research need - per-broker analysis needed for initial 5-10 playbooks
+- Phase 2 (Broker Discovery): COMPLETE - 59 brokers seeded with opt-out metadata
 - Phase 5 (Submission): Anti-bot detection arms race is ongoing concern
 - Phase 8 (California DROP): API documentation not yet public, may need adaptation
 
 ## Session Continuity
 
-Last session: 2026-01-27T03:37:40Z
-Stopped at: Completed 02-01-PLAN.md
+Last session: 2026-01-27T13:50:00Z
+Stopped at: Completed 02-02-PLAN.md (Phase 2 complete)
 Resume file: None
 
 ---
-*Next step: Execute 02-02-PLAN.md*
+*Next step: Execute Phase 03 (Opt-out Tracking)*
