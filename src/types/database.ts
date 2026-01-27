@@ -3,8 +3,11 @@
 export interface ProfileRow {
   id: string
   first_name: string | null
+  first_name_iv: string | null
   last_name: string | null
+  last_name_iv: string | null
   middle_name: string | null
+  middle_name_iv: string | null
   encryption_salt: string
   onboarding_completed: boolean
   created_at: string
