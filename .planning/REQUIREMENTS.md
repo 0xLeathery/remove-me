@@ -118,13 +118,52 @@ Which phases cover which requirements. Updated during roadmap creation.
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| (To be populated by roadmap) | | |
+| PROF-01 | Phase 1 | Pending |
+| PROF-02 | Phase 1 | Pending |
+| PROF-03 | Phase 1 | Pending |
+| PROF-04 | Phase 1 | Pending |
+| PROF-05 | Phase 1 | Pending |
+| PROF-06 | Phase 1 | Pending |
+| DISC-01 | Phase 2 | Pending |
+| DISC-02 | Phase 2 | Pending |
+| DISC-03 | Phase 2 | Pending |
+| ANAL-01 | Phase 3 | Pending |
+| ANAL-02 | Phase 3 | Pending |
+| ANAL-03 | Phase 3 | Pending |
+| ANAL-04 | Phase 3 | Pending |
+| REVW-01 | Phase 4 | Pending |
+| REVW-02 | Phase 4 | Pending |
+| REVW-03 | Phase 4 | Pending |
+| REVW-04 | Phase 4 | Pending |
+| SUBM-01 | Phase 5 | Pending |
+| SUBM-02 | Phase 5 | Pending |
+| SUBM-03 | Phase 5 | Pending |
+| SUBM-04 | Phase 5 | Pending |
+| SUBM-05 | Phase 5 | Pending |
+| VERF-01 | Phase 6 | Pending |
+| VERF-02 | Phase 6 | Pending |
+| VERF-03 | Phase 6 | Pending |
+| VERF-04 | Phase 6 | Pending |
+| DASH-01 | Phase 6 | Pending |
+| DASH-02 | Phase 6 | Pending |
+| DASH-03 | Phase 6 | Pending |
+| DASH-04 | Phase 6 | Pending |
+| MONR-01 | Phase 7 | Pending |
+| MONR-02 | Phase 7 | Pending |
+| MONR-03 | Phase 7 | Pending |
+| FMLY-01 | Phase 8 | Pending |
+| FMLY-02 | Phase 8 | Pending |
+| FMLY-03 | Phase 8 | Pending |
+| FMLY-04 | Phase 8 | Pending |
+| DROP-01 | Phase 8 | Pending |
+| DROP-02 | Phase 8 | Pending |
+| DROP-03 | Phase 8 | Pending |
 
 **Coverage:**
-- v1 requirements: 35 total
-- Mapped to phases: 0
-- Unmapped: 35
+- v1 requirements: 40 total
+- Mapped to phases: 40
+- Unmapped: 0
 
 ---
 *Requirements defined: 2026-01-27*
-*Last updated: 2026-01-27 after initial definition*
+*Last updated: 2026-01-27 after roadmap creation*
