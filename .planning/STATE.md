@@ -10,28 +10,29 @@ See: .planning/PROJECT.md (updated 2026-01-27)
 ## Current Position
 
 Phase: 2 of 8 (Broker Discovery)
-Plan: 0 of 2 in current phase
-Status: Ready to plan
-Last activity: 2026-01-27 - Phase 1 verified and complete
+Plan: 1 of 2 in current phase
+Status: In progress
+Last activity: 2026-01-27 - Completed 02-01-PLAN.md
 
-Progress: [█████░░░░░] 12.5%
+Progress: [██████░░░░] 18.75%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 5
-- Average duration: 9 min
-- Total execution time: 0.75 hours
+- Total plans completed: 6
+- Average duration: 8 min
+- Total execution time: 0.8 hours
 
 **By Phase:**
 
 | Phase | Plans | Total | Avg/Plan |
 |-------|-------|-------|----------|
 | 01-foundation-security | 5/5 | 46 min | 9 min |
+| 02-broker-discovery | 1/2 | 2 min | 2 min |
 
 **Recent Trend:**
-- Last 5 plans: 01-01 (11 min), 01-02 (14 min), 01-03 (4 min), 01-04 (7 min), 01-05 (10 min)
-- Trend: Stable
+- Last 5 plans: 01-02 (14 min), 01-03 (4 min), 01-04 (7 min), 01-05 (10 min), 02-01 (2 min)
+- Trend: Improving
 
 *Updated after each plan completion*
 
@@ -57,6 +58,9 @@ Recent decisions affecting current work:
 - AlertDialog confirmation before all profile edits
 - Documents stored as {userId}/{uuid}.encrypted in Supabase Storage
 - IV prepended to encrypted document blob (first 12 bytes)
+- Shared RLS for brokers: readable by all authenticated users (not user-specific)
+- Fuzzy search via pg_trgm with configurable similarity threshold
+- Domain as unique constraint to prevent duplicate broker entries
 
 ### Pending Todos
 
@@ -64,6 +68,7 @@ Recent decisions affecting current work:
 - User must apply database migrations to Supabase project:
   - `supabase/migrations/001_profiles.sql`
   - `supabase/migrations/002_add_name_ivs.sql`
+  - `supabase/migrations/003_brokers.sql`
 - User must configure Google Address Validation API for strict address validation (optional - mock used in dev)
 - User must create Supabase Storage bucket "documents" with private access and RLS policy
 
@@ -76,9 +81,9 @@ Research notes from .planning/research/SUMMARY.md:
 
 ## Session Continuity
 
-Last session: 2026-01-27T03:12:05Z
-Stopped at: Completed 01-05-PLAN.md (Phase 1 complete)
+Last session: 2026-01-27T03:37:40Z
+Stopped at: Completed 02-01-PLAN.md
 Resume file: None
 
 ---
-*Next step: /gsd:discuss-phase 2*
+*Next step: Execute 02-02-PLAN.md*
