@@ -1,0 +1,130 @@
+# Requirements: DataBrokerRemover
+
+**Defined:** 2026-01-27
+**Core Value:** Automated, verified removal of personal information from data brokers
+
+## v1 Requirements
+
+Requirements for initial release. Each maps to roadmap phases.
+
+### Profile & Security
+
+- [ ] **PROF-01**: User can input personal information (name, addresses, phone numbers, emails)
+- [ ] **PROF-02**: User can upload identity documents for brokers requiring verification
+- [ ] **PROF-03**: Personal data is encrypted at rest with user-specific keys
+- [ ] **PROF-04**: Identity documents are stored in separate encrypted vault
+- [ ] **PROF-05**: User can create account with email and password
+- [ ] **PROF-06**: User session persists across browser refresh
+
+### Broker Discovery
+
+- [ ] **DISC-01**: App maintains database of known data brokers (seeded with 50-100)
+- [ ] **DISC-02**: App can discover new data brokers through web search
+- [ ] **DISC-03**: Each broker has stored removal process metadata
+
+### AI Analysis
+
+- [ ] **ANAL-01**: AI analyzes broker removal pages and identifies form fields
+- [ ] **ANAL-02**: AI proposes removal approach (form fill, email, document upload)
+- [ ] **ANAL-03**: AI provider is configurable (Claude, OpenAI, local LLM)
+- [ ] **ANAL-04**: Approved removal approaches are saved for reuse
+
+### User Review
+
+- [ ] **REVW-01**: User sees proposed removal approach before any submission
+- [ ] **REVW-02**: User can approve individual removal requests
+- [ ] **REVW-03**: User can batch approve multiple requests
+- [ ] **REVW-04**: User can reject/skip specific brokers
+
+### Submission
+
+- [ ] **SUBM-01**: App submits web form removal requests via browser automation
+- [ ] **SUBM-02**: App sends email removal requests
+- [ ] **SUBM-03**: App uploads identity documents when required
+- [ ] **SUBM-04**: App handles multi-step removal workflows
+- [ ] **SUBM-05**: Failed submissions are retried with exponential backoff
+
+### Verification
+
+- [ ] **VERF-01**: App connects to user email to parse confirmation messages
+- [ ] **VERF-02**: App periodically re-checks broker sites to verify data is removed
+- [ ] **VERF-03**: App captures before/after screenshots as proof
+- [ ] **VERF-04**: Verification status is tracked per broker (pending/confirmed/failed)
+
+### Dashboard & Notifications
+
+- [ ] **DASH-01**: User sees status dashboard showing all brokers and their removal status
+- [ ] **DASH-02**: Dashboard shows pending, submitted, confirmed, failed counts
+- [ ] **DASH-03**: User receives notification when removal is confirmed
+- [ ] **DASH-04**: User receives progress report emails (weekly/monthly summary)
+
+### Ongoing Monitoring
+
+- [ ] **MONR-01**: App automatically re-scans on 60-90 day cycles
+- [ ] **MONR-02**: New data appearances trigger new removal workflow
+- [ ] **MONR-03**: User can configure scan frequency
+
+### Family Support
+
+- [ ] **FMLY-01**: Account owner can add family member profiles
+- [ ] **FMLY-02**: Each family member has their own personal data
+- [ ] **FMLY-03**: Family members share the broker database
+- [ ] **FMLY-04**: Dashboard shows status per family member
+
+### California DROP
+
+- [ ] **DROP-01**: App integrates with California DELETE Request platform
+- [ ] **DROP-02**: User can submit single request covering 500+ CA-registered brokers
+- [ ] **DROP-03**: DROP submission status is tracked separately
+
+## v2 Requirements
+
+Deferred to future release. Tracked but not in current roadmap.
+
+### Custom Removals
+
+- **CUST-01**: User can submit sites beyond the standard broker list
+- **CUST-02**: AI analyzes custom sites for removal approach
+
+### International
+
+- **INTL-01**: Support UK data protection removal requests
+- **INTL-02**: Support EU GDPR erasure requests
+- **INTL-03**: Support Canadian PIPEDA requests
+
+### Advanced Features
+
+- **ADVN-01**: Threat severity indicators per broker (spam risk, identity theft risk)
+- **ADVN-02**: Free tier showing exposure without removal
+- **ADVN-03**: Browser extension for secure copy-paste
+
+## Out of Scope
+
+Explicitly excluded. Documented to prevent scope creep.
+
+| Feature | Reason |
+|---------|--------|
+| Social media removal | Platforms don't honor automated requests; requires manual account deletion |
+| 100% removal guarantee | Legally and technically impossible; data reappears |
+| SSN collection | Massive security liability; most brokers don't need it |
+| Credit/dark web monitoring | Scope creep; different domain; well-served by dedicated services |
+| Real-time status updates | Broker responses take days-weeks; wastes resources |
+| Manual agent service | Expensive to scale; AI-first approach instead |
+| Subscription/payment system | Personal use first; add if productizing |
+
+## Traceability
+
+Which phases cover which requirements. Updated during roadmap creation.
+
+| Requirement | Phase | Status |
+|-------------|-------|--------|
+| (To be populated by roadmap) | | |
+
+**Coverage:**
+- v1 requirements: 35 total
+- Mapped to phases: 0
+- Unmapped: 35
+
+---
+*Requirements defined: 2026-01-27*
+*Last updated: 2026-01-27 after initial definition*
