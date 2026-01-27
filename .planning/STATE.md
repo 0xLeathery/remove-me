@@ -5,22 +5,22 @@
 See: .planning/PROJECT.md (updated 2026-01-27)
 
 **Core value:** Automated, verified removal of personal information from data brokers
-**Current focus:** Phase 2 - Broker Discovery (Complete)
+**Current focus:** Phase 3 - AI Analysis (In Progress)
 
 ## Current Position
 
-Phase: 2 of 8 (Broker Discovery)
-Plan: 4 of 4 in current phase (gap closure complete)
-Status: Phase complete (verified)
-Last activity: 2026-01-27 - Completed 02-04-PLAN.md (gap closure)
+Phase: 3 of 8 (AI Analysis)
+Plan: 1 of 4 in current phase
+Status: In progress
+Last activity: 2026-01-27 - Completed 03-01-PLAN.md (AI settings and removal approaches schema)
 
-Progress: [████████░░] 25%
+Progress: [█████████░] 28%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 8
-- Average duration: 8 min
+- Total plans completed: 9
+- Average duration: 7 min
 - Total execution time: 1.0 hours
 
 **By Phase:**
@@ -29,10 +29,11 @@ Progress: [████████░░] 25%
 |-------|-------|-------|----------|
 | 01-foundation-security | 5/5 | 46 min | 9 min |
 | 02-broker-discovery | 4/4 | 18 min | 5 min |
+| 03-ai-analysis | 1/4 | 2 min | 2 min |
 
 **Recent Trend:**
-- Last 5 plans: 01-04 (7 min), 01-05 (10 min), 02-01 (2 min), 02-02 (10 min), 02-04 (6 min)
-- Trend: Consistent
+- Last 5 plans: 01-05 (10 min), 02-01 (2 min), 02-02 (10 min), 02-04 (6 min), 03-01 (2 min)
+- Trend: Consistent, improving
 
 *Updated after each plan completion*
 
@@ -65,6 +66,10 @@ Recent decisions affecting current work:
 - Server-side only for Serper discovery (API key security)
 - API route decrypts profile server-side using same crypto modules as client
 - Optional address used for city/state discovery context
+- One ai_settings row per user (UNIQUE constraint)
+- One active removal_approach per broker (UNIQUE constraint)
+- Shared RLS for removal_approaches (all authenticated can read)
+- Archive to approach_versions on field/action/confidence changes
 
 ### Pending Todos
 
@@ -73,6 +78,8 @@ Recent decisions affecting current work:
   - `supabase/migrations/001_profiles.sql`
   - `supabase/migrations/002_add_name_ivs.sql`
   - `supabase/migrations/003_brokers.sql`
+  - `supabase/migrations/005_ai_settings.sql`
+  - `supabase/migrations/006_removal_approaches.sql`
 - User must configure Google Address Validation API for strict address validation (optional - mock used in dev)
 - User must create Supabase Storage bucket "documents" with private access and RLS policy
 - User must apply broker seed migration: `supabase/migrations/004_seed_brokers.sql`
@@ -87,9 +94,9 @@ Research notes from .planning/research/SUMMARY.md:
 
 ## Session Continuity
 
-Last session: 2026-01-27T14:32:00Z
-Stopped at: Completed 02-04-PLAN.md (gap closure complete)
+Last session: 2026-01-27T05:58:58Z
+Stopped at: Completed 03-01-PLAN.md
 Resume file: None
 
 ---
-*Next step: Plan Phase 03 (AI Analysis)*
+*Next step: Execute 03-02-PLAN.md (AI Provider Integration)*
