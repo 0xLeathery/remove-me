@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import { BrokerList } from '@/components/brokers/BrokerList'
+import { DiscoverButton } from '@/components/brokers/DiscoverButton'
 
 export const metadata = {
   title: 'Data Brokers | DataBrokerRemover',
@@ -41,10 +42,17 @@ export default async function BrokersPage() {
 
       <main className="container mx-auto px-4 py-8">
         <div className="mb-8">
-          <h2 className="text-2xl font-bold tracking-tight">Data Brokers</h2>
-          <p className="text-muted-foreground mt-1">
-            Browse known data brokers and their opt-out processes. Search by name or filter by category and opt-out method.
-          </p>
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+            <div>
+              <h2 className="text-2xl font-bold tracking-tight">Data Brokers</h2>
+              <p className="text-muted-foreground mt-1">
+                Browse known data brokers and their opt-out processes. Search by name or filter by category and opt-out method.
+              </p>
+            </div>
+            <div className="flex-shrink-0">
+              <DiscoverButton />
+            </div>
+          </div>
         </div>
 
         <BrokerList />
