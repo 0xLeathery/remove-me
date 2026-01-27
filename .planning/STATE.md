@@ -75,7 +75,7 @@ Recent decisions affecting current work:
   - `supabase/migrations/003_brokers.sql`
 - User must configure Google Address Validation API for strict address validation (optional - mock used in dev)
 - User must create Supabase Storage bucket "documents" with private access and RLS policy
-- User must seed brokers table with data from src/lib/brokers/seed-data.ts
+- User must apply broker seed migration: `supabase/migrations/004_seed_brokers.sql`
 - User must set SERPER_API_KEY in .env.local for broker discovery feature (optional)
 
 ### Blockers/Concerns
