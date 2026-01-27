@@ -38,10 +38,11 @@ export async function deriveKey(passphrase: string, salt: Uint8Array): Promise<C
   )
 
   // Derive the AES-256-GCM key
+  // Cast salt to BufferSource to satisfy TypeScript strict mode with Web Crypto types
   return crypto.subtle.deriveKey(
     {
       name: 'PBKDF2',
-      salt,
+      salt: salt as unknown as BufferSource,
       iterations: PBKDF2_ITERATIONS,
       hash: 'SHA-256',
     },

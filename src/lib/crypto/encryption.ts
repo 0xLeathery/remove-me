@@ -88,10 +88,11 @@ export async function decrypt(encrypted: EncryptedData, key: CryptoKey): Promise
   const iv = base64ToUint8Array(encrypted.iv)
 
   // Decrypt the ciphertext
+  // Cast to BufferSource to satisfy TypeScript strict mode with Web Crypto types
   const plaintextBuffer = await crypto.subtle.decrypt(
-    { name: 'AES-GCM', iv },
+    { name: 'AES-GCM', iv: iv as unknown as BufferSource },
     key,
-    ciphertext
+    ciphertext as unknown as BufferSource
   )
 
   return decoder.decode(plaintextBuffer)
