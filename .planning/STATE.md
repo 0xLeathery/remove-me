@@ -5,21 +5,21 @@
 See: .planning/PROJECT.md (updated 2026-01-27)
 
 **Core value:** Automated, verified removal of personal information from data brokers
-**Current focus:** Phase 3 - AI Analysis (Complete)
+**Current focus:** Phase 4 - User Review (In Progress)
 
 ## Current Position
 
-Phase: 3 of 8 (AI Analysis)
-Plan: 6 of 6 in current phase
-Status: Phase complete
-Last activity: 2026-01-27 - Completed 03-06-PLAN.md (Analysis API Route)
+Phase: 4 of 8 (User Review)
+Plan: 1 of 3 in current phase
+Status: In progress
+Last activity: 2026-01-28 - Completed 04-01-PLAN.md (Review Workflow Data Layer)
 
-Progress: [███████████████] 100%
+Progress: [████████████████░░░░] 80%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 15
+- Total plans completed: 16
 - Average duration: 6 min
 - Total execution time: 1.5 hours
 
@@ -30,9 +30,10 @@ Progress: [███████████████] 100%
 | 01-foundation-security | 5/5 | 46 min | 9 min |
 | 02-broker-discovery | 4/4 | 18 min | 5 min |
 | 03-ai-analysis | 6/6 | 21 min | 4 min |
+| 04-user-review | 1/3 | 3 min | 3 min |
 
 **Recent Trend:**
-- Last 5 plans: 03-01 (2 min), 03-02 (4 min), 03-03 (4 min), 03-05 (3 min), 03-06 (8 min)
+- Last 5 plans: 03-02 (4 min), 03-03 (4 min), 03-05 (3 min), 03-06 (8 min), 04-01 (3 min)
 - Trend: Consistent
 
 *Updated after each plan completion*
@@ -79,6 +80,9 @@ Recent decisions affecting current work:
 - Archive current approach version before update (maintains full history)
 - Reset is_approved on approach update (changed analysis needs re-verification)
 - Return cached approved approach unless forceReanalyze (avoid redundant LLM calls)
+- Keep is_approved column for backward compatibility; status becomes source of truth
+- Settings created on-demand via upsert pattern, not via trigger
+- Auto-approve threshold constrained to 0.5-1.0 range
 
 ### Pending Todos
 
@@ -89,6 +93,8 @@ Recent decisions affecting current work:
   - `supabase/migrations/003_brokers.sql`
   - `supabase/migrations/005_ai_settings.sql`
   - `supabase/migrations/006_removal_approaches.sql`
+  - `supabase/migrations/007_removal_status.sql`
+  - `supabase/migrations/008_user_settings.sql`
 - User must configure Google Address Validation API for strict address validation (optional - mock used in dev)
 - User must create Supabase Storage bucket "documents" with private access and RLS policy
 - User must apply broker seed migration: `supabase/migrations/004_seed_brokers.sql`
@@ -105,8 +111,8 @@ Research notes from .planning/research/SUMMARY.md:
 ## Session Continuity
 
 Last session: 2026-01-28
-Stopped at: Completed Phase 3 verification
+Stopped at: Completed 04-01-PLAN.md
 Resume file: None
 
 ---
-*Next step: /gsd:discuss-phase 4 or /gsd:plan-phase 4 (User Review)*
+*Next step: Execute 04-02-PLAN.md (Review UI Components)*
