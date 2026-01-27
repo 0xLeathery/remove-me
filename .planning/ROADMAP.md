@@ -50,11 +50,11 @@ Plans:
   1. App displays list of 50-100 known data brokers (seeded database)
   2. App can discover new data brokers through web search
   3. Each broker has stored removal process metadata (form URL, required fields, method)
-**Plans**: TBD
+**Plans**: 2 plans
 
 Plans:
-- [ ] 02-01: TBD
-- [ ] 02-02: TBD
+- [ ] 02-01-PLAN.md - Broker database schema, TypeScript types, Zod validation
+- [ ] 02-02-PLAN.md - Seed data (50+ brokers), query layer, discovery, broker list UI
 
 ### Phase 3: AI Analysis
 **Goal**: AI can analyze broker removal pages and propose removal approaches
@@ -163,8 +163,8 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 -> 8
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Foundation & Security | 5/5 | Complete ✓ | 2026-01-27 |
-| 2. Broker Discovery | 0/2 | Not started | - |
+| 1. Foundation & Security | 5/5 | Complete | 2026-01-27 |
+| 2. Broker Discovery | 0/2 | Planned | - |
 | 3. AI Analysis | 0/2 | Not started | - |
 | 4. User Review | 0/2 | Not started | - |
 | 5. Submission Engine | 0/3 | Not started | - |
