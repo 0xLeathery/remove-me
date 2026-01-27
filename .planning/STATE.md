@@ -5,33 +5,33 @@
 See: .planning/PROJECT.md (updated 2026-01-27)
 
 **Core value:** Automated, verified removal of personal information from data brokers
-**Current focus:** Phase 1 - Foundation & Security
+**Current focus:** Phase 1 - Foundation & Security (COMPLETE)
 
 ## Current Position
 
 Phase: 1 of 8 (Foundation & Security)
-Plan: 2 of 3 in current phase
-Status: In progress
-Last activity: 2026-01-27 - Completed 01-02-PLAN.md (Encryption)
+Plan: 3 of 3 in current phase
+Status: Phase complete
+Last activity: 2026-01-27 - Completed 01-03-PLAN.md (Profile Data Schema)
 
-Progress: [██░░░░░░░░] 8%
+Progress: [███░░░░░░░] 12%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 2
-- Average duration: 12.5 min
-- Total execution time: 0.4 hours
+- Total plans completed: 3
+- Average duration: 10 min
+- Total execution time: 0.5 hours
 
 **By Phase:**
 
 | Phase | Plans | Total | Avg/Plan |
 |-------|-------|-------|----------|
-| 01-foundation-security | 2/3 | 25 min | 12.5 min |
+| 01-foundation-security | 3/3 | 29 min | 9.7 min |
 
 **Recent Trend:**
-- Last 5 plans: 01-01 (11 min), 01-02 (14 min)
-- Trend: Consistent
+- Last 5 plans: 01-01 (11 min), 01-02 (14 min), 01-03 (4 min)
+- Trend: Improving
 
 *Updated after each plan completion*
 
@@ -48,10 +48,14 @@ Recent decisions affecting current work:
 - Web Crypto API for all cryptographic operations (no external crypto libraries)
 - 600k PBKDF2 iterations per OWASP 2023 recommendation
 - Keys extractable for testing purposes
+- Encryption salt stored per-profile, auto-generated on user signup via trigger
+- Count limits enforced at both database (triggers) and application (Zod) layers
+- Separate type files for decrypted vs encrypted data
 
 ### Pending Todos
 
 - User must configure Supabase project before testing auth flow (see 01-01-SUMMARY.md)
+- User must apply database migration (supabase/migrations/001_profiles.sql) to Supabase project
 
 ### Blockers/Concerns
 
@@ -62,9 +66,9 @@ Research notes from .planning/research/SUMMARY.md:
 
 ## Session Continuity
 
-Last session: 2026-01-27T02:42:32Z
-Stopped at: Completed 01-02-PLAN.md
+Last session: 2026-01-27T02:48:48Z
+Stopped at: Completed 01-03-PLAN.md (Phase 1 complete)
 Resume file: None
 
 ---
-*Next step: Execute 01-03-PLAN.md (Profile Data Schema)*
+*Next step: Begin Phase 2 - Broker Discovery*
