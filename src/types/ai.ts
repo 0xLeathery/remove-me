@@ -15,6 +15,9 @@ export interface RemovalApproachRow {
   is_approved: boolean;
   approved_by: string | null;
   approved_at: string | null;
+  status: string;  // Will be cast to RemovalStatus
+  rejected_at: string | null;
+  skipped_at: string | null;
   created_by: string;
   created_at: string;
   updated_at: string;
