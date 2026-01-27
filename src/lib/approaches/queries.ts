@@ -6,6 +6,16 @@
 import { createClient } from '@/lib/supabase/server';
 import type { RemovalApproachRow } from '@/types/ai';
 import { approachRowToApproach, type RemovalApproach } from '@/lib/ai/types';
+import type { RemovalStatus } from '@/types/settings';
+import type { Broker } from '@/lib/brokers/types';
+
+/**
+ * Approach with joined broker data for review queue display.
+ */
+export interface ApproachWithBroker {
+  approach: RemovalApproach;
+  broker: Broker;
+}
 
 /**
  * Finds an approach by broker ID, returning application-level type.
@@ -28,7 +38,7 @@ export async function findApproachByBrokerId(brokerId: string): Promise<RemovalA
 }
 
 /**
- * Lists all pending (unapproved) approaches.
+ * Lists all pending (unapproved) approaches using status field.
  */
 export async function listPendingApproaches(): Promise<RemovalApproach[]> {
   const supabase = await createClient();
@@ -36,7 +46,7 @@ export async function listPendingApproaches(): Promise<RemovalApproach[]> {
   const { data, error } = await supabase
     .from('removal_approaches')
     .select('*')
-    .eq('is_approved', false)
+    .eq('status', 'pending_review')
     .order('created_at', { ascending: false });
 
   if (error || !data) {
@@ -44,6 +54,113 @@ export async function listPendingApproaches(): Promise<RemovalApproach[]> {
   }
 
   return data.map((row) => approachRowToApproach(row as RemovalApproachRow));
+}
+
+/**
+ * Lists approaches with joined broker data, filtered by status.
+ * Orders by confidence DESC for review queue display.
+ */
+export async function listApproachesWithBrokers(
+  status: RemovalStatus | RemovalStatus[]
+): Promise<ApproachWithBroker[]> {
+  const supabase = await createClient();
+
+  let query = supabase
+    .from('removal_approaches')
+    .select(`
+      *,
+      broker:brokers(id, name, domain, opt_out_url, category, opt_out_method, difficulty)
+    `)
+    .order('confidence', { ascending: false });
+
+  if (Array.isArray(status)) {
+    query = query.in('status', status);
+  } else {
+    query = query.eq('status', status);
+  }
+
+  const { data, error } = await query;
+
+  if (error || !data) {
+    return [];
+  }
+
+  return data.map((row) => ({
+    approach: approachRowToApproach(row as RemovalApproachRow),
+    broker: row.broker as Broker,
+  }));
+}
+
+/**
+ * Approves one or more approaches. Returns count of successfully approved.
+ */
+export async function approveApproaches(
+  approachIds: string[],
+  userId: string
+): Promise<{ approved: number; errors: { id: string; error: string }[] }> {
+  const supabase = await createClient();
+  const errors: { id: string; error: string }[] = [];
+  let approved = 0;
+
+  // Use individual updates to track per-item errors
+  for (const id of approachIds) {
+    const { error } = await supabase
+      .from('removal_approaches')
+      .update({
+        status: 'approved',
+        is_approved: true,
+        approved_by: userId,
+        approved_at: new Date().toISOString(),
+      })
+      .eq('id', id);
+
+    if (error) {
+      errors.push({ id, error: error.message });
+    } else {
+      approved++;
+    }
+  }
+
+  return { approved, errors };
+}
+
+/**
+ * Rejects an approach (hides longer, can revisit after cooldown).
+ */
+export async function rejectApproach(approachId: string): Promise<void> {
+  const supabase = await createClient();
+
+  const { error } = await supabase
+    .from('removal_approaches')
+    .update({
+      status: 'rejected',
+      is_approved: false,
+      rejected_at: new Date().toISOString(),
+    })
+    .eq('id', approachId);
+
+  if (error) {
+    throw new Error(`Failed to reject approach: ${error.message}`);
+  }
+}
+
+/**
+ * Skips an approach (can revisit immediately in Skipped tab).
+ */
+export async function skipApproach(approachId: string): Promise<void> {
+  const supabase = await createClient();
+
+  const { error } = await supabase
+    .from('removal_approaches')
+    .update({
+      status: 'skipped',
+      skipped_at: new Date().toISOString(),
+    })
+    .eq('id', approachId);
+
+  if (error) {
+    throw new Error(`Failed to skip approach: ${error.message}`);
+  }
 }
 
 /**
