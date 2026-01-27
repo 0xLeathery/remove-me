@@ -24,10 +24,10 @@ Requirements for initial release. Each maps to roadmap phases.
 
 ### AI Analysis
 
-- [ ] **ANAL-01**: AI analyzes broker removal pages and identifies form fields
-- [ ] **ANAL-02**: AI proposes removal approach (form fill, email, document upload)
-- [ ] **ANAL-03**: AI provider is configurable (Claude, OpenAI, local LLM)
-- [ ] **ANAL-04**: Approved removal approaches are saved for reuse
+- [x] **ANAL-01**: AI analyzes broker removal pages and identifies form fields
+- [x] **ANAL-02**: AI proposes removal approach (form fill, email, document upload)
+- [x] **ANAL-03**: AI provider is configurable (Claude, OpenAI, local LLM)
+- [x] **ANAL-04**: Approved removal approaches are saved for reuse
 
 ### User Review
 
@@ -127,10 +127,10 @@ Which phases cover which requirements. Updated during roadmap creation.
 | DISC-01 | Phase 2 | Complete |
 | DISC-02 | Phase 2 | Complete |
 | DISC-03 | Phase 2 | Complete |
-| ANAL-01 | Phase 3 | Pending |
-| ANAL-02 | Phase 3 | Pending |
-| ANAL-03 | Phase 3 | Pending |
-| ANAL-04 | Phase 3 | Pending |
+| ANAL-01 | Phase 3 | Complete |
+| ANAL-02 | Phase 3 | Complete |
+| ANAL-03 | Phase 3 | Complete |
+| ANAL-04 | Phase 3 | Complete |
 | REVW-01 | Phase 4 | Pending |
 | REVW-02 | Phase 4 | Pending |
 | REVW-03 | Phase 4 | Pending |
