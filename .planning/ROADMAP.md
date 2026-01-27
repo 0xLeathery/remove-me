@@ -67,11 +67,15 @@ Plans:
   2. AI proposes removal approach (form fill, email, document upload) for a broker
   3. User can configure AI provider (switch between Claude, OpenAI, or local LLM)
   4. Approved removal approaches are saved and reused for future requests
-**Plans**: TBD
+**Plans**: 6 plans
 
 Plans:
-- [ ] 03-01: TBD
-- [ ] 03-02: TBD
+- [ ] 03-01-PLAN.md - Database schema and TypeScript types for AI settings and removal approaches
+- [ ] 03-02-PLAN.md - Page capture module (Playwright + Cheerio) for HTML/screenshot extraction
+- [ ] 03-03-PLAN.md - Provider registry with encrypted API key support and settings API
+- [ ] 03-04-PLAN.md - Settings UI for AI provider configuration
+- [ ] 03-05-PLAN.md - Analysis schemas, prompts, and LLM orchestrator
+- [ ] 03-06-PLAN.md - Analysis API endpoint and approach storage layer
 
 ### Phase 4: User Review
 **Goal**: Users review and approve removal approaches before any submission occurs
@@ -167,7 +171,7 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 -> 8
 |-------|----------------|--------|-----------|
 | 1. Foundation & Security | 5/5 | Complete | 2026-01-27 |
 | 2. Broker Discovery | 4/4 | Complete | 2026-01-27 |
-| 3. AI Analysis | 0/2 | Not started | - |
+| 3. AI Analysis | 0/6 | Planned | - |
 | 4. User Review | 0/2 | Not started | - |
 | 5. Submission Engine | 0/3 | Not started | - |
 | 6. Verification & Dashboard | 0/3 | Not started | - |
