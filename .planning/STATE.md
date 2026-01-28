@@ -5,23 +5,23 @@
 See: .planning/PROJECT.md (updated 2026-01-27)
 
 **Core value:** Automated, verified removal of personal information from data brokers
-**Current focus:** Phase 4 - User Review (Complete)
+**Current focus:** Phase 5 - Submission Engine
 
 ## Current Position
 
-Phase: 4 of 8 (User Review)
-Plan: 4 of 4 in current phase
-Status: Phase complete
-Last activity: 2026-01-28 - Completed 04-04-PLAN.md (Review Queue UI)
+Phase: 5 of 8 (Submission Engine)
+Plan: 1 of 6 in current phase
+Status: In progress
+Last activity: 2026-01-28 - Completed 05-01-PLAN.md (Database Schema)
 
-Progress: [███████████████████░] 95%
+Progress: [████████████████████░] 95%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 19
+- Total plans completed: 20
 - Average duration: 5 min
-- Total execution time: 1.8 hours
+- Total execution time: 1.9 hours
 
 **By Phase:**
 
@@ -31,9 +31,10 @@ Progress: [███████████████████░] 95%
 | 02-broker-discovery | 4/4 | 18 min | 5 min |
 | 03-ai-analysis | 6/6 | 21 min | 4 min |
 | 04-user-review | 4/4 | 15 min | 4 min |
+| 05-submission-engine | 1/6 | 4 min | 4 min |
 
 **Recent Trend:**
-- Last 5 plans: 03-06 (8 min), 04-01 (3 min), 04-02 (2 min), 04-03 (3 min), 04-04 (7 min)
+- Last 5 plans: 04-01 (3 min), 04-02 (2 min), 04-03 (3 min), 04-04 (7 min), 05-01 (4 min)
 - Trend: Consistent
 
 *Updated after each plan completion*
@@ -91,6 +92,9 @@ Recent decisions affecting current work:
 - One-click approve/skip without confirmation dialogs per CONTEXT.md
 - Reject button in expanded view to require deliberate action
 - Force dynamic rendering on /review page for React Query with Supabase
+- PostgreSQL enum for submission_status (type safety at database level)
+- UNIQUE(approach_id, user_id) constraint for one submission per approach per user
+- No DELETE RLS policy for submissions (audit preservation)
 
 ### Pending Todos
 
@@ -103,6 +107,7 @@ Recent decisions affecting current work:
   - `supabase/migrations/006_removal_approaches.sql`
   - `supabase/migrations/007_removal_status.sql`
   - `supabase/migrations/008_user_settings.sql`
+  - `supabase/migrations/009_submissions.sql`
 - User must configure Google Address Validation API for strict address validation (optional - mock used in dev)
 - User must create Supabase Storage bucket "documents" with private access and RLS policy
 - User must apply broker seed migration: `supabase/migrations/004_seed_brokers.sql`
@@ -119,8 +124,8 @@ Research notes from .planning/research/SUMMARY.md:
 ## Session Continuity
 
 Last session: 2026-01-28
-Stopped at: Completed 04-04-PLAN.md (Phase 4 complete)
+Stopped at: Completed 05-01-PLAN.md (Database Schema)
 Resume file: None
 
 ---
-*Next step: Begin Phase 5 - Submission (form submission automation)*
+*Next step: Execute 05-02-PLAN.md (Submission Queue)*
