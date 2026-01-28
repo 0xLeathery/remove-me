@@ -104,15 +104,16 @@ Plans:
   3. App uploads identity documents when broker requires verification
   4. App handles multi-step removal workflows (confirmation pages, CAPTCHA guidance)
   5. Failed submissions are automatically retried with exponential backoff
-**Plans**: 6 plans
+**Plans**: 7 plans
 
 Plans:
-- [ ] 05-01-PLAN.md - Database schema (submissions table) and TypeScript types
-- [ ] 05-02-PLAN.md - Inngest setup (client, API route, event types)
-- [ ] 05-03-PLAN.md - Form filler module and submission database queries
-- [ ] 05-04-PLAN.md - Email sender module with Resend and React Email template
-- [ ] 05-05-PLAN.md - CAPTCHA solver and Inngest submission functions
-- [ ] 05-06-PLAN.md - Progress tracking, batch orchestration, and start/cancel APIs
+- [x] 05-01-PLAN.md - Database schema (submissions table) and TypeScript types
+- [x] 05-02-PLAN.md - Inngest setup (client, API route, event types)
+- [x] 05-03-PLAN.md - Form filler module and submission database queries
+- [x] 05-04-PLAN.md - Email sender module with Resend and React Email template
+- [x] 05-05-PLAN.md - CAPTCHA solver and Inngest submission functions
+- [x] 05-06-PLAN.md - Progress tracking, batch orchestration, and start/cancel APIs
+- [ ] 05-07-PLAN.md - Gap closure: Document upload handler and exponential backoff
 
 ### Phase 6: Verification & Dashboard
 **Goal**: App verifies removals actually happened and displays comprehensive status to users
@@ -178,7 +179,7 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 -> 8
 | 2. Broker Discovery | 4/4 | Complete | 2026-01-27 |
 | 3. AI Analysis | 6/6 | Complete | 2026-01-28 |
 | 4. User Review | 4/4 | Complete | 2026-01-28 |
-| 5. Submission Engine | 0/6 | Not started | - |
+| 5. Submission Engine | 6/7 | Gap closure | - |
 | 6. Verification & Dashboard | 0/3 | Not started | - |
 | 7. Ongoing Monitoring | 0/2 | Not started | - |
 | 8. Family & California DROP | 0/3 | Not started | - |
