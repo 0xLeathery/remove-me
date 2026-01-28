@@ -12,6 +12,7 @@ import { createClient } from '@/lib/supabase/server';
 export const submitEmail = inngest.createFunction(
   {
     id: 'submit-email',
+    // Inngest Cloud provides exponential backoff by default for retries
     retries: 3,
     concurrency: {
       limit: 4,

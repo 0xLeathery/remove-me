@@ -14,6 +14,7 @@ import { chromium } from 'playwright';
 export const submitWebForm = inngest.createFunction(
   {
     id: 'submit-web-form',
+    // Inngest Cloud provides exponential backoff by default for retries
     retries: 3,
     concurrency: {
       limit: 4,  // 3-5 concurrent per decisions
