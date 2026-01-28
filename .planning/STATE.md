@@ -10,18 +10,18 @@ See: .planning/PROJECT.md (updated 2026-01-27)
 ## Current Position
 
 Phase: 5 of 8 (Submission Engine)
-Plan: 6 of 6 in current phase
-Status: Phase complete
-Last activity: 2026-01-28 - Completed 05-06-PLAN.md (Progress Tracking & Batch APIs)
+Plan: 7 of 7 in current phase (gap closure plan)
+Status: Phase complete (all gaps closed)
+Last activity: 2026-01-28 - Completed 05-07-PLAN.md (Gap Closure - Document Upload & Backoff)
 
 Progress: [█████████████████████] 100%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 25
+- Total plans completed: 26
 - Average duration: 5 min
-- Total execution time: 2.0 hours
+- Total execution time: 2.1 hours
 
 **By Phase:**
 
@@ -31,10 +31,10 @@ Progress: [█████████████████████] 100%
 | 02-broker-discovery | 4/4 | 18 min | 5 min |
 | 03-ai-analysis | 6/6 | 21 min | 4 min |
 | 04-user-review | 4/4 | 15 min | 4 min |
-| 05-submission-engine | 6/6 | 13 min | 2 min |
+| 05-submission-engine | 7/7 | 19 min | 3 min |
 
 **Recent Trend:**
-- Last 5 plans: 05-01 (4 min), 05-02 (2 min), 05-04 (3 min), 05-03 (2 min), 05-06 (2 min)
+- Last 5 plans: 05-02 (2 min), 05-04 (3 min), 05-03 (2 min), 05-06 (2 min), 05-07 (6 min)
 - Trend: Consistent
 
 *Updated after each plan completion*
@@ -107,6 +107,9 @@ Recent decisions affecting current work:
 - User concurrency limit of 1 batch at a time per user
 - Only approved approaches can be submitted
 - Cancel only affects pending/submitting status
+- Service role client for Inngest functions (cookie-based auth not available)
+- Base64 encode documents between Inngest steps (ArrayBuffer not serializable)
+- Inngest Cloud handles exponential backoff by default (SDK v3.x retries is just a number)
 
 ### Pending Todos
 
@@ -128,6 +131,7 @@ Recent decisions affecting current work:
 - User must set RESEND_API_KEY in .env.local for email submission feature
 - User must configure sending domain in Resend Dashboard (or use onboarding.resend.dev for testing)
 - User must set CAPTCHA_API_KEY in .env.local for 2captcha CAPTCHA solving (optional)
+- User must set SUPABASE_SERVICE_ROLE_KEY in .env.local for admin operations (Inngest functions)
 
 ### Blockers/Concerns
 
@@ -139,8 +143,8 @@ Research notes from .planning/research/SUMMARY.md:
 ## Session Continuity
 
 Last session: 2026-01-28
-Stopped at: Completed 05-06-PLAN.md (Progress Tracking & Batch APIs)
+Stopped at: Completed 05-07-PLAN.md (Gap Closure - Document Upload & Backoff)
 Resume file: None
 
 ---
-*Next step: Phase 5 complete. Begin Phase 6 planning.*
+*Next step: Phase 5 complete with all gaps closed. Begin Phase 6 planning.*
