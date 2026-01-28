@@ -19,7 +19,7 @@ Progress: [████████████████████░] 96%
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 23
+- Total plans completed: 24
 - Average duration: 5 min
 - Total execution time: 2.0 hours
 
@@ -31,10 +31,10 @@ Progress: [████████████████████░] 96%
 | 02-broker-discovery | 4/4 | 18 min | 5 min |
 | 03-ai-analysis | 6/6 | 21 min | 4 min |
 | 04-user-review | 4/4 | 15 min | 4 min |
-| 05-submission-engine | 4/6 | 9 min | 2 min |
+| 05-submission-engine | 4/6 | 11 min | 3 min |
 
 **Recent Trend:**
-- Last 5 plans: 04-03 (3 min), 04-04 (7 min), 05-01 (4 min), 05-02 (2 min), 05-04 (3 min)
+- Last 5 plans: 04-04 (7 min), 05-01 (4 min), 05-02 (2 min), 05-04 (3 min), 05-03 (2 min)
 - Trend: Consistent
 
 *Updated after each plan completion*
@@ -98,6 +98,9 @@ Recent decisions affecting current work:
 - Inline HTML for email simplicity with React Email template for future enhancement
 - Reply-to tracking@removeapp.com for broker response aggregation
 - Plain text email fallback for maximum client compatibility
+- Fresh browser instance per form submission request (serverless-safe)
+- CAPTCHA detection before filling fields (avoid wasted effort)
+- Human-like delays 100-400ms between fields (bot evasion)
 
 ### Pending Todos
 
@@ -129,7 +132,7 @@ Research notes from .planning/research/SUMMARY.md:
 ## Session Continuity
 
 Last session: 2026-01-28
-Stopped at: Completed 05-04-PLAN.md (Email Sender Module)
+Stopped at: Completed 05-03-PLAN.md (Form Filler Module)
 Resume file: None
 
 ---
