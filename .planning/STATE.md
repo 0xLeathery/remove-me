@@ -46,6 +46,9 @@ Progress: [█████████████████████] 100%
 Decisions are logged in PROJECT.md Key Decisions table.
 Recent decisions affecting current work:
 
+- Lazy CAPTCHA solver instantiation for serverless compatibility
+- 4 concurrent submissions per user, 10s per-broker throttle
+- CAPTCHA solving as separate Inngest step for failure isolation
 - Used @supabase/ssr patterns from official docs for Next.js App Router compatibility
 - POST method for logout route to prevent CSRF via link injection
 - Middleware matches specific protected paths rather than global pattern
@@ -124,6 +127,7 @@ Recent decisions affecting current work:
 - User must set AI_PROVIDER and corresponding API key env vars for AI analysis
 - User must set RESEND_API_KEY in .env.local for email submission feature
 - User must configure sending domain in Resend Dashboard (or use onboarding.resend.dev for testing)
+- User must set CAPTCHA_API_KEY in .env.local for 2captcha CAPTCHA solving (optional)
 
 ### Blockers/Concerns
 
