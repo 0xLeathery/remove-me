@@ -31,10 +31,10 @@ Requirements for initial release. Each maps to roadmap phases.
 
 ### User Review
 
-- [ ] **REVW-01**: User sees proposed removal approach before any submission
-- [ ] **REVW-02**: User can approve individual removal requests
-- [ ] **REVW-03**: User can batch approve multiple requests
-- [ ] **REVW-04**: User can reject/skip specific brokers
+- [x] **REVW-01**: User sees proposed removal approach before any submission
+- [x] **REVW-02**: User can approve individual removal requests
+- [x] **REVW-03**: User can batch approve multiple requests
+- [x] **REVW-04**: User can reject/skip specific brokers
 
 ### Submission
 
@@ -131,10 +131,10 @@ Which phases cover which requirements. Updated during roadmap creation.
 | ANAL-02 | Phase 3 | Complete |
 | ANAL-03 | Phase 3 | Complete |
 | ANAL-04 | Phase 3 | Complete |
-| REVW-01 | Phase 4 | Pending |
-| REVW-02 | Phase 4 | Pending |
-| REVW-03 | Phase 4 | Pending |
-| REVW-04 | Phase 4 | Pending |
+| REVW-01 | Phase 4 | Complete |
+| REVW-02 | Phase 4 | Complete |
+| REVW-03 | Phase 4 | Complete |
+| REVW-04 | Phase 4 | Complete |
 | SUBM-01 | Phase 5 | Pending |
 | SUBM-02 | Phase 5 | Pending |
 | SUBM-03 | Phase 5 | Pending |

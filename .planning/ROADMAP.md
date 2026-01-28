@@ -15,7 +15,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 1: Foundation & Security** - Authentication, encryption, and user profile management
 - [x] **Phase 2: Broker Discovery** - Data broker database with removal process metadata
 - [x] **Phase 3: AI Analysis** - LLM-powered page analysis and removal approach generation
-- [ ] **Phase 4: User Review** - Approval workflow for removal requests
+- [x] **Phase 4: User Review** - Approval workflow for removal requests
 - [ ] **Phase 5: Submission Engine** - Browser automation and removal request submission
 - [ ] **Phase 6: Verification & Dashboard** - Email parsing, site re-checks, and status UI
 - [ ] **Phase 7: Ongoing Monitoring** - Recurring scans and reappearance handling
@@ -89,10 +89,10 @@ Plans:
 **Plans**: 4 plans
 
 Plans:
-- [ ] 04-01-PLAN.md - Database schema (removal_status enum, user_settings table) and TypeScript types
-- [ ] 04-02-PLAN.md - Settings API (GET/PATCH /api/settings with upsert pattern)
-- [ ] 04-03-PLAN.md - Approval API routes (approve, reject, skip endpoints)
-- [ ] 04-04-PLAN.md - Review queue UI (ApproachCard, ReviewQueue, /review page)
+- [x] 04-01-PLAN.md - Database schema (removal_status enum, user_settings table) and TypeScript types
+- [x] 04-02-PLAN.md - Settings API (GET/PATCH /api/settings with upsert pattern)
+- [x] 04-03-PLAN.md - Approval API routes (approve, reject, skip endpoints)
+- [x] 04-04-PLAN.md - Review queue UI (ApproachCard, ReviewQueue, /review page)
 
 ### Phase 5: Submission Engine
 **Goal**: App submits approved removal requests via browser automation, email, or document upload
@@ -174,7 +174,7 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 -> 8
 | 1. Foundation & Security | 5/5 | Complete | 2026-01-27 |
 | 2. Broker Discovery | 4/4 | Complete | 2026-01-27 |
 | 3. AI Analysis | 6/6 | Complete | 2026-01-28 |
-| 4. User Review | 0/4 | Not started | - |
+| 4. User Review | 4/4 | Complete | 2026-01-28 |
 | 5. Submission Engine | 0/3 | Not started | - |
 | 6. Verification & Dashboard | 0/3 | Not started | - |
 | 7. Ongoing Monitoring | 0/2 | Not started | - |
