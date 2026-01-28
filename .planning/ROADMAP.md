@@ -16,7 +16,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 2: Broker Discovery** - Data broker database with removal process metadata
 - [x] **Phase 3: AI Analysis** - LLM-powered page analysis and removal approach generation
 - [x] **Phase 4: User Review** - Approval workflow for removal requests
-- [ ] **Phase 5: Submission Engine** - Browser automation and removal request submission
+- [x] **Phase 5: Submission Engine** - Browser automation and removal request submission
 - [ ] **Phase 6: Verification & Dashboard** - Email parsing, site re-checks, and status UI
 - [ ] **Phase 7: Ongoing Monitoring** - Recurring scans and reappearance handling
 - [ ] **Phase 8: Family & California DROP** - Multi-profile support and regulatory integration
@@ -113,7 +113,7 @@ Plans:
 - [x] 05-04-PLAN.md - Email sender module with Resend and React Email template
 - [x] 05-05-PLAN.md - CAPTCHA solver and Inngest submission functions
 - [x] 05-06-PLAN.md - Progress tracking, batch orchestration, and start/cancel APIs
-- [ ] 05-07-PLAN.md - Gap closure: Document upload handler and exponential backoff
+- [x] 05-07-PLAN.md - Gap closure: Document upload handler and exponential backoff
 
 ### Phase 6: Verification & Dashboard
 **Goal**: App verifies removals actually happened and displays comprehensive status to users
@@ -179,7 +179,7 @@ Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 -> 8
 | 2. Broker Discovery | 4/4 | Complete | 2026-01-27 |
 | 3. AI Analysis | 6/6 | Complete | 2026-01-28 |
 | 4. User Review | 4/4 | Complete | 2026-01-28 |
-| 5. Submission Engine | 6/7 | Gap closure | - |
+| 5. Submission Engine | 7/7 | Complete | 2026-01-28 |
 | 6. Verification & Dashboard | 0/3 | Not started | - |
 | 7. Ongoing Monitoring | 0/2 | Not started | - |
 | 8. Family & California DROP | 0/3 | Not started | - |

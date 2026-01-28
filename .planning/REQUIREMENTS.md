@@ -38,11 +38,11 @@ Requirements for initial release. Each maps to roadmap phases.
 
 ### Submission
 
-- [ ] **SUBM-01**: App submits web form removal requests via browser automation
-- [ ] **SUBM-02**: App sends email removal requests
-- [ ] **SUBM-03**: App uploads identity documents when required
-- [ ] **SUBM-04**: App handles multi-step removal workflows
-- [ ] **SUBM-05**: Failed submissions are retried with exponential backoff
+- [x] **SUBM-01**: App submits web form removal requests via browser automation
+- [x] **SUBM-02**: App sends email removal requests
+- [x] **SUBM-03**: App uploads identity documents when required
+- [x] **SUBM-04**: App handles multi-step removal workflows
+- [x] **SUBM-05**: Failed submissions are retried with exponential backoff
 
 ### Verification
 
@@ -135,11 +135,11 @@ Which phases cover which requirements. Updated during roadmap creation.
 | REVW-02 | Phase 4 | Complete |
 | REVW-03 | Phase 4 | Complete |
 | REVW-04 | Phase 4 | Complete |
-| SUBM-01 | Phase 5 | Pending |
-| SUBM-02 | Phase 5 | Pending |
-| SUBM-03 | Phase 5 | Pending |
-| SUBM-04 | Phase 5 | Pending |
-| SUBM-05 | Phase 5 | Pending |
+| SUBM-01 | Phase 5 | Complete |
+| SUBM-02 | Phase 5 | Complete |
+| SUBM-03 | Phase 5 | Complete |
+| SUBM-04 | Phase 5 | Complete |
+| SUBM-05 | Phase 5 | Complete |
 | VERF-01 | Phase 6 | Pending |
 | VERF-02 | Phase 6 | Pending |
 | VERF-03 | Phase 6 | Pending |
