@@ -10,18 +10,18 @@ See: .planning/PROJECT.md (updated 2026-01-27)
 ## Current Position
 
 Phase: 5 of 8 (Submission Engine)
-Plan: 2 of 6 in current phase
+Plan: 4 of 6 in current phase
 Status: In progress
-Last activity: 2026-01-28 - Completed 05-02-PLAN.md (Inngest Setup)
+Last activity: 2026-01-28 - Completed 05-04-PLAN.md (Email Sender Module)
 
-Progress: [████████████████████░] 95%
+Progress: [████████████████████░] 96%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 21
+- Total plans completed: 23
 - Average duration: 5 min
-- Total execution time: 1.9 hours
+- Total execution time: 2.0 hours
 
 **By Phase:**
 
@@ -31,10 +31,10 @@ Progress: [████████████████████░] 95%
 | 02-broker-discovery | 4/4 | 18 min | 5 min |
 | 03-ai-analysis | 6/6 | 21 min | 4 min |
 | 04-user-review | 4/4 | 15 min | 4 min |
-| 05-submission-engine | 2/6 | 6 min | 3 min |
+| 05-submission-engine | 4/6 | 9 min | 2 min |
 
 **Recent Trend:**
-- Last 5 plans: 04-02 (2 min), 04-03 (3 min), 04-04 (7 min), 05-01 (4 min), 05-02 (2 min)
+- Last 5 plans: 04-03 (3 min), 04-04 (7 min), 05-01 (4 min), 05-02 (2 min), 05-04 (3 min)
 - Trend: Consistent
 
 *Updated after each plan completion*
@@ -95,6 +95,9 @@ Recent decisions affecting current work:
 - PostgreSQL enum for submission_status (type safety at database level)
 - UNIQUE(approach_id, user_id) constraint for one submission per approach per user
 - No DELETE RLS policy for submissions (audit preservation)
+- Inline HTML for email simplicity with React Email template for future enhancement
+- Reply-to tracking@removeapp.com for broker response aggregation
+- Plain text email fallback for maximum client compatibility
 
 ### Pending Todos
 
@@ -113,6 +116,8 @@ Recent decisions affecting current work:
 - User must apply broker seed migration: `supabase/migrations/004_seed_brokers.sql`
 - User must set SERPER_API_KEY in .env.local for broker discovery feature (optional)
 - User must set AI_PROVIDER and corresponding API key env vars for AI analysis
+- User must set RESEND_API_KEY in .env.local for email submission feature
+- User must configure sending domain in Resend Dashboard (or use onboarding.resend.dev for testing)
 
 ### Blockers/Concerns
 
@@ -124,8 +129,8 @@ Research notes from .planning/research/SUMMARY.md:
 ## Session Continuity
 
 Last session: 2026-01-28
-Stopped at: Completed 05-02-PLAN.md (Inngest Setup)
+Stopped at: Completed 05-04-PLAN.md (Email Sender Module)
 Resume file: None
 
 ---
-*Next step: Execute 05-03-PLAN.md (Web Form Submission)*
+*Next step: Execute 05-05-PLAN.md (Submission Orchestrator)*
