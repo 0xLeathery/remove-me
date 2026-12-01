@@ -2,6 +2,7 @@
 
 import { useActionState, useState } from 'react'
 import { Copy, Download } from 'lucide-react'
+import { ScriptFields } from '@/components/forms/script-fields'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -124,42 +125,45 @@ export function RegulatorSheet({
           <li key={section.id} data-testid="regulator-section" data-section={section.id} className="rounded-lg border p-4 text-sm">
             <h2 className="font-semibold">{section.heading}</h2>
             {section.editable && !lodged ? (
-              <form action={saveAction} method="post" className="mt-2 space-y-2" onSubmit={() => setDirty(false)}>
+              <form action={saveAction} method="post" className="mt-2" onSubmit={() => setDirty(false)}>
                 <input type="hidden" name="id" value={id} />
                 <input type="hidden" name="today" value={today} />
-                <Label htmlFor="outcome" className="sr-only">
-                  {section.heading}
-                </Label>
-                <textarea
-                  id="outcome"
-                  name="outcome"
-                  rows={4}
-                  maxLength={outcomeMaxLength}
-                  data-testid="section-text"
-                  className="border-input focus-visible:border-ring focus-visible:ring-ring/50 w-full rounded-md border bg-transparent px-3 py-2 text-sm shadow-xs outline-none focus-visible:ring-[3px]"
-                  value={outcome}
-                  onChange={(event) => {
-                    setOutcome(event.target.value)
-                    setDirty(true)
-                    noteTyping()
-                  }}
-                />
-                <p className="text-muted-foreground text-xs">
-                  Change this to say what you want. What is in the box is what gets copied. Empty it and
-                  save to go back to the wording this app suggests.
-                </p>
-                <div className="flex flex-wrap items-center gap-3">
-                  <Button type="submit" variant="outline" size="sm" disabled={saving || !hydrated}>
-                    {saving ? 'Saving…' : 'Save the outcome'}
-                  </Button>
-                  <CopyValueButton value={outcome} what={section.heading} />
-                  <span role="status" aria-live="polite" className="text-xs">
-                    {!saving && !dirty && saveState.saved ? 'Saved.' : ''}
-                  </span>
-                  <span role="alert" aria-live="assertive" className="text-destructive text-xs">
-                    {!saving && !dirty ? saveState.error : ''}
-                  </span>
-                </div>
+                {/* Off until the page's scripts have loaded: the box is filled in by script. */}
+                <ScriptFields label={section.heading} className="space-y-2">
+                  <Label htmlFor="outcome" className="sr-only">
+                    {section.heading}
+                  </Label>
+                  <textarea
+                    id="outcome"
+                    name="outcome"
+                    rows={4}
+                    maxLength={outcomeMaxLength}
+                    data-testid="section-text"
+                    className="border-input focus-visible:border-ring focus-visible:ring-ring/50 w-full rounded-md border bg-transparent px-3 py-2 text-sm shadow-xs outline-none focus-visible:ring-[3px]"
+                    value={outcome}
+                    onChange={(event) => {
+                      setOutcome(event.target.value)
+                      setDirty(true)
+                      noteTyping()
+                    }}
+                  />
+                  <p className="text-muted-foreground text-xs">
+                    Change this to say what you want. What is in the box is what gets copied. Empty it and
+                    save to go back to the wording this app suggests.
+                  </p>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <Button type="submit" variant="outline" size="sm" disabled={saving || !hydrated}>
+                      {saving ? 'Saving…' : 'Save the outcome'}
+                    </Button>
+                    <CopyValueButton value={outcome} what={section.heading} />
+                    <span role="status" aria-live="polite" className="text-xs">
+                      {!saving && !dirty && saveState.saved ? 'Saved.' : ''}
+                    </span>
+                    <span role="alert" aria-live="assertive" className="text-destructive text-xs">
+                      {!saving && !dirty ? saveState.error : ''}
+                    </span>
+                  </div>
+                </ScriptFields>
               </form>
             ) : (
               <>
@@ -197,8 +201,10 @@ export function RegulatorSheet({
         <form action={lodgeAction} method="post">
           <input type="hidden" name="id" value={id} />
           <input type="hidden" name="today" value={today} />
-          <fieldset className="rounded-xl border p-6">
-            <legend className="px-2 text-sm font-semibold">After you have lodged it</legend>
+          <ScriptFields labelledBy="lodged-legend" className="rounded-xl border p-6">
+            <legend id="lodged-legend" className="px-2 text-sm font-semibold">
+              After you have lodged it
+            </legend>
             <p className="text-muted-foreground text-sm">
               This app lodges nothing. Lodge the complaint yourself through the {regulator}’s form, then
               record the date here.
@@ -222,7 +228,7 @@ export function RegulatorSheet({
             <p role="alert" aria-live="assertive" className="text-destructive mt-3 min-h-5 text-sm">
               {!lodging ? lodgeState.error : ''}
             </p>
-          </fieldset>
+          </ScriptFields>
         </form>
       )}
     </div>

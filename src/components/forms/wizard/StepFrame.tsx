@@ -1,6 +1,7 @@
 'use client'
 
 import type { FieldValues, UseFormReturn } from 'react-hook-form'
+import { ScriptFields } from '@/components/forms/script-fields'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Form } from '@/components/ui/form'
@@ -59,16 +60,14 @@ export function StepFrame<Values extends FieldValues>({
           >
             {/*
               Off until the page's scripts have loaded, like the button
-              below. These boxes are filled in by script: what is typed
-              into one before the script runs is unknown to it, and it
-              writes its own empty value back over the entry (a name typed
-              the instant the wizard appeared was lost that way). Only the
-              first step is ever in the server's HTML; later steps are
-              drawn by the script and are on from the start.
+              below (see `ScriptFields`: these boxes are filled in by
+              script, and a name typed the instant the wizard appeared was
+              lost). Only the first step is ever in the server's HTML;
+              later steps are drawn by the script and are on from the start.
             */}
-            <fieldset disabled={!hydrated} className="min-w-0 space-y-6">
+            <ScriptFields label={title} className="space-y-6">
               {children}
-            </fieldset>
+            </ScriptFields>
             <div className="flex justify-between pt-2">
               {onBack ? (
                 <Button type="button" variant="outline" onClick={() => onBack(form.getValues())}>

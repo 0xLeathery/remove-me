@@ -1,6 +1,7 @@
 'use client'
 
 import { useActionState, useState } from 'react'
+import { ScriptFields } from '@/components/forms/script-fields'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -54,7 +55,7 @@ export function ActionDone({
     <form action={markAction} method="post" className="mt-4">
       <input type="hidden" name="action" value={actionId} />
       <input type="hidden" name="today" value={today} />
-      <div className="flex flex-wrap items-end gap-3">
+      <ScriptFields label={`Record that you have done this: ${title}`} className="flex flex-wrap items-end gap-3">
         <div className="space-y-2">
           <Label htmlFor={`done-${actionId}`}>Date you did it</Label>
           <Input
@@ -69,7 +70,7 @@ export function ActionDone({
         <Button type="submit" variant="outline" disabled={marking || !hydrated} aria-label={`I’ve done this: ${title}`}>
           {marking ? 'Recording…' : 'I’ve done this'}
         </Button>
-      </div>
+      </ScriptFields>
       <p role="alert" aria-live="assertive" className="text-destructive mt-2 min-h-5 text-sm">
         {!marking ? markState.error : ''}
       </p>

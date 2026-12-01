@@ -1,6 +1,7 @@
 'use client'
 
 import { useActionState, useState } from 'react'
+import { ScriptFields } from '@/components/forms/script-fields'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -20,7 +21,8 @@ const initialState: LetterState = {}
  * stands; the server checks again.
  *
  * The page gives this form a new `key` after each recorded event, so it
- * starts empty again.
+ * starts empty again. Its boxes are off until the page's scripts have
+ * loaded (`ScriptFields`).
  */
 export function ReplyForm({
   id,
@@ -48,8 +50,10 @@ export function ReplyForm({
     <form action={formAction} method="post" className="mt-4 max-w-2xl">
       <input type="hidden" name="id" value={id} />
       <input type="hidden" name="today" value={today} />
-      <fieldset className="rounded-xl border p-6">
-        <legend className="px-2 text-sm font-semibold">Record what happened</legend>
+      <ScriptFields labelledBy="reply-legend" className="rounded-xl border p-6">
+        <legend id="reply-legend" className="px-2 text-sm font-semibold">
+          Record what happened
+        </legend>
         <p className="text-muted-foreground text-sm">
           This only records it here, so you can see where the request stands. It tells the broker nothing.
         </p>
@@ -110,7 +114,7 @@ export function ReplyForm({
         <p role="alert" aria-live="assertive" className="text-destructive mt-3 min-h-5 text-sm">
           {!pending ? state.error : ''}
         </p>
-      </fieldset>
+      </ScriptFields>
     </form>
   )
 }
