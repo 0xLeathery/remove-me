@@ -16,6 +16,12 @@ const nextConfig: NextConfig = {
   },
   // Stops `next dev` writing an AGENTS.md into the repository root.
   agentRules: false,
+  // Stops `next dev` and `next build` asking registry.npmjs.org for newer
+  // Next.js versions (the upgrade reminder). The documented commands should
+  // make no network calls; advisories are watched through `npm audit`.
+  experimental: {
+    agentUpgrade: false,
+  },
   // `next dev` prints every server action call with its arguments. Form data
   // is not shown today, but a plain argument would be: keep it all out of
   // the terminal.

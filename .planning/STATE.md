@@ -47,7 +47,7 @@ Updated: 2026-12-01
 | Four `console.error` calls log raw error objects when a profile save fails (components not mounted today) | `src/components/profile/{Name,Addresses,Phones,Emails}Card.tsx` | M2 |
 | Old broker types (`californiaRegistered`, DB row mappers), list components and `seed-data.ts` are unused; the registry replaced them | `src/lib/brokers/*`, `src/components/brokers/*`, `src/lib/validation/broker-schemas.ts` | M2 (remove) |
 | No rate limit on unlock attempts beyond the cost of scrypt | `src/lib/vault/core.ts` | M4 |
-| `npm run dev` and `npm run build` now run Next.js through `scripts/next.mjs`, which sets `NEXT_TELEMETRY_DISABLED=1`; running `npx next ...` directly skips it. Separately, `next dev` and `next build` (16.4) ask registry.npmjs.org for the newest Next.js version (the upgrade reminder), which that variable does not turn off; the docs name `experimental.agentUpgrade: false` as its switch. The running app itself makes no network calls | `scripts/next.mjs`, `next.config.ts` | M4 (decide) |
+| `npm run dev` and `npm run build` now run Next.js through `scripts/next.mjs`, which sets `NEXT_TELEMETRY_DISABLED=1`; running `npx next ...` directly skips it. Separately, `next dev` and `next build` (16.4) ask registry.npmjs.org for the newest Next.js version (the upgrade reminder), which that variable does not turn off; `experimental.agentUpgrade: false` in `next.config.ts` now disables the reminder. Because that also silences Next's security-advisory prompt, CI should gain an `npm audit` step. The running app itself makes no network calls | `scripts/next.mjs`, `next.config.ts` | M4 (add `npm audit` to CI) |
 
 ## Environment notes
 
