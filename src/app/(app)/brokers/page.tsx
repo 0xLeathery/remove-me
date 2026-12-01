@@ -35,8 +35,13 @@ function ChannelDetails({ channel }: { channel: Channel }) {
           {channel.url}
         </a>
       </p>
-      {channel.form_fields.length > 0 && (
-        <p className="text-muted-foreground mt-1">The form asks for: {channel.form_fields.join(', ')}.</p>
+      {channel.form_fields ? (
+        <p className="text-muted-foreground mt-1">
+          The form asks for:{' '}
+          {channel.form_fields.map((field) => (field.required ? `${field.label} (required)` : field.label)).join(', ')}.
+        </p>
+      ) : (
+        <p className="text-muted-foreground mt-1">The fields of this form have not been recorded.</p>
       )}
     </div>
   )
@@ -94,26 +99,30 @@ function BrokerItem({ broker, hasProfile }: { broker: BrokerEntry; hasProfile: b
           )}
           <div className="sm:col-span-2">
             <dt className="text-muted-foreground text-xs tracking-wide uppercase">Where these details come from</dt>
-            <dd className="mt-1 space-y-1">
-              <p>
-                Last verified{' '}
-                <time dateTime={broker.verification.last_verified}>
-                  {formatLongDate(broker.verification.last_verified)}
-                </time>
-                . {broker.verification.method}
-              </p>
-              <p>
-                Source:{' '}
-                <a
-                  href={broker.verification.source_url}
-                  target="_blank"
-                  rel="noreferrer noopener"
-                  className={externalLink}
-                >
-                  {broker.verification.source_url}
-                </a>
-              </p>
-            </dd>
+            {broker.verification.status === 'verified' ? (
+              <dd className="mt-1 space-y-1">
+                <p>
+                  Last verified{' '}
+                  <time dateTime={broker.verification.last_verified}>
+                    {formatLongDate(broker.verification.last_verified)}
+                  </time>
+                  . {broker.verification.method}
+                </p>
+                <p>
+                  Source:{' '}
+                  <a
+                    href={broker.verification.source_url}
+                    target="_blank"
+                    rel="noreferrer noopener"
+                    className={externalLink}
+                  >
+                    {broker.verification.source_url}
+                  </a>
+                </p>
+              </dd>
+            ) : (
+              <dd className="mt-1">Not verified. {broker.verification.origin}</dd>
+            )}
           </div>
         </dl>
 

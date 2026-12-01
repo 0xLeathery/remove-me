@@ -7,7 +7,14 @@ jurisdictions: [AU]
 channels:
   - type: web_form
     url: https://www.experian.com.au/data-and-marketing/consumer-opt-out
-    form_fields: [Email (required), Secondary Email Address, First Name, Last Name, Mobile Phone, Address, Comments]
+    form_fields:
+      - { label: Email, value: email, required: true }
+      - { label: Secondary Email Address, value: none }
+      - { label: First Name, value: first_name }
+      - { label: Last Name, value: last_name }
+      - { label: Mobile Phone, value: phone }
+      - { label: Address, value: address }
+      - { label: Comments, value: none }
 honours: [stop_marketing]
 limits:
   - This opt-out covers marketing data only. Credit reporting information cannot be removed this way.
