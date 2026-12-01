@@ -7,7 +7,7 @@ export default function globalSetup() {
   rmSync(EVIDENCE_DIR, { recursive: true, force: true })
   mkdirSync(EVIDENCE_DIR, { recursive: true })
 
-  if (!existsSync(join(REPO_ROOT, '.next', 'BUILD_ID'))) {
+  if (!existsSync(join(REPO_ROOT, '.next', 'standalone', 'server.js'))) {
     throw new Error('No production build found. Run `npm run e2e`, which builds first.')
   }
 }

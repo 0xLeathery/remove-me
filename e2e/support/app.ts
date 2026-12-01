@@ -6,7 +6,8 @@
  *   await app.restart()                              // same data, new process: memory is gone
  *   await app.stop()                                 // also removes the temporary directory
  *
- * The server is the production build (`next start`) bound to 127.0.0.1 on a
+ * The server is the production build as shipped (the standalone server, the
+ * same one `npm start` and the Docker image run) bound to 127.0.0.1 on a
  * spare port. Only the fake persona below may be typed into it.
  */
 import { spawn, type ChildProcess } from 'node:child_process'
@@ -54,6 +55,12 @@ export interface StartOptions {
   label: string
   /** Extra environment variables, for example a short idle limit. */
   env?: Record<string, string>
+  /**
+   * Start the way `npm start` does for a user who configured nothing: no
+   * `REMOVE_ME_DATA_DIR`, run from a (temporary) working directory. The
+   * data directory is then `data` inside that directory.
+   */
+  unconfiguredDataDir?: boolean
 }
 
 function probe(): Promise<number | null> {
@@ -69,7 +76,8 @@ function probe(): Promise<number | null> {
 }
 
 export async function startApp(options: StartOptions): Promise<AppServer> {
-  const dataDir = mkdtempSync(join(tmpdir(), 'remove-me-e2e-'))
+  const base = mkdtempSync(join(tmpdir(), 'remove-me-e2e-'))
+  const dataDir = options.unconfiguredDataDir ? join(base, 'data') : base
   const logPath = evidence(`server-${options.label}.log`)
   let child: ChildProcess | null = null
 
@@ -88,17 +96,15 @@ export async function startApp(options: StartOptions): Promise<AppServer> {
     const log = createWriteStream(logPath, { flags: 'a' })
     const started = spawn(
       process.execPath,
-      [
-        join(REPO_ROOT, 'node_modules', 'next', 'dist', 'bin', 'next'),
-        'start',
-        '--hostname',
-        HOST,
-        '--port',
-        String(PORT),
-      ],
+      [join(REPO_ROOT, 'scripts', 'start.mjs'), '--hostname', HOST, '--port', String(PORT)],
       {
-        cwd: REPO_ROOT,
-        env: { ...env, ...options.env, REMOVE_ME_DATA_DIR: dataDir, NODE_ENV: 'production' },
+        cwd: options.unconfiguredDataDir ? base : REPO_ROOT,
+        env: {
+          ...env,
+          ...options.env,
+          ...(options.unconfiguredDataDir ? {} : { REMOVE_ME_DATA_DIR: dataDir }),
+          NODE_ENV: 'production',
+        },
         stdio: ['ignore', 'pipe', 'pipe'],
       }
     )
@@ -145,7 +151,7 @@ export async function startApp(options: StartOptions): Promise<AppServer> {
     },
     async stop() {
       await halt()
-      rmSync(dataDir, { recursive: true, force: true })
+      rmSync(base, { recursive: true, force: true })
     },
   }
 }
