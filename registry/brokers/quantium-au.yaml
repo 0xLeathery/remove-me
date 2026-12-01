@@ -1,0 +1,16 @@
+# registry/brokers/quantium-au.yaml
+slug: quantium-au
+name: Quantium
+domains: [quantium.com]
+category: marketing
+jurisdictions: [AU]
+channels:
+  - type: email
+    address: privacy@quantium.com.au
+honours: [stop_marketing, access]
+notes: The privacy page gives this address for the company's Privacy Officer as a general privacy contact. It does not describe a separate opt-out process. The full policy is a linked document that this registry has not read.
+verification:
+  status: verified
+  last_verified: 2026-12-01
+  source_url: https://quantium.com/privacy/
+  method: Read in a browser from the company's own privacy page (policy stated as current from May 2024).

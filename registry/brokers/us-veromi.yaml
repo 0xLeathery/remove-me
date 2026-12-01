@@ -1,0 +1,11 @@
+# registry/brokers/us-veromi.yaml
+slug: us-veromi
+name: Veromi
+domains:
+  - veromi.net
+category: people_search
+jurisdictions:
+  - US
+verification:
+  status: unverified
+  origin: Imported from the project's original seed list (January 2026). Never checked against the company's site.

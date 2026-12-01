@@ -1,0 +1,11 @@
+# registry/brokers/us-addresses-com.yaml
+slug: us-addresses-com
+name: Addresses.com
+domains:
+  - addresses.com
+category: people_search
+jurisdictions:
+  - US
+verification:
+  status: unverified
+  origin: Imported from the project's original seed list (January 2026). Never checked against the company's site.

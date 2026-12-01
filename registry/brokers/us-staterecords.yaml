@@ -1,0 +1,11 @@
+# registry/brokers/us-staterecords.yaml
+slug: us-staterecords
+name: StateRecords
+domains:
+  - staterecords.org
+category: people_search
+jurisdictions:
+  - US
+verification:
+  status: unverified
+  origin: Imported from the project's original seed list (January 2026). Never checked against the company's site.

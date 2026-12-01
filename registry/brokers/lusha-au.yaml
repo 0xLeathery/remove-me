@@ -1,0 +1,22 @@
+# registry/brokers/lusha-au.yaml
+slug: lusha-au
+name: Lusha
+legal_name: Lusha Systems Inc
+domains: [lusha.com]
+category: business_contacts
+jurisdictions: [AU]
+channels:
+  - type: email
+    address: privacy@lusha.com
+  - type: web_form
+    url: https://www.lusha.com/privacy-center/
+honours: [stop_marketing, access, correction]
+limits:
+  - The company gives this email address as a general privacy contact and directs requests to its web form, so it may answer a letter by pointing you to the form.
+  - The company's privacy policy describes no process specific to Australia. Whether the Privacy Act 1988 applies to it depends on whether it carries on business in Australia, so it may answer under its own policy instead.
+notes: The company holds business-contact profiles. Its privacy notice says to contact its Privacy Team for any request about your data, through its Privacy Center (the form linked here), and gives this email address for its Data Protection Officer. It also links a separate opt-out page (https://www.lusha.com/privacy-center/request-removal/). The form's fields have not been recorded.
+verification:
+  status: verified
+  last_verified: 2026-12-01
+  source_url: https://www.lusha.com/legal/privacy-notice/
+  method: Read in a browser from the company's own privacy notice (last updated September 2026).

@@ -1,190 +1,103 @@
-# Roadmap: DataBrokerRemover
+# Roadmap
 
-## Overview
+Each milestone ends with something a real person can do. One milestone at a time. See `PROJECT.md` for the decisions behind this.
 
-This roadmap delivers an automated data broker removal system in 8 phases, progressing from secure foundation through browser automation, AI analysis, user review workflow, submission, verification, and finally premium features. The architecture prioritizes security (encryption at rest from day one), verifiable outcomes (honest tracking of actual removals vs requests), and user control (review before submission). Phases are ordered by dependency: authentication enables profile storage, broker database enables analysis, analysis enables review, review enables submission, submission enables verification, verification enables monitoring.
+- [x] **M0** Cut, baseline, honesty
+- [x] **M1** The proving slice
+- [x] **M2** Australia complete
+- [ ] **M3** Tracking, follow-ups, escalation
+- [ ] **M3b** Other countries
+- [ ] **M4** Ready for strangers
+- [ ] **M5** Opt-in extras
 
-## Phases
+## Target architecture
 
-**Phase Numbering:**
-- Integer phases (1, 2, 3): Planned milestone work
-- Decimal phases (2.1, 2.2): Urgent insertions (marked with INSERTED)
+| Concern | Target |
+|---|---|
+| Storage | One SQLite file in a data directory. Built-in `node:sqlite` behind a thin adapter, hand-written repositories, numbered `.sql` migrations keyed on `PRAGMA user_version`. Fallback `better-sqlite3`, decided by the M1 spike |
+| Identity | No accounts. A vault passphrase unlocks the install; several household profiles inside it |
+| Encryption | Passphrase → scrypt (`node:crypto`) → key that wraps a random data key. KDF name and parameters stored in `vault_meta`. Printable recovery key. One sealed JSON blob per row (AES-256-GCM), bound to its table and row ID |
+| Unlocked key | Server memory only: a `globalThis` singleton in a `server-only` module. Idle auto-lock. `requireUnlocked()` in every server action and data page. Database opened lazily, never at import |
+| Network | Host binds 127.0.0.1. Unlock sets an HttpOnly SameSite=Strict session cookie. `src/proxy.ts` allow-lists Host and Origin only |
+| Jobs | None. "Overdue" is derived from `due_at` on page load, never stored |
+| Brokers | `registry/brokers/<slug>.yaml`, schema-validated, tagged by jurisdiction, with `last_verified` and `source_url` |
+| Legal rules | `registry/rules/<regime>.yaml`: request kinds, response days, follow-up days, regulator, template IDs |
+| Sending | Copy to clipboard is the baseline; "open in mail app" (length-guarded) and `.eml` download are conveniences; then "I've sent it" |
+| Web forms | Guided checklist with copy buttons; the user submits |
 
-Decimal phases appear between their surrounding integers in numeric order.
+## Data model
 
-- [x] **Phase 1: Foundation & Security** - Authentication, encryption, and user profile management
-- [x] **Phase 2: Broker Discovery** - Data broker database with removal process metadata
-- [x] **Phase 3: AI Analysis** - LLM-powered page analysis and removal approach generation
-- [x] **Phase 4: User Review** - Approval workflow for removal requests
-- [x] **Phase 5: Submission Engine** - Browser automation and removal request submission
-- [ ] **Phase 6: Verification & Dashboard** - Email parsing, site re-checks, and status UI
-- [ ] **Phase 7: Ongoing Monitoring** - Recurring scans and reappearance handling
-- [ ] **Phase 8: Family & California DROP** - Multi-profile support and regulatory integration
+| Table | Key columns |
+|---|---|
+| `vault_meta` (one row) | `kdf`, `kdf_params`, `salt`, `wrapped_dek`, `recovery_wrapped_dek`, `key_version` |
+| `profiles` | `id`, `jurisdiction` (e.g. `AU-QLD`), `sealed` (names, former names), `onboarding_completed` |
+| `identifiers` | `profile_id`, `kind` (email, phone, address, former name), `sealed`, `is_contact_mailbox` |
+| `brokers` | `slug`, `source` (registry or custom), `data`, `content_hash`, `verify_status`, `removed_at`. Synced from the registry at start; never deleted |
+| `requests` | `profile_id`, `broker_slug`, `kind`, `legal_basis`, `channel`, `status`, `ref_token`, `template_id` + version, `sealed` (recipient, subject, body snapshot, identifiers disclosed), `sent_at`, `due_at`, `escalate_after`, `parent_request_id` |
+| `request_events` | `request_id`, `type`, `occurred_at`, `sealed` (note, reply excerpt). Append-only |
+| `settings` | `key`, `value`, `sealed` |
 
-## Phase Details
+Stored request states: `draft → sent → acknowledged ⇄ action_required → completed / refused / closed`, and `sent / acknowledged / refused → escalated → completed / closed`. Follow-up is an event that sets a new `due_at`. A re-listing creates a child request.
 
-### Phase 1: Foundation & Security
-**Goal**: Users can create accounts and securely store their personal information for removal requests
-**Depends on**: Nothing (first phase)
-**Requirements**: PROF-01, PROF-02, PROF-03, PROF-04, PROF-05, PROF-06
-**Success Criteria** (what must be TRUE):
-  1. User can create account with email and password and log in
-  2. User session persists across browser refresh (stays logged in)
-  3. User can input personal information (name, addresses, phone numbers, emails)
-  4. User can upload identity documents for brokers requiring verification
-  5. Personal data and documents are encrypted at rest (not readable in database directly)
-**Plans**: 5 plans
+## M0: Cut, baseline, honesty (done 2026-12-01)
 
-Plans:
-- [x] 01-01-PLAN.md - Project setup, Supabase integration, magic link auth flow
-- [x] 01-02-PLAN.md - TDD encryption module (AES-256-GCM, PBKDF2 key derivation)
-- [x] 01-03-PLAN.md - Database schema, TypeScript types, Zod validation schemas
-- [x] 01-04-PLAN.md - Onboarding wizard with address validation and encrypted save
-- [x] 01-05-PLAN.md - Profile view, inline editing, encrypted document upload
+- `CLAUDE.md` with the project category and working rules.
+- Original design tagged `pre-local-first`; cloud code removed; AI, scraping and automation parked in `extras/`.
+- First successful install, typecheck, lint, test run and build. Next 16.4.6; production dependencies audit clean.
+- CI workflow (typecheck, lint, tests, build on Node 22 and 24).
+- Honest README; package renamed `remove-me`; planning docs rewritten.
 
-### Phase 2: Broker Discovery
-**Goal**: App maintains a comprehensive database of data brokers with removal process information
-**Depends on**: Phase 1
-**Requirements**: DISC-01, DISC-02, DISC-03
-**Success Criteria** (what must be TRUE):
-  1. App displays list of 50-100 known data brokers (seeded database)
-  2. App can discover new data brokers through web search
-  3. Each broker has stored removal process metadata (form URL, required fields, method)
-**Plans**: 4 plans
+## M1: The proving slice (done 2026-12-01, one gap)
 
-Plans:
-- [x] 02-01-PLAN.md - Broker database schema, TypeScript types, Zod validation
-- [x] 02-02-PLAN.md - Seed data (50+ brokers), query layer, discovery function, broker list UI
-- [x] 02-03-PLAN.md - Gap closure: Database seeding migration (INSERT 59 brokers)
-- [x] 02-04-PLAN.md - Gap closure: Discovery API route and UI button
+Gap: in Docker only the image build, the non-root user and a 200 from `/setup` are proven (CI). The full slice has not been driven inside a container; M2 extends the CI check to open the database and read the registry.
 
-### Phase 3: AI Analysis
-**Goal**: AI can analyze broker removal pages and propose removal approaches
-**Depends on**: Phase 2
-**Requirements**: ANAL-01, ANAL-02, ANAL-03, ANAL-04
-**Success Criteria** (what must be TRUE):
-  1. AI analyzes a broker removal page and identifies form fields
-  2. AI proposes removal approach (form fill, email, document upload) for a broker
-  3. User can configure AI provider (switch between Claude, OpenAI, or local LLM)
-  4. Approved removal approaches are saved and reused for future requests
-**Plans**: 6 plans
+- Day-one spike (done on the host: `node:sqlite` adopted, Node floor 24.15). Docker still to be proven; if it fails there, switch to `better-sqlite3`.
+- `src/lib/db/` (adapter, migrations, repositories), `src/lib/vault/` (create, unlock, lock, session cookie, idle lock, recovery key), `src/proxy.ts`.
+- `/setup` and `/unlock`; `src/app/(app)/layout.tsx` with navigation and a Lock button.
+- Minimal profile (name, one email, country), one hand-verified Australian registry file, one APP 7 letter, copy to clipboard, "I've sent it", a dashboard line showing the due date.
+- File backup and "delete everything".
+- Dockerfile and compose file: container binds 0.0.0.0, published as `127.0.0.1:3000`.
+- **Done when:** one command starts it with no `.env` → set a passphrase → create the profile → produce the letter → mark sent → restart → locked → unlock → data intact. A wrong passphrase is rejected. An automated test confirms the database file contains no bytes of the test name. The same path passes in Docker.
 
-Plans:
-- [x] 03-01-PLAN.md - Database schema and TypeScript types for AI settings and removal approaches
-- [x] 03-02-PLAN.md - Page capture module (Playwright + Cheerio) for HTML/screenshot extraction
-- [x] 03-03-PLAN.md - Provider registry with encrypted API key support and settings API
-- [x] 03-04-PLAN.md - Settings UI (SKIPPED - architectural refactor to app-level AI config)
-- [x] 03-05-PLAN.md - Analysis schemas, prompts, and LLM orchestrator
-- [x] 03-06-PLAN.md - Analysis API endpoint and approach storage layer
+## M2: Australia complete (done 2026-12-01; brief: `briefs/M2-australia-complete.md`, findings: `reviews/M2-findings.md`)
 
-### Phase 4: User Review
-**Goal**: Users review and approve removal approaches before any submission occurs
-**Depends on**: Phase 3
-**Requirements**: REVW-01, REVW-02, REVW-03, REVW-04
-**Success Criteria** (what must be TRUE):
-  1. User sees proposed removal approach before any submission happens
-  2. User can approve individual removal requests
-  3. User can batch approve multiple requests at once
-  4. User can reject or skip specific brokers
-**Plans**: 4 plans
+Gaps: no web form's fields are recorded except Experian's, and nobody has checked that each broker's form has an option for access or correction; three of the thirteen entries (Lusha, Quantium, ZoomInfo) are written to at a general privacy contact rather than a stated request address; no real mail app has opened the link or the `.eml` file; in Docker, CI proves the image, the non-root user and `/healthz` (database and registry), not the full slice.
 
-Plans:
-- [x] 04-01-PLAN.md - Database schema (removal_status enum, user_settings table) and TypeScript types
-- [x] 04-02-PLAN.md - Settings API (GET/PATCH /api/settings with upsert pattern)
-- [x] 04-03-PLAN.md - Approval API routes (approve, reject, skip endpoints)
-- [x] 04-04-PLAN.md - Review queue UI (ApproachCard, ReviewQueue, /review page)
+Scope changed on 2026-12-01: other regimes' letters and rule packs moved out to M3b, and a minimal guided web-form flow moved in from M3, because most Australian brokers take requests only through a form.
 
-### Phase 5: Submission Engine
-**Goal**: App submits approved removal requests via browser automation, email, or document upload
-**Depends on**: Phase 4
-**Requirements**: SUBM-01, SUBM-02, SUBM-03, SUBM-04, SUBM-05
-**Success Criteria** (what must be TRUE):
-  1. App submits web form removal requests via headless browser
-  2. App sends email removal requests to brokers
-  3. App uploads identity documents when broker requires verification
-  4. App handles multi-step removal workflows (confirmation pages, CAPTCHA guidance)
-  5. Failed submissions are automatically retried with exponential backoff
-**Plans**: 7 plans
+- Full profile on the vault: the wizard and profile cards, country-aware addresses, international phone numbers, former names.
+- Hardening batch from the M1 review (`reviews/M1-findings.md`).
+- Three Australian requests with wording checked against the OAIC's text: APP 7 (stop marketing, name the source), APP 12 (access), APP 13 (correction). The user picks which of their details each request discloses.
+- Channels: email (copy, open in mail app, `.eml`), post, and a guided walk through the broker's own web form.
+- Registry: structured form fields, verified and unverified entries, `npm run registry:check` in CI, the 59 US seeds converted and hidden as unverified, and an Australian starter set in which every contact detail is read from the broker's own site.
+- **Done when:** a fake Australian persona gets from clone to a correct ready-to-send request for a verified Australian broker in under ten minutes, by each channel, and an invalid registry file fails CI.
 
-Plans:
-- [x] 05-01-PLAN.md - Database schema (submissions table) and TypeScript types
-- [x] 05-02-PLAN.md - Inngest setup (client, API route, event types)
-- [x] 05-03-PLAN.md - Form filler module and submission database queries
-- [x] 05-04-PLAN.md - Email sender module with Resend and React Email template
-- [x] 05-05-PLAN.md - CAPTCHA solver and Inngest submission functions
-- [x] 05-06-PLAN.md - Progress tracking, batch orchestration, and start/cancel APIs
-- [x] 05-07-PLAN.md - Gap closure: Document upload handler and exponential backoff
+## M3: Tracking, follow-ups, guided forms
 
-### Phase 6: Verification & Dashboard
-**Goal**: App verifies removals actually happened and displays comprehensive status to users
-**Depends on**: Phase 5
-**Requirements**: VERF-01, VERF-02, VERF-03, VERF-04, DASH-01, DASH-02, DASH-03, DASH-04
-**Success Criteria** (what must be TRUE):
-  1. App connects to user email and parses removal confirmation messages
-  2. App periodically re-checks broker sites to verify data is actually removed
-  3. App captures before/after screenshots as proof of removal
-  4. Verification status is tracked per broker (pending/confirmed/failed states)
-  5. User sees status dashboard showing all brokers and their removal status
-  6. Dashboard shows counts: pending, submitted, confirmed, failed
-  7. User receives notification when removal is confirmed
-  8. User receives progress report emails (weekly/monthly summary option)
-**Plans**: TBD
+- Dashboard: counts by state and a "needs your attention" list.
+- Timeline per request; log a reply by hand (acknowledged, asked for ID, completed, refused).
+- Follow-up letter; escalation pack driven by the rule pack (Australia: an OAIC complaint summary with dates).
+- Guided web-form mode from the registry's steps; re-check reminders; per-country one-off actions (Australia: Do Not Call Register); additional household profiles; change passphrase; encrypted backup restore.
+- **Done when:** with the clock moved past the due date, a sent request shows as overdue with a ready follow-up draft, and backup → delete everything → restore round-trips.
 
-Plans:
-- [ ] 06-01: TBD
-- [ ] 06-02: TBD
-- [ ] 06-03: TBD
+## M3b: Other countries
 
-### Phase 7: Ongoing Monitoring
-**Goal**: App automatically re-scans for data reappearance and triggers new removal workflows
-**Depends on**: Phase 6
-**Requirements**: MONR-01, MONR-02, MONR-03
-**Success Criteria** (what must be TRUE):
-  1. App automatically re-scans broker sites on 60-90 day cycles
-  2. New data appearances automatically trigger new removal workflow
-  3. User can configure scan frequency (weekly, monthly, quarterly)
-**Plans**: TBD
+- Rule packs and letters for GDPR/UK erasure and objection, CCPA deletion and opt-out, and a generic letter, each checked against the regulator's published text.
+- Verification of the US entries people actually need, promoted from unverified one at a time.
 
-Plans:
-- [ ] 07-01: TBD
-- [ ] 07-02: TBD
+## M4: Ready for strangers
 
-### Phase 8: Family & California DROP
-**Goal**: Multiple family members can use the app, and users can leverage California DELETE Request platform
-**Depends on**: Phase 7
-**Requirements**: FMLY-01, FMLY-02, FMLY-03, FMLY-04, DROP-01, DROP-02, DROP-03
-**Success Criteria** (what must be TRUE):
-  1. Account owner can add family member profiles
-  2. Each family member has their own personal data (separate PII)
-  3. Family members share the broker database (no duplication)
-  4. Dashboard shows removal status per family member
-  5. App integrates with California DELETE Request (DROP) platform
-  6. User can submit single DROP request covering 500+ CA-registered brokers
-  7. DROP submission status is tracked separately from individual broker requests
-**Plans**: TBD
+- README rewrite: quick start, what the tool can and cannot achieve, threat model. `SECURITY.md`. `CONTRIBUTING.md` on adding and verifying a broker. Scheduled link check on registry URLs. Issue template for "this broker changed its process". Licence.
+- **Done when:** someone other than the owner follows the README on a clean machine and sends a request without help.
 
-Plans:
-- [ ] 08-01: TBD
-- [ ] 08-02: TBD
-- [ ] 08-03: TBD
+## M5: Opt-in extras, chosen after real use
 
-## Progress
+- SMTP sending from the user's mailbox and IMAP reply matching by reference code.
+- "Add a broker from its privacy-policy URL" using the modules in `extras/`, with current model IDs, a block on private network addresses, and the browser sandbox on.
+- Per-broker browser assistance and "am I listed?" checks where they prove reliable.
 
-**Execution Order:**
-Phases execute in numeric order: 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 -> 8
+## How the work runs
 
-| Phase | Plans Complete | Status | Completed |
-|-------|----------------|--------|-----------|
-| 1. Foundation & Security | 5/5 | Complete | 2026-01-27 |
-| 2. Broker Discovery | 4/4 | Complete | 2026-01-27 |
-| 3. AI Analysis | 6/6 | Complete | 2026-01-28 |
-| 4. User Review | 4/4 | Complete | 2026-01-28 |
-| 5. Submission Engine | 7/7 | Complete | 2026-01-28 |
-| 6. Verification & Dashboard | 0/3 | Not started | - |
-| 7. Ongoing Monitoring | 0/2 | Not started | - |
-| 8. Family & California DROP | 0/3 | Not started | - |
-
----
-*Roadmap created: 2026-01-27*
-*Depth: comprehensive*
-*Requirements coverage: 40/40 mapped*
+- M1 to M4 each run as one wave: a written brief with a runtime checklist → test-first implementers attaching evidence from the real UI → verifier and reviewer concurrently → one fix round for Critical and Important findings → re-check plus one full test run.
+- Atomic commits.
+- Nothing is sent to a real broker during development.

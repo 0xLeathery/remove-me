@@ -1,0 +1,15 @@
+# registry/rules/au.yaml
+# response_days: OAIC guidance (APP Guidelines, chapter 7) is that a
+# "reasonable period" under APP 7.7 is generally no more than 30 days.
+regime: AU
+request_kinds: [stop_marketing, source, access, correction]
+response_days: 30
+regulator: Office of the Australian Information Commissioner (OAIC)
+templates:
+  stop_marketing: au-app7
+  access: au-app12
+  correction: au-app13
+wording_verified: true
+wording_checked_on: 2026-12-01
+wording_source: https://www.oaic.gov.au/privacy/australian-privacy-principles/read-the-australian-privacy-principles
+notice: This is not legal advice.

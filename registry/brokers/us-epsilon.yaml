@@ -1,0 +1,11 @@
+# registry/brokers/us-epsilon.yaml
+slug: us-epsilon
+name: Epsilon
+domains:
+  - epsilon.com
+category: marketing
+jurisdictions:
+  - US
+verification:
+  status: unverified
+  origin: Imported from the project's original seed list (January 2026). Never checked against the company's site.

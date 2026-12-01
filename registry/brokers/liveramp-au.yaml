@@ -1,0 +1,16 @@
+# registry/brokers/liveramp-au.yaml
+slug: liveramp-au
+name: LiveRamp Australia
+domains: [liveramp.com]
+category: marketing
+jurisdictions: [AU]
+channels:
+  - type: web_form
+    url: https://submit-irm.trustarc.com/services/validation/5cd95301-1855-4698-8929-3b7e5e14750b
+honours: [stop_marketing, access, correction]
+notes: The company's Australian service privacy policy says to use this online form to exercise rights under the Privacy Act 1988 and to opt out. The policy gives no email address for requests. The form's fields have not been recorded.
+verification:
+  status: verified
+  last_verified: 2026-12-01
+  source_url: https://liveramp.com/au/privacy/service-privacy-policy
+  method: Read in a browser from the company's own Australian service privacy policy (last updated 3 August 2026).

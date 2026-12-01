@@ -1,0 +1,15 @@
+.git
+.github
+.next
+node_modules
+data
+.evidence
+test-results
+playwright-report
+coverage
+.env*
+.planning
+extras
+tsconfig.tsbuildinfo
+Dockerfile
+compose.yaml

@@ -1,0 +1,24 @@
+# registry/brokers/equifax-marketing-au.yaml
+slug: equifax-marketing-au
+name: Equifax Australia Marketing Services
+legal_name: Equifax Australia Marketing Services Pty Limited
+domains: [equifax.com.au]
+category: marketing
+jurisdictions: [AU]
+channels:
+  - type: email
+    address: customercomplaintsAU@equifax.com
+  - type: post
+    address: |
+      Equifax Australia Marketing Services Pty Limited
+      GPO Box 13294
+      BRISBANE QLD 4001
+honours: [stop_marketing, source, access]
+limits:
+  - This covers marketing data only. Credit reporting information cannot be removed this way.
+notes: The privacy policy lists these contact details for its Data-driven Marketing business, both for opting out of marketing and for obtaining a copy of your information. It also points people who want to opt out of third-party marketing to a separate Do Not Contact Register (https://www.donotcontact.com.au/), which this registry has not examined.
+verification:
+  status: verified
+  last_verified: 2026-12-01
+  source_url: https://www.equifax.com.au/privacy
+  method: Read in a browser from the company's own privacy policy (page dated 15 July 2025).

@@ -1,119 +1,145 @@
 'use client'
 
-import { Pencil, Loader2 } from 'lucide-react'
+import { useId, useState, useTransition } from 'react'
+import { useRouter } from 'next/navigation'
+import { useForm, type DefaultValues, type FieldValues, type Path, type UseFormReturn } from 'react-hook-form'
+import { Loader2, Pencil } from 'lucide-react'
+import { toast } from 'sonner'
+import type { z } from 'zod'
 import { Button } from '@/components/ui/button'
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-  CardAction,
-} from '@/components/ui/card'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
-import { useState } from 'react'
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Form } from '@/components/ui/form'
+import { noteTyping } from '@/components/vault/activity'
+import { useUnsavedWarning } from '@/components/vault/unsaved-warning'
+import { entriesResolver } from '@/lib/profile/resolver'
+import type { SaveResult } from '@/lib/profile/types'
 
-interface ProfileCardProps {
+interface ProfileCardProps<Values extends FieldValues> {
   title: string
-  children: React.ReactNode
-  onSave?: () => Promise<void>
-  isEditing: boolean
-  onEdit: () => void
-  onCancel: () => void
-  isSaving?: boolean
+  description?: string
+  /** What is stored now, as the form holds it. Wrapped in one key, for example `{ addresses: [...] }`. */
+  values: Values
+  /** Checks the form in the browser. The server action checks again. */
+  schema: z.ZodType<unknown, Values>
+  /** Stores the section. Field errors come back keyed relative to the section's value. */
+  save: (values: Values) => Promise<SaveResult>
+  /** The key the section's value sits under in `values`, for example `addresses`. */
+  section: Extract<keyof Values, string>
+  /** The stored values, read-only. */
+  view: React.ReactNode
+  /** The fields, given the card's form. */
+  edit: (form: UseFormReturn<Values>) => React.ReactNode
 }
 
 /**
- * Base card component for profile sections with edit mode toggle.
- * Shows pencil icon button to enter edit mode, and Save/Cancel buttons when editing.
+ * One section of the profile: shown read-only with an Edit button, or as a
+ * form with Save and Cancel. Saving goes through the section's server
+ * action; the page then reads the stored values again.
+ *
+ * Nothing is logged here: a failure shows a message, never the entries.
  */
-export function ProfileCard({
+export function ProfileCard<Values extends FieldValues>({
   title,
-  children,
-  onSave,
-  isEditing,
-  onEdit,
-  onCancel,
-  isSaving = false,
-}: ProfileCardProps) {
-  const [showConfirmDialog, setShowConfirmDialog] = useState(false)
+  description,
+  values,
+  schema,
+  save,
+  section,
+  view,
+  edit,
+}: ProfileCardProps<Values>) {
+  const router = useRouter()
+  const headingId = useId()
+  const [isEditing, setIsEditing] = useState(false)
+  const [isSaving, startTransition] = useTransition()
+  const [problem, setProblem] = useState<string>()
 
-  const handleSaveClick = () => {
-    setShowConfirmDialog(true)
+  const form = useForm<Values>({
+    resolver: entriesResolver(schema),
+    defaultValues: values as DefaultValues<Values>,
+  })
+
+  useUnsavedWarning(isEditing && form.formState.isDirty)
+
+  const startEditing = () => {
+    form.reset(values)
+    setProblem(undefined)
+    setIsEditing(true)
   }
 
-  const handleConfirmSave = async () => {
-    setShowConfirmDialog(false)
-    if (onSave) {
-      await onSave()
-    }
+  const cancel = () => {
+    form.reset(values)
+    setProblem(undefined)
+    setIsEditing(false)
   }
+
+  const submit = form.handleSubmit(() => {
+    setProblem(undefined)
+    startTransition(async () => {
+      let result: SaveResult
+      try {
+        result = await save(form.getValues())
+      } catch {
+        // The entries are personal: say that it failed, and nothing more.
+        result = { ok: false, error: 'Could not save. Check that the vault is unlocked and try again.' }
+      }
+
+      if (result.ok) {
+        // Not dirty any more: the "unsaved entries" prompt stands down.
+        form.reset(form.getValues())
+        setIsEditing(false)
+        toast.success(`${title} saved`)
+        router.refresh()
+        return
+      }
+
+      for (const [path, message] of Object.entries(result.fieldErrors ?? {})) {
+        const name = (path === '' ? section : `${section}.${path}`) as Path<Values>
+        form.setError(name, { type: 'server', message })
+      }
+      setProblem(result.error)
+    })
+  })
 
   return (
-    <>
-      <Card>
-        <CardHeader>
-          <CardTitle>{title}</CardTitle>
-          {!isEditing && (
-            <CardAction>
-              <Button
-                variant="ghost"
-                size="icon"
-                onClick={onEdit}
-                aria-label={`Edit ${title.toLowerCase()}`}
-              >
-                <Pencil className="h-4 w-4" />
-              </Button>
-            </CardAction>
-          )}
-        </CardHeader>
-        <CardContent>
-          {children}
-          {isEditing && (
-            <div className="flex gap-2 mt-4 pt-4 border-t">
-              <Button
-                onClick={handleSaveClick}
-                disabled={isSaving}
-              >
-                {isSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                Save
-              </Button>
-              <Button
-                variant="outline"
-                onClick={onCancel}
-                disabled={isSaving}
-              >
-                Cancel
-              </Button>
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      <AlertDialog open={showConfirmDialog} onOpenChange={setShowConfirmDialog}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Save changes?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Are you sure you want to save these changes to your {title.toLowerCase()}?
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={handleConfirmSave}>
-              Confirm
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </>
+    <Card role="region" aria-labelledby={headingId}>
+      <CardHeader>
+        <CardTitle>
+          <h2 id={headingId}>{title}</h2>
+        </CardTitle>
+        {description && <CardDescription>{description}</CardDescription>}
+        {!isEditing && (
+          <CardAction>
+            <Button type="button" variant="ghost" size="sm" onClick={startEditing}>
+              <Pencil aria-hidden="true" />
+              Edit<span className="sr-only"> {title.toLowerCase()}</span>
+            </Button>
+          </CardAction>
+        )}
+      </CardHeader>
+      <CardContent>
+        {isEditing ? (
+          <Form {...form}>
+            <form noValidate method="post" onSubmit={submit} onChange={noteTyping} className="space-y-4">
+              {edit(form)}
+              <p role="alert" aria-live="assertive" className="text-destructive text-sm empty:hidden">
+                {problem}
+              </p>
+              <div className="flex gap-2 border-t pt-4">
+                <Button type="submit" disabled={isSaving}>
+                  {isSaving && <Loader2 className="animate-spin" aria-hidden="true" />}
+                  Save<span className="sr-only"> {title.toLowerCase()}</span>
+                </Button>
+                <Button type="button" variant="outline" onClick={cancel} disabled={isSaving}>
+                  Cancel
+                </Button>
+              </div>
+            </form>
+          </Form>
+        ) : (
+          view
+        )}
+      </CardContent>
+    </Card>
   )
 }

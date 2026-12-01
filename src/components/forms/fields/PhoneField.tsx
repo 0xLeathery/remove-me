@@ -1,102 +1,49 @@
 'use client'
 
-import { UseFormReturn } from 'react-hook-form'
-import { X } from 'lucide-react'
+import { useFieldArray } from 'react-hook-form'
+import { Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
-import {
-  FormControl,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-} from '@/components/ui/form'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
+import { PROFILE_LIMITS } from '@/lib/profile/types'
+import { ListError, Row, type AnyForm } from './shared'
 
-interface PhoneFieldProps {
-  index: number
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  form: UseFormReturn<any>
-  onRemove: () => void
-  canRemove: boolean
-}
+/** The list of phone numbers. The form holds them under `phones`. */
+export function PhonesEditor({ form }: { form: AnyForm }) {
+  const { fields, append, remove } = useFieldArray({ control: form.control, name: 'phones', keyName: 'key' })
+  const limit = PROFILE_LIMITS.phones
 
-const PHONE_TYPES = [
-  { value: 'mobile', label: 'Mobile' },
-  { value: 'home', label: 'Home' },
-  { value: 'work', label: 'Work' },
-] as const
-
-export function PhoneField({ index, form, onRemove, canRemove }: PhoneFieldProps) {
   return (
-    <div className="border rounded-lg p-4 space-y-4 relative">
-      {canRemove && (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-xs"
-          className="absolute top-2 right-2"
-          onClick={onRemove}
-        >
-          <X className="h-4 w-4" />
-          <span className="sr-only">Remove phone</span>
-        </Button>
-      )}
-
-      <div className="flex items-center gap-2">
-        <span className="text-sm font-medium">Phone {index + 1}</span>
-      </div>
-
-      <div className="grid grid-cols-2 gap-4">
-        <FormField
-          control={form.control}
-          name={`phones.${index}.type`}
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>Type *</FormLabel>
-              <Select onValueChange={field.onChange} defaultValue={field.value}>
+    <div className="space-y-4">
+      {fields.length === 0 && <p className="text-muted-foreground text-sm">No phone numbers.</p>}
+      {fields.map((field, index) => (
+        <Row key={field.key} legend={`Phone ${index + 1}`} onRemove={() => remove(index)}>
+          <FormField
+            control={form.control}
+            name={`phones.${index}.number`}
+            render={({ field: input }) => (
+              <FormItem>
+                <FormLabel>Phone number</FormLabel>
                 <FormControl>
-                  <SelectTrigger className="w-full">
-                    <SelectValue placeholder="Select type" />
-                  </SelectTrigger>
+                  <Input type="tel" autoComplete="off" {...input} />
                 </FormControl>
-                <SelectContent>
-                  {PHONE_TYPES.map((type) => (
-                    <SelectItem key={type.value} value={type.value}>
-                      {type.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-
-        <FormField
-          control={form.control}
-          name={`phones.${index}.number`}
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>Phone Number *</FormLabel>
-              <FormControl>
-                <Input
-                  type="tel"
-                  placeholder="1234567890"
-                  {...field}
-                />
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-      </div>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+        </Row>
+      ))}
+      <ListError form={form} name="phones" />
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        onClick={() => append({ number: '' })}
+        disabled={fields.length >= limit}
+      >
+        <Plus aria-hidden="true" />
+        Add a phone number ({fields.length} of {limit})
+      </Button>
     </div>
   )
 }

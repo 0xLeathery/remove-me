@@ -1,102 +1,83 @@
 'use client'
 
-import { UseFormReturn } from 'react-hook-form'
-import { X } from 'lucide-react'
+import { useFieldArray } from 'react-hook-form'
+import { Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
-import {
-  FormControl,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-} from '@/components/ui/form'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
+import type { EmailEntry } from '@/lib/profile/entries'
+import { PROFILE_LIMITS } from '@/lib/profile/types'
+import { ListError, Row, type AnyForm } from './shared'
 
-interface EmailFieldProps {
-  index: number
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  form: UseFormReturn<any>
-  onRemove: () => void
-  canRemove: boolean
-}
+/**
+ * The list of email addresses, one of which is the contact mailbox: the
+ * address brokers are asked to reply to. The form holds them under `emails`.
+ */
+export function EmailsEditor({ form }: { form: AnyForm }) {
+  const { fields, append, remove } = useFieldArray({ control: form.control, name: 'emails', keyName: 'key' })
+  const limit = PROFILE_LIMITS.emails
+  const emails = (form.watch('emails') ?? []) as EmailEntry[]
 
-const EMAIL_TYPES = [
-  { value: 'personal', label: 'Personal' },
-  { value: 'work', label: 'Work' },
-  { value: 'old', label: 'Old/Previous' },
-] as const
+  const chooseContact = (chosen: number) => {
+    emails.forEach((_, index) => {
+      form.setValue(`emails.${index}.isContact`, index === chosen, { shouldDirty: true })
+    })
+    form.clearErrors('emails')
+  }
 
-export function EmailField({ index, form, onRemove, canRemove }: EmailFieldProps) {
+  const removeRow = (index: number) => {
+    const wasContact = emails[index]?.isContact
+    remove(index)
+    // The list must keep one contact mailbox: pass it to the first address left.
+    if (wasContact && emails.length > 1) {
+      form.setValue('emails.0.isContact', true, { shouldDirty: true })
+    }
+  }
+
   return (
-    <div className="border rounded-lg p-4 space-y-4 relative">
-      {canRemove && (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-xs"
-          className="absolute top-2 right-2"
-          onClick={onRemove}
+    <div className="space-y-4">
+      {fields.map((field, index) => (
+        <Row
+          key={field.key}
+          legend={`Email ${index + 1}`}
+          onRemove={fields.length > 1 ? () => removeRow(index) : undefined}
         >
-          <X className="h-4 w-4" />
-          <span className="sr-only">Remove email</span>
-        </Button>
-      )}
-
-      <div className="flex items-center gap-2">
-        <span className="text-sm font-medium">Email {index + 1}</span>
-      </div>
-
-      <div className="grid grid-cols-2 gap-4">
-        <FormField
-          control={form.control}
-          name={`emails.${index}.type`}
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>Type *</FormLabel>
-              <Select onValueChange={field.onChange} defaultValue={field.value}>
+          <FormField
+            control={form.control}
+            name={`emails.${index}.address`}
+            render={({ field: input }) => (
+              <FormItem>
+                <FormLabel>Email address</FormLabel>
                 <FormControl>
-                  <SelectTrigger className="w-full">
-                    <SelectValue placeholder="Select type" />
-                  </SelectTrigger>
+                  <Input type="email" autoComplete="off" {...input} />
                 </FormControl>
-                <SelectContent>
-                  {EMAIL_TYPES.map((type) => (
-                    <SelectItem key={type.value} value={type.value}>
-                      {type.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-
-        <FormField
-          control={form.control}
-          name={`emails.${index}.address`}
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>Email Address *</FormLabel>
-              <FormControl>
-                <Input
-                  type="email"
-                  placeholder="john@example.com"
-                  {...field}
-                />
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-      </div>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="radio"
+              name="contact-mailbox"
+              className="size-4"
+              checked={emails[index]?.isContact ?? false}
+              onChange={() => chooseContact(index)}
+            />
+            Brokers reply to this address
+          </label>
+        </Row>
+      ))}
+      <ListError form={form} name="emails" />
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        onClick={() => append({ address: '', isContact: fields.length === 0 })}
+        disabled={fields.length >= limit}
+      >
+        <Plus aria-hidden="true" />
+        Add an email address ({fields.length} of {limit})
+      </Button>
     </div>
   )
 }

@@ -1,214 +1,118 @@
 'use client'
 
-import { useState } from 'react'
-import { useRouter } from 'next/navigation'
-import { Loader2, Pencil, CheckCircle } from 'lucide-react'
-import { useWizardStore } from '@/stores/wizard-store'
-import { saveProfile } from '@/lib/profile/save-profile'
-import { Button } from '@/components/ui/button'
+import { useState, useTransition } from 'react'
+import { Loader2, Pencil } from 'lucide-react'
+import { createProfileAction } from '@/app/(app)/onboarding/actions'
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card'
+  AddressList,
+  EmailList,
+  FormerNameList,
+  NameSummary,
+  PhoneList,
+  PlaceSummary,
+} from '@/components/profile/details'
+import { Button } from '@/components/ui/button'
+import { noteDocumentLeaving } from '@/components/vault/browser-state'
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import type { CountryOption } from '@/lib/countries'
+import { useWizardStore } from '@/stores/wizard-store'
 
-interface ReviewStepProps {
-  userId: string
+function Section({
+  title,
+  step,
+  children,
+}: {
+  title: string
+  /** The wizard step that edits this section. */
+  step: number
+  children: React.ReactNode
+}) {
+  const setStep = useWizardStore((state) => state.setStep)
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>
+          <h3>{title}</h3>
+        </CardTitle>
+        <CardAction>
+          <Button type="button" variant="ghost" size="sm" onClick={() => setStep(step)}>
+            <Pencil aria-hidden="true" />
+            Edit<span className="sr-only"> {title.toLowerCase()}</span>
+          </Button>
+        </CardAction>
+      </CardHeader>
+      <CardContent>{children}</CardContent>
+    </Card>
+  )
 }
 
-export function ReviewStep({ userId: _userId }: ReviewStepProps) {
-  const router = useRouter()
-  const { data, setStep, reset } = useWizardStore()
-  const [isSaving, setIsSaving] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+/**
+ * The last step: everything entered, and the one button that stores it.
+ * Nothing has been saved before this point.
+ */
+export function ReviewStep({ countries }: { countries: readonly CountryOption[] }) {
+  const { entries, setStep, reset } = useWizardStore()
+  const [saving, startTransition] = useTransition()
+  const [problems, setProblems] = useState<string[]>([])
 
-  const handleSave = async () => {
-    setIsSaving(true)
-    setError(null)
-
-    try {
-      const result = await saveProfile(data)
-
-      if (result.success) {
-        // Clear wizard state
+  const save = () => {
+    setProblems([])
+    startTransition(async () => {
+      const result = await createProfileAction(entries)
+      if (result.ok) {
+        // Saved: leave without the "unsaved entries" prompt, by a full page
+        // load so that nothing typed into the wizard stays in the tab's memory.
+        noteDocumentLeaving()
         reset()
-        // Redirect to profile page
-        router.push('/profile')
-      } else {
-        setError(result.error || 'Failed to save profile')
+        // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- deliberate full page load, see above
+        window.location.assign('/dashboard')
+        return
       }
-    } catch {
-      setError('An unexpected error occurred')
-    } finally {
-      setIsSaving(false)
-    }
-  }
-
-  const formatAddressLabel = (label?: string) => {
-    if (!label) return ''
-    return label.charAt(0).toUpperCase() + label.slice(1)
+      setProblems([result.error, ...new Set(Object.values(result.fieldErrors ?? {}))])
+    })
   }
 
   return (
     <div className="space-y-6">
-      {/* Name Card */}
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-          <div>
-            <CardTitle className="text-lg">Name</CardTitle>
-            <CardDescription>Your legal name</CardDescription>
-          </div>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => setStep(1)}
-          >
-            <Pencil className="mr-2 h-4 w-4" />
-            Edit
-          </Button>
-        </CardHeader>
-        <CardContent>
-          <p className="text-lg font-medium">
-            {data.firstName}{' '}
-            {data.middleName && `${data.middleName} `}
-            {data.lastName}
-          </p>
-        </CardContent>
-      </Card>
+      <div>
+        <h2 className="text-lg font-semibold">Review and save</h2>
+        <p className="text-muted-foreground text-sm">
+          Nothing has been saved yet. Check your details, then save them into the vault.
+        </p>
+      </div>
 
-      {/* Addresses Card */}
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-          <div>
-            <CardTitle className="text-lg">Addresses</CardTitle>
-            <CardDescription>
-              {data.addresses?.length || 0} address{(data.addresses?.length || 0) !== 1 ? 'es' : ''}
-            </CardDescription>
-          </div>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => setStep(2)}
-          >
-            <Pencil className="mr-2 h-4 w-4" />
-            Edit
-          </Button>
-        </CardHeader>
-        <CardContent>
-          <ul className="space-y-3">
-            {data.addresses?.map((address, index) => (
-              <li key={index} className="border-l-2 pl-3">
-                <div className="flex items-center gap-2">
-                  {address.label && (
-                    <span className="text-xs font-medium text-muted-foreground uppercase">
-                      {formatAddressLabel(address.label)}
-                    </span>
-                  )}
-                  {address.isValidated && (
-                    <CheckCircle className="h-3 w-3 text-green-600" />
-                  )}
-                </div>
-                <p>{address.street1}</p>
-                {address.street2 && <p>{address.street2}</p>}
-                <p>
-                  {address.city}, {address.state} {address.zip}
-                </p>
-              </li>
-            ))}
-            {(!data.addresses || data.addresses.length === 0) && (
-              <li className="text-muted-foreground">No addresses added</li>
-            )}
-          </ul>
-        </CardContent>
-      </Card>
+      <Section title="Name" step={1}>
+        <NameSummary name={entries.name} />
+      </Section>
+      <Section title="Former names" step={1}>
+        <FormerNameList names={entries.formerNames} />
+      </Section>
+      <Section title="Where you live" step={2}>
+        <PlaceSummary place={entries.place} />
+      </Section>
+      <Section title="Addresses" step={3}>
+        <AddressList addresses={entries.addresses} countries={countries} />
+      </Section>
+      <Section title="Phone numbers" step={4}>
+        <PhoneList phones={entries.phones} />
+      </Section>
+      <Section title="Email addresses" step={5}>
+        <EmailList emails={entries.emails} />
+      </Section>
 
-      {/* Phones Card */}
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-          <div>
-            <CardTitle className="text-lg">Phone Numbers</CardTitle>
-            <CardDescription>
-              {data.phones?.length || 0} phone number{(data.phones?.length || 0) !== 1 ? 's' : ''}
-            </CardDescription>
-          </div>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => setStep(3)}
-          >
-            <Pencil className="mr-2 h-4 w-4" />
-            Edit
-          </Button>
-        </CardHeader>
-        <CardContent>
-          <ul className="space-y-2">
-            {data.phones?.map((phone, index) => (
-              <li key={index} className="flex items-center gap-2">
-                <span className="text-xs font-medium text-muted-foreground uppercase w-16">
-                  {phone.type}
-                </span>
-                <span>{phone.number}</span>
-              </li>
-            ))}
-            {(!data.phones || data.phones.length === 0) && (
-              <li className="text-muted-foreground">No phone numbers added</li>
-            )}
-          </ul>
-        </CardContent>
-      </Card>
+      <div role="alert" aria-live="assertive" className="text-destructive space-y-1 text-sm empty:hidden">
+        {problems.map((problem) => (
+          <p key={problem}>{problem}</p>
+        ))}
+      </div>
 
-      {/* Emails Card */}
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-          <div>
-            <CardTitle className="text-lg">Email Addresses</CardTitle>
-            <CardDescription>
-              {data.emails?.length || 0} email address{(data.emails?.length || 0) !== 1 ? 'es' : ''}
-            </CardDescription>
-          </div>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => setStep(4)}
-          >
-            <Pencil className="mr-2 h-4 w-4" />
-            Edit
-          </Button>
-        </CardHeader>
-        <CardContent>
-          <ul className="space-y-2">
-            {data.emails?.map((email, index) => (
-              <li key={index} className="flex items-center gap-2">
-                <span className="text-xs font-medium text-muted-foreground uppercase w-16">
-                  {email.type}
-                </span>
-                <span>{email.address}</span>
-              </li>
-            ))}
-            {(!data.emails || data.emails.length === 0) && (
-              <li className="text-muted-foreground">No email addresses added</li>
-            )}
-          </ul>
-        </CardContent>
-      </Card>
-
-      {/* Error message */}
-      {error && (
-        <div className="rounded-md bg-destructive/15 p-4 text-destructive text-sm">
-          {error}
-        </div>
-      )}
-
-      {/* Action buttons */}
-      <div className="flex justify-between pt-4">
-        <Button variant="outline" onClick={() => setStep(4)} disabled={isSaving}>
+      <div className="flex justify-between pt-2">
+        <Button type="button" variant="outline" onClick={() => setStep(5)} disabled={saving}>
           Back
         </Button>
-        <Button onClick={handleSave} disabled={isSaving}>
-          {isSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-          Save Profile
+        <Button type="button" onClick={save} disabled={saving}>
+          {saving && <Loader2 className="animate-spin" aria-hidden="true" />}
+          Save profile
         </Button>
       </div>
     </div>

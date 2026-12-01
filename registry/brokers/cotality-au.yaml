@@ -1,0 +1,16 @@
+# registry/brokers/cotality-au.yaml
+slug: cotality-au
+name: Cotality Australia (formerly CoreLogic)
+domains: [cotality.com]
+category: property
+jurisdictions: [AU]
+channels:
+  - type: email
+    address: AU-Privacy@Cotality.com
+honours: [stop_marketing]
+notes: The company's Australian privacy policy gives this address for its Privacy Officer, and its direct marketing section gives the same address for opting out.
+verification:
+  status: verified
+  last_verified: 2026-12-01
+  source_url: https://www.cotality.com/au/legal/privacy-policy
+  method: Read in a browser from the company's own Australian privacy policy (effective as at 21 January 2025).

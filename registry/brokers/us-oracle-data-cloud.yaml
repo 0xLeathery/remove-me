@@ -1,0 +1,11 @@
+# registry/brokers/us-oracle-data-cloud.yaml
+slug: us-oracle-data-cloud
+name: Oracle Data Cloud
+domains:
+  - oracle.com
+category: marketing
+jurisdictions:
+  - US
+verification:
+  status: unverified
+  origin: Imported from the project's original seed list (January 2026). Never checked against the company's site.

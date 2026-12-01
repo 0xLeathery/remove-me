@@ -1,0 +1,26 @@
+# registry/brokers/rocketreach-au.yaml
+slug: rocketreach-au
+name: RocketReach
+domains: [rocketreach.co]
+category: business_contacts
+jurisdictions: [AU]
+channels:
+  - type: email
+    address: privacy@rocketreach.co
+  - type: web_form
+    url: https://rocketreach.co/remove-profile
+  - type: post
+    address: |
+      RocketReach
+      144 N 7th St, PO #421
+      Brooklyn, NY 11211
+      UNITED STATES OF AMERICA
+honours: [stop_marketing]
+limits:
+  - The company's address is in the United States and its privacy policy describes no process specific to Australia. Whether the Privacy Act 1988 applies to it depends on whether it carries on business in Australia, so it may answer under its own policy instead.
+notes: The company holds business-contact profiles. Its privacy policy gives this email address and postal address for privacy requests, and links a page for removing a profile (the form linked here). This registry has not read which other kinds of request the policy covers. The form's fields have not been recorded.
+verification:
+  status: verified
+  last_verified: 2026-12-01
+  source_url: https://rocketreach.co/privacy
+  method: Read in a browser from the company's own privacy policy (last updated 30 September 2026).

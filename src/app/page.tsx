@@ -1,13 +1,10 @@
-import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import { redirect } from 'next/navigation'
+import { getVaultStatus } from '@/lib/vault'
 
+/** Sends the visitor to the right place for the vault's current state. */
 export default async function Home() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-
-  if (user) {
-    redirect("/profile");
-  } else {
-    redirect("/login");
-  }
+  const status = await getVaultStatus()
+  if (status === 'uninitialised') redirect('/setup')
+  if (status === 'locked') redirect('/unlock')
+  redirect('/dashboard')
 }
