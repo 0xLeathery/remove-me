@@ -2,7 +2,7 @@
  * GET /healthz: what a container supervisor asks. It must say whether the
  * app can work (data directory, SQLite, registry) and nothing about the vault.
  */
-import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -11,6 +11,7 @@ vi.mock('next/headers', async () => (await import('@/test-support/next-mocks')).
 vi.mock('next/navigation', async () => (await import('@/test-support/next-mocks')).navigationMock)
 
 import { closeDb, getDbPath } from '@/lib/db'
+import { forgetHealthStatus } from '@/lib/health'
 import { SESSION_COOKIE } from '@/lib/vault'
 import { createVault, lockVault } from '@/lib/vault/core'
 import { jar, useTestDataDir, type TestDataDir } from '@/test-support/next-mocks'
@@ -37,6 +38,7 @@ function forgetRegistry() {
 
 beforeEach(() => {
   data = useTestDataDir('healthz')
+  forgetHealthStatus()
   scratch = mkdtempSync(join(tmpdir(), 'remove-me-healthz-scratch-'))
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })
@@ -71,13 +73,18 @@ describe('GET /healthz', () => {
   it('gives the same answer with no vault, a locked vault and an unlocked one, with or without the session', async () => {
     const none = await answer()
 
+    // A fresh check each time: the answer must be the same because the
+    // vault is not consulted, not because an earlier answer was kept.
     const { sessionToken } = await createVault('correct horse battery staple', FAST)
     jar.set(SESSION_COOKIE, sessionToken)
+    forgetHealthStatus()
     const unlockedWithSession = await answer()
     jar.clear()
+    forgetHealthStatus()
     const unlockedWithoutSession = await answer()
 
     lockVault()
+    forgetHealthStatus()
     const locked = await answer()
 
     for (const other of [unlockedWithSession, unlockedWithoutSession, locked]) expect(other).toEqual(none)
@@ -111,6 +118,20 @@ describe('GET /healthz', () => {
     forgetRegistry()
     vi.spyOn(process, 'cwd').mockReturnValue(scratch)
     await answer()
+    expect(vi.mocked(console.error).mock.calls).toEqual([['remove-me: health check failed: registry']])
+  })
+
+  it('does its work once for requests that follow one another, and logs a failure once', async () => {
+    const touched = () => statSync(data.dir, { bigint: true }).mtimeNs
+    const first = await answer()
+    const afterFirst = touched()
+    for (let i = 0; i < 5; i += 1) expect(await answer()).toEqual(first)
+    expect(touched()).toBe(afterFirst)
+
+    forgetHealthStatus()
+    forgetRegistry()
+    vi.spyOn(process, 'cwd').mockReturnValue(scratch)
+    for (let i = 0; i < 5; i += 1) expect((await answer()).status).toBe(503)
     expect(vi.mocked(console.error).mock.calls).toEqual([['remove-me: health check failed: registry']])
   })
 })

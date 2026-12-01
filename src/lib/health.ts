@@ -5,6 +5,11 @@
  * - the data directory exists (it is created if missing) and can be written;
  * - `node:sqlite` can create, write and read a database there;
  * - the registry files load and validate.
+ *
+ * The checks write to the data directory, and `/healthz` needs no session,
+ * so any page on the machine can make the browser ask. `healthStatus`
+ * therefore runs them at most once in 30 seconds and gives the result it
+ * kept in between.
  */
 import 'server-only'
 import { randomUUID } from 'node:crypto'
@@ -77,4 +82,53 @@ export function failedHealthChecks(): HealthCheck[] {
   }
 
   return failed
+}
+
+/** How long a result is reused before the checks are run again. */
+export const HEALTH_REUSE_MS = 30_000
+
+export interface HealthStatus {
+  /** The checks that failed; empty when the app is healthy. */
+  failed: HealthCheck[]
+  /** False when this is the result kept from an earlier call. */
+  fresh: boolean
+}
+
+interface KeptStatus {
+  /** When the checks were started, on a clock that only runs forwards. */
+  at: number
+  dataDir: string
+  failed: HealthCheck[]
+}
+
+const SLOT = Symbol.for('remove-me.health')
+const store = globalThis as { [SLOT]?: KeptStatus }
+
+/**
+ * The result of the health checks, run now or kept from a run less than
+ * 30 seconds ago.
+ *
+ * A kept result is used only for the same data directory and only while
+ * it is younger than `HEALTH_REUSE_MS`, counted from before its checks
+ * began: an "ok" can never stand in for a directory that broke more than
+ * 30 seconds ago. A failure is kept for the same time, so a server that
+ * cannot work is not made to try on every request either.
+ *
+ * @param now for tests: milliseconds on a clock that only runs forwards
+ */
+export function healthStatus(now: number = performance.now()): HealthStatus {
+  const dataDir = getDataDir()
+  const kept = store[SLOT]
+  if (kept && kept.dataDir === dataDir && now >= kept.at && now - kept.at < HEALTH_REUSE_MS) {
+    return { failed: [...kept.failed], fresh: false }
+  }
+
+  const failed = failedHealthChecks()
+  store[SLOT] = { at: now, dataDir, failed }
+  return { failed: [...failed], fresh: true }
+}
+
+/** Drops the kept result, so the next call runs the checks. For tests. */
+export function forgetHealthStatus(): void {
+  delete store[SLOT]
 }
