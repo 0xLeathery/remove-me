@@ -4,13 +4,21 @@ import { formatLongDate } from '@/lib/dates'
 import { requireProfile } from '@/lib/profile/guard'
 import {
   getRulePack,
+  listUnverifiedBrokers,
   listVerifiedBrokers,
   regimeOf,
+  type BrokerEntry,
   type Channel,
   type RulePack,
   type VerifiedBrokerEntry,
 } from '@/lib/registry'
-import { CHANNEL_LABELS, IDENTIFIER_NEED_LABELS, KIND_LABELS, listInWords } from '@/lib/requests/labels'
+import {
+  CHANNEL_LABELS,
+  IDENTIFIER_NEED_LABELS,
+  KIND_LABELS,
+  categoryLabel,
+  listInWords,
+} from '@/lib/requests/labels'
 import { requestOptions } from '@/lib/requests/prepare'
 import { requireUnlocked } from '@/lib/vault'
 
@@ -167,6 +175,57 @@ function BrokerItem({ broker, rules }: { broker: VerifiedBrokerEntry; rules: Rul
   )
 }
 
+/**
+ * Entries nobody has checked against the company's own site, whatever
+ * country they are for. Closed until asked for, and read-only: a name, a
+ * site and what the entry claims, with no link, no contact detail and no
+ * way to prepare anything. An unchecked address is not something to send
+ * personal details to.
+ */
+function UnverifiedEntries({ entries }: { entries: BrokerEntry[] }) {
+  const origins = [
+    ...new Set(entries.map((entry) => (entry.verification.status === 'unverified' ? entry.verification.origin : ''))),
+  ].filter(Boolean)
+
+  return (
+    <details data-testid="unverified-entries" className="mt-8 rounded-xl border p-6">
+      <summary className="cursor-pointer text-sm font-medium">Show unverified entries ({entries.length})</summary>
+
+      <div
+        role="note"
+        data-testid="unverified-warning"
+        className="mt-4 max-w-2xl rounded-lg border border-yellow-300 bg-yellow-50 p-4 text-sm text-yellow-900 dark:border-yellow-800 dark:bg-yellow-950 dark:text-yellow-100"
+      >
+        <p>
+          <strong>Nobody has checked these entries.</strong> Their contact details were never
+          compared with the companies’ own sites and may be wrong or out of date, so they are not
+          shown, and this app will not prepare a request for any of them. They are listed so you
+          know which companies the registry has heard of.
+        </p>
+        {origins.map((origin) => (
+          <p key={origin} className="mt-2">
+            {origin}
+          </p>
+        ))}
+      </div>
+
+      <ul className="mt-4 grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
+        {entries.map((entry) => (
+          <li key={entry.slug} data-testid="unverified-entry">
+            <span className="font-medium">{entry.name}</span>{' '}
+            <span className="text-muted-foreground">({entry.jurisdictions.join(', ')})</span>
+            <span className="text-muted-foreground block break-all">{entry.domains.join(', ')}</span>
+            <span className="text-muted-foreground block">
+              {categoryLabel(entry.category)}. Said to take requests by{' '}
+              {listInWords([...new Set(entry.channels.map((channel) => CHANNEL_LABELS[channel.type].toLowerCase()))])}.
+            </span>
+          </li>
+        ))}
+      </ul>
+    </details>
+  )
+}
+
 export default async function BrokersPage() {
   const vault = await requireUnlocked()
 
@@ -178,6 +237,7 @@ export default async function BrokersPage() {
   const regime = regimeOf(profile.jurisdiction)
   const brokers = listVerifiedBrokers(regime)
   const rules = getRulePack(regime)
+  const unverified = listUnverifiedBrokers()
 
   return (
     <section aria-labelledby="page-heading">
@@ -200,6 +260,8 @@ export default async function BrokersPage() {
           ))}
         </ul>
       )}
+
+      {unverified.length > 0 && <UnverifiedEntries entries={unverified} />}
     </section>
   )
 }
