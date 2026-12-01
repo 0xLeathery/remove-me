@@ -12,7 +12,10 @@ npm run typecheck   # tsc --noEmit
 npm run lint        # eslint
 npm test            # vitest (unit tests)
 npm run build       # production build
+npm run e2e         # build, start on a spare port, run Playwright tests
 ```
+
+Node 24.15 or later is required. Where the default Node is older, prefix commands with `mise exec node@24 --`.
 
 ## Rules for this project
 
