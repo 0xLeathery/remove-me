@@ -308,6 +308,39 @@ export function vaultStatus(sessionToken: string | undefined, now: number = Date
   return 'unlocked'
 }
 
+/**
+ * How long the session behind `sessionToken` has before the idle auto-lock,
+ * in milliseconds, or `null` when the vault is not unlocked for that token.
+ *
+ * This is the question a page left open asks to know when to leave for the
+ * unlock screen. Unlike `vaultStatus` it never counts as activity, so asking
+ * cannot keep the vault open. It applies the idle auto-lock the same way,
+ * and a caller without the matching token gets `null` in every state.
+ */
+export function sessionTimeLeftMs(
+  sessionToken: string | undefined,
+  now: number = Date.now()
+): number | null {
+  if (!vaultExists()) {
+    lockVault()
+    return null
+  }
+
+  const state = store[SLOT]
+  if (!state) return null
+
+  const left = idleLimitMs() - (now - state.lastActivity)
+  if (left <= 0) {
+    lockVault()
+    return null
+  }
+
+  if (!sessionToken) return null
+  if (!timingSafeEqual(hashToken(sessionToken), state.sessionTokenHash)) return null
+
+  return left
+}
+
 function sealContext(table: SealedTable, rowId: string, keyVersion: number): string {
   if (typeof rowId !== 'string' || rowId.length === 0) {
     throw new Error('A row ID is required to seal or open a value')

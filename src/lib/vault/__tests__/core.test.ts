@@ -14,6 +14,7 @@ import {
   lockVault,
   openSealed,
   seal,
+  sessionTimeLeftMs,
   unlockVault,
   vaultExists,
   vaultStatus,
@@ -260,6 +261,55 @@ describe('idle auto-lock', () => {
     expect(vaultStatus(undefined, start + idleLimitMs() - 1000)).toBe('locked')
     expect(vaultStatus('guess', start + idleLimitMs() - 500)).toBe('locked')
     expect(vaultStatus(sessionToken, start + idleLimitMs() + 1000)).toBe('locked')
+  })
+})
+
+describe('sessionTimeLeftMs (what an open tab asks, to know when to leave)', () => {
+  it('reports the time left before the idle lock', async () => {
+    const { sessionToken } = await createVault(PASSPHRASE, FAST)
+    const start = Date.now()
+    vaultStatus(sessionToken, start)
+    expect(sessionTimeLeftMs(sessionToken, start)).toBe(idleLimitMs())
+    expect(sessionTimeLeftMs(sessionToken, start + 1000)).toBe(idleLimitMs() - 1000)
+  })
+
+  it('does not count as activity, however often it is asked', async () => {
+    const { sessionToken } = await createVault(PASSPHRASE, FAST)
+    const start = Date.now()
+    vaultStatus(sessionToken, start)
+
+    for (let asked = 1000; asked < idleLimitMs(); asked += 1000) {
+      expect(sessionTimeLeftMs(sessionToken, start + asked)).toBe(idleLimitMs() - asked)
+    }
+    // The limit still runs from the last real request, not from the last question.
+    expect(sessionTimeLeftMs(sessionToken, start + idleLimitMs())).toBeNull()
+    expect(vaultStatus(sessionToken, start + idleLimitMs())).toBe('locked')
+  })
+
+  it('applies the idle lock itself once the limit has passed', async () => {
+    const { sessionToken } = await createVault(PASSPHRASE, FAST)
+    const start = Date.now()
+    vaultStatus(sessionToken, start)
+
+    expect(sessionTimeLeftMs(sessionToken, start + idleLimitMs() + 1)).toBeNull()
+    // The key is gone, not just hidden from this question.
+    expect(vaultStatus(sessionToken, start)).toBe('locked')
+    await expect(seal('profiles', 'p1', PERSONA)).rejects.toBeInstanceOf(VaultLockedError)
+  })
+
+  it('tells a caller without the session nothing, and leaves the session alone', async () => {
+    expect(sessionTimeLeftMs(undefined)).toBeNull() // no vault yet
+
+    const { sessionToken } = await createVault(PASSPHRASE, FAST)
+    const start = Date.now()
+    vaultStatus(sessionToken, start)
+    expect(sessionTimeLeftMs(undefined, start + 1000)).toBeNull()
+    expect(sessionTimeLeftMs('guess', start + 1000)).toBeNull()
+    expect(sessionTimeLeftMs(sessionToken, start + 1000)).toBe(idleLimitMs() - 1000)
+
+    lockVault()
+    expect(sessionTimeLeftMs(undefined)).toBeNull()
+    expect(sessionTimeLeftMs(sessionToken)).toBeNull()
   })
 })
 

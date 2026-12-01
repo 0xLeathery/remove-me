@@ -22,6 +22,9 @@
  *   value is bound to `table:rowId:keyVersion`.
  * - Nothing here ever logs or returns a secret except `setUpVault`, which
  *   returns the recovery key exactly once.
+ * - These guards are the gate. The browser adds a second layer on top (see
+ *   `src/components/vault/vault-watch.tsx`): it moves a page that is no
+ *   longer unlocked to the unlock screen, and drops what the tab remembers.
  */
 import 'server-only'
 import { cookies } from 'next/headers'
@@ -31,6 +34,7 @@ import {
   lockVault,
   openSealed,
   seal,
+  sessionTimeLeftMs,
   unlockVault,
   vaultStatus,
   type SealedTable,
@@ -89,6 +93,15 @@ async function writeSessionCookie(token: string): Promise<void> {
  */
 export async function getVaultStatus(): Promise<VaultStatus> {
   return vaultStatus(await readSessionToken())
+}
+
+/**
+ * How long this browser's session has before the idle auto-lock, in
+ * milliseconds, or `null` when the vault is not unlocked for this request.
+ * Does not count as activity. Only `GET /vault/status` should need it.
+ */
+export async function getSessionTimeLeftMs(): Promise<number | null> {
+  return sessionTimeLeftMs(await readSessionToken())
 }
 
 /**
