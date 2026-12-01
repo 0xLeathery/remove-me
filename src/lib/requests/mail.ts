@@ -5,8 +5,8 @@
  *
  * - `mailtoLink`: a `mailto:` link. It exists only as the `href` of a link
  *   the person clicks; the browser passes it to the mail app. It always
- *   carries the recipient and the subject, and the body only when the whole
- *   link is short enough to arrive whole.
+ *   carries the recipient, and the subject and the body only as far as the
+ *   link stays short enough to arrive whole.
  * - `buildEml`: the text of an `.eml` file, which mail apps open as an
  *   unsent message (`X-Unsent: 1`). Offered as a download, so the letter is
  *   never part of a URL.
@@ -29,8 +29,14 @@ function crlf(text: string): string {
 }
 
 export interface MailtoLink {
-  /** The recipient and the subject, and the body when `carriesBody`. */
+  /** The recipient, the subject when `carriesSubject`, and the body when `carriesBody`. */
   href: string
+  /**
+   * False when even the link without the body would be longer than
+   * `MAILTO_MAX_LENGTH` (a long subject in another script, for example).
+   * The link then names the recipient and nothing else.
+   */
+  carriesSubject: boolean
   /**
    * False when the body was left out because the whole link would be longer
    * than `MAILTO_MAX_LENGTH`. The letter then has to reach the mail app
@@ -40,18 +46,26 @@ export interface MailtoLink {
 }
 
 /**
- * A `mailto:` link to one recipient. It always carries the subject, which
- * names the request and its reference code and nothing about the person.
- * It carries the body too when the whole encoded link is at most
- * `MAILTO_MAX_LENGTH` characters.
+ * A `mailto:` link to one recipient, never longer than `MAILTO_MAX_LENGTH`
+ * characters as encoded.
+ *
+ * - It carries the subject and the body when the whole link fits.
+ * - Otherwise the subject alone, which as the app writes it names the
+ *   request and its reference code and nothing about the person.
+ * - When that does not fit either, the recipient alone.
  *
  * @returns `null` when `to` is not one plain address
  */
 export function mailtoLink(to: string, subject: string, body: string): MailtoLink | null {
   if (!SINGLE_ADDRESS.test(to)) return null
-  const opening = `mailto:${to}?subject=${encodeURIComponent(subject.replace(/[\r\n]+/g, ' '))}`
+  const bare = `mailto:${to}`
+  const opening = `${bare}?subject=${encodeURIComponent(subject.replace(/[\r\n]+/g, ' '))}`
+  if (opening.length > MAILTO_MAX_LENGTH) return { href: bare, carriesSubject: false, carriesBody: false }
+
   const whole = `${opening}&body=${encodeURIComponent(crlf(body))}`
-  return whole.length <= MAILTO_MAX_LENGTH ? { href: whole, carriesBody: true } : { href: opening, carriesBody: false }
+  return whole.length <= MAILTO_MAX_LENGTH
+    ? { href: whole, carriesSubject: true, carriesBody: true }
+    : { href: opening, carriesSubject: true, carriesBody: false }
 }
 
 const encoder = new TextEncoder()
