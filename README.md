@@ -30,7 +30,7 @@ Milestones are in [.planning/ROADMAP.md](.planning/ROADMAP.md).
 | Sending | You send it yourself. The app copies the letter to the clipboard and records the date you say you sent it. It never contacts a broker |
 | Tracking | The dashboard shows each request's state, sent date and due date (30 days), and marks it overdue after that. Replies, follow-ups and complaints are not built (milestone M3) |
 | Backup and removal | "Download backup" gives a copy of the (encrypted) database file; "Delete everything" removes it. Restoring a backup from inside the app is not built: stop the app and put the file back by hand |
-| Docker image | `Dockerfile` and `compose.yaml` are written, **but have never been built or run**: there is no Docker on the development machine and the CI job that checks them has not run yet |
+| Docker image | `Dockerfile` and `compose.yaml`. CI builds the image, runs it as a non-root user and checks that the setup page answers. The full flow has **not** been driven inside a container yet, so treat Docker as untested for real use |
 | Profile wizard and profile cards | Components kept for milestone M2; not shown anywhere |
 | Old broker list | The original 59 unverified US entries are no longer shown; the registry replaced them |
 
