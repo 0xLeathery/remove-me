@@ -102,6 +102,20 @@ describe('the runtime\'s SQLite', () => {
 })
 
 describe('checkStartup', () => {
+  it('stops the server on a Node.js older than the minimum, and says that before anything else', async () => {
+    // Everything else is wrong too: the first thing said is the Node.js version.
+    delete process.env.REMOVE_ME_DATA_DIR
+    vi.spyOn(process, 'cwd').mockReturnValue(join(sep, 'srv', 'remove-me', '.next', 'standalone'))
+    const floor = await import('../node-floor')
+    const asked: string[] = []
+    vi.spyOn(floor, 'nodeProblem').mockImplementation((version) => {
+      asked.push(version)
+      return 'Node.js 24.15 or later is needed, and this is Node.js 24.14.0.'
+    })
+    expect(checkStartup().fatal).toBe('Node.js 24.15 or later is needed, and this is Node.js 24.14.0.')
+    expect(asked).toEqual([process.versions.node])
+  })
+
   it('reports a fatal problem when the default data directory falls inside the build', () => {
     delete process.env.REMOVE_ME_DATA_DIR
     vi.spyOn(process, 'cwd').mockReturnValue(join(sep, 'srv', 'remove-me', '.next', 'standalone'))

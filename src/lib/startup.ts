@@ -6,6 +6,7 @@
 import { sep } from 'node:path'
 import { defensiveProblem } from '@/lib/db/defensive'
 import { getDataDir } from '@/lib/db/location'
+import { nodeProblem } from '@/lib/node-floor'
 import { readAllowedHosts } from '@/lib/security/request-guard'
 
 export interface StartupReport {
@@ -43,7 +44,13 @@ export function checkStartup(): StartupReport {
       'Write a host name, optionally with a port (for example nas.home.arpa or nas.home.arpa:8443), ' +
       'with no scheme, path or wildcard.'
   )
-  // A runtime whose SQLite cannot be made defensive would fail at the first
-  // page that opens the vault. Say so now, and do not start.
-  return { fatal: dataDirProblem(getDataDir()) ?? defensiveProblem(), warnings }
+  // An older Node.js first: it is the plainest thing to be told, and the
+  // cause of the next one. (The production server has already checked it,
+  // before it loaded the framework; this is what `next dev` gets.) Then a
+  // runtime whose SQLite cannot be made defensive, which would fail at the
+  // first page that opens the vault. Say so now, and do not start.
+  return {
+    fatal: nodeProblem(process.versions.node) ?? dataDirProblem(getDataDir()) ?? defensiveProblem(),
+    warnings,
+  }
 }

@@ -29,6 +29,42 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  # The oldest Node.js the app says it runs on (`engines` in package.json,
+  # src/lib/node-floor.ts). Every other job runs on the newest 24.
+  minimum-node:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.15.0
+          cache: npm
+      - name: Check that this is Node.js 24.15.0 and nothing newer
+        run: test "$(node --version)" = "v24.15.0"
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      # The built server, started as `npm start` starts it: it refuses an
+      # older Node.js and a SQLite that cannot be made defensive, so an
+      # answer from /healthz shows that 24.15.0 passes both.
+      - name: Start the built server and check that /healthz answers 200
+        run: |
+          mkdir -p "$RUNNER_TEMP/remove-me-data"
+          REMOVE_ME_DATA_DIR="$RUNNER_TEMP/remove-me-data" npm start > "$RUNNER_TEMP/server.log" 2>&1 &
+          for attempt in $(seq 1 30); do
+            status=$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:3000/healthz || true)
+            if [ "$status" = "200" ]; then
+              echo "/healthz answered 200 after $attempt attempt(s)"
+              cat "$RUNNER_TEMP/server.log"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "/healthz did not answer 200 (last status: $status)"
+          cat "$RUNNER_TEMP/server.log"
+          exit 1
+
   e2e:
     runs-on: ubuntu-latest
     steps:
