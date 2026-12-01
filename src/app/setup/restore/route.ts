@@ -1,5 +1,6 @@
 import { RESTORE_MAX_BYTES, restoreBackup, streamChunks, type RestoreProblem } from '@/lib/db/restore'
 import { forbidden, guardRequest, newSecurityHeaders } from '@/lib/security/guard'
+import { RESTORE_TOO_LARGE } from '@/lib/security/limits'
 import { lockVault } from '@/lib/vault'
 
 /**
@@ -42,10 +43,9 @@ const PROBLEMS: Record<RestoreProblem, { status: number; error: string }> = {
     error: `This install already has a vault, and a backup is never restored over one. To replace it, unlock it and use “Delete everything” in Settings first. ${NOTHING}`,
   },
   empty: { status: 400, error: `That file is empty. ${NOTHING}` },
-  too_large: {
-    status: 413,
-    error: `That file is larger than 50 MB, which no backup of this app is. ${NOTHING}`,
-  },
+  // The guard in front of the framework gives the same answer first, for an
+  // upload whose declared or counted size is over the cap (`src/lib/security/front.ts`).
+  too_large: { status: 413, error: RESTORE_TOO_LARGE },
   not_sqlite: {
     status: 400,
     error: `That file is not a backup of this app: it is not a database file. ${NOTHING}`,

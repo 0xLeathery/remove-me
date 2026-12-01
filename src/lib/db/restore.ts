@@ -31,14 +31,16 @@ import 'server-only'
 import { chmodSync, closeSync, existsSync, linkSync, openSync, readSync, renameSync, rmSync, statSync } from 'node:fs'
 import { open } from 'node:fs/promises'
 import { DatabaseSync } from 'node:sqlite'
+import { RESTORE_MAX_BYTES } from '@/lib/security/limits'
 import { KDF_NAME, parseKdfParams } from '@/lib/vault/kdf'
 import { hardenConnection } from './defensive'
 import { closeDb, dbFileExists, deleteDatabaseFiles, getDb, getDbPath } from './index'
 import { migrate, migrations } from './migrations'
 import { sweepTempFiles, tempPath } from './temp-files'
 
-/** The largest file a restore takes: 50 MB. A vault is a few hundred kilobytes. */
-export const RESTORE_MAX_BYTES = 50 * 1024 * 1024
+// The largest file a restore takes (50 MB) is defined with the other body
+// caps, because the guard in front of the framework applies it first.
+export { RESTORE_MAX_BYTES }
 
 export type RestoreProblem =
   /** A vault is already here (or a database file that cannot be read, which is left alone). */
