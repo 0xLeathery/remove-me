@@ -31,7 +31,10 @@ export function migrate(db: DatabaseSync, steps: readonly string[] = migrations)
       db.exec(`PRAGMA user_version = ${next}`)
       db.exec('COMMIT')
     } catch (error) {
-      db.exec('ROLLBACK')
+      // A failing ROLLBACK must not replace the error that caused it.
+      try {
+        db.exec('ROLLBACK')
+      } catch {}
       throw error
     }
     version = next

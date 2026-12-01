@@ -123,6 +123,17 @@ describe('adapter', () => {
     ).toThrow('boom')
     expect(db.all('SELECT key FROM settings')).toHaveLength(0)
   })
+
+  it('reports the original error when the rollback itself fails', () => {
+    const db = getDb()
+    expect(() =>
+      db.transaction(() => {
+        // Ends the transaction early, so the adapter's own ROLLBACK has nothing to undo.
+        db.exec('ROLLBACK')
+        throw new Error('the original problem')
+      })
+    ).toThrow('the original problem')
+  })
 })
 
 describe('migrations', () => {
@@ -171,6 +182,15 @@ describe('migrations', () => {
       migrate(raw, ['CREATE TABLE one (id INTEGER PRIMARY KEY)', 'CREATE TABLE one (broken'])
     ).toThrow()
     expect(raw.prepare('PRAGMA user_version').get()?.user_version).toBe(1)
+    raw.close()
+  })
+
+  it('reports the migration error when the rollback itself fails', () => {
+    const raw = new DatabaseSync(':memory:')
+    // The step ends the transaction itself, so the ROLLBACK after its failure fails too.
+    expect(() => migrate(raw, ['CREATE TABLE one (id INTEGER PRIMARY KEY); COMMIT; SELECT * FROM missing_table'])).toThrow(
+      /missing_table/
+    )
     raw.close()
   })
 

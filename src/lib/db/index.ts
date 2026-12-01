@@ -93,7 +93,11 @@ function wrap(raw: DatabaseSync): Db {
         raw.exec('COMMIT')
         return result
       } catch (error) {
-        raw.exec('ROLLBACK')
+        // A failing ROLLBACK (for example when SQLite already ended the
+        // transaction) must not replace the error that caused it.
+        try {
+          raw.exec('ROLLBACK')
+        } catch {}
         throw error
       }
     },
