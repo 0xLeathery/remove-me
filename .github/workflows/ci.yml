@@ -39,3 +39,28 @@ jobs:
       - run: npx playwright install --with-deps chromium
       # Builds the app, then drives it in Chromium on 127.0.0.1 with a temporary data directory.
       - run: npm run e2e
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the image and start the container
+        run: docker compose up --build --detach
+      - name: Check that /setup answers 200
+        run: |
+          for attempt in $(seq 1 30); do
+            status=$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:3000/setup || true)
+            if [ "$status" = "200" ]; then
+              echo "/setup answered 200 after $attempt attempt(s)"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "/setup did not answer 200 (last status: $status)"
+          docker compose logs
+          exit 1
+      - name: Check that the server does not run as root
+        run: test "$(docker compose exec -T remove-me id -u)" != "0"
+      - name: Stop the container
+        if: always()
+        run: docker compose down --volumes

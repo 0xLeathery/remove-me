@@ -1,0 +1,21 @@
+# Runs remove-me in a container, reachable only from this machine:
+#   docker compose up --build
+# then open http://localhost:3000
+#
+# The vault (one SQLite file) lives in the named volume. Deleting the volume
+# deletes the vault.
+services:
+  remove-me:
+    build: .
+    image: remove-me:local
+    environment:
+      REMOVE_ME_DATA_DIR: /data
+    volumes:
+      - remove-me-data:/data
+    ports:
+      # Host side bound to loopback: the app is not offered to the network.
+      - "127.0.0.1:3000:3000"
+    restart: unless-stopped
+
+volumes:
+  remove-me-data:
