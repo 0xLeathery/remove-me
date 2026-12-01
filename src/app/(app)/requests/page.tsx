@@ -1,16 +1,35 @@
+import Link from 'next/link'
+import { RequestsTable } from '@/components/requests/requests-table'
+import { todayIso } from '@/lib/dates'
+import { listRequestSummaries } from '@/lib/db/repositories/requests'
 import { requireUnlocked } from '@/lib/vault'
 
 export const metadata = { title: 'Requests | remove-me' }
 
 export default async function RequestsPage() {
   await requireUnlocked()
+  const requests = listRequestSummaries()
 
   return (
     <section aria-labelledby="page-heading">
       <h1 id="page-heading" className="text-2xl font-bold tracking-tight">
         Requests
       </h1>
-      <p className="text-muted-foreground mt-2">The requests you prepare will be listed here. This screen is not built yet.</p>
+      <p className="text-muted-foreground mt-2">
+        Every request you have prepared, newest first. Open one to read, edit or copy its letter.
+      </p>
+
+      {requests.length === 0 ? (
+        <p className="mt-6">
+          Nothing has been prepared yet. Choose a broker on the{' '}
+          <Link href="/brokers" prefetch={false} className="underline underline-offset-4">
+            Brokers
+          </Link>{' '}
+          page.
+        </p>
+      ) : (
+        <RequestsTable requests={requests} today={todayIso()} />
+      )}
     </section>
   )
 }
