@@ -5,7 +5,7 @@
  * here may describe a request as removing or erasing data.
  */
 import type { RequestStatus } from '@/lib/db/repositories/requests'
-import type { Channel, RequestKind } from '@/lib/registry/schema'
+import type { Channel, IdentifierNeed, RequestKind } from '@/lib/registry/schema'
 
 export const KIND_LABELS: Record<RequestKind, string> = {
   stop_marketing: 'Stop direct marketing',
@@ -37,4 +37,55 @@ export function kindLabel(kind: string): string {
 
 export function channelLabel(channel: string): string {
   return Object.hasOwn(CHANNEL_LABELS, channel) ? CHANNEL_LABELS[channel as Channel['type']] : channel
+}
+
+/** The kinds the app prepares, in words for someone choosing one. */
+export const KIND_CHOICES: Record<'stop_marketing' | 'access' | 'correction', { title: string; detail: string }> = {
+  stop_marketing: {
+    title: 'Stop direct marketing and name the source',
+    detail:
+      'Asks the broker to stop marketing to you, to stop using or passing on your details for other organisations’ marketing, and to tell you where it got them.',
+  },
+  access: {
+    title: 'Give access to your information',
+    detail: 'Asks the broker for a copy of the personal information it holds about you.',
+  },
+  correction: {
+    title: 'Correct your information',
+    detail:
+      'Asks the broker to correct information about you that is inaccurate, out of date, incomplete, irrelevant or misleading.',
+  },
+}
+
+/** A channel as a choice of how a request will go. */
+export const CHANNEL_CHOICES: Record<Channel['type'], string> = {
+  email: 'By email, from your own mailbox',
+  post: 'By post',
+  web_form: 'Through the broker’s own web form',
+}
+
+export const IDENTIFIER_NEED_LABELS: Record<IdentifierNeed, string> = {
+  name: 'name',
+  email: 'email address',
+  phone: 'phone number',
+  address: 'address',
+  date_of_birth: 'date of birth',
+}
+
+export const CATEGORY_LABELS: Record<string, string> = {
+  people_search: 'People search',
+  marketing: 'Marketing data',
+  financial: 'Financial data',
+  recruitment: 'Recruitment',
+  risk_mitigation: 'Risk and identity checks',
+}
+
+export function categoryLabel(category: string): string {
+  return Object.hasOwn(CATEGORY_LABELS, category) ? CATEGORY_LABELS[category] : category
+}
+
+/** `a`, `a and b`, `a, b and c`. */
+export function listInWords(items: readonly string[]): string {
+  if (items.length <= 1) return items.join('')
+  return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`
 }

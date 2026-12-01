@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addDays, clientToday, formatLongDate, isIsoDate, todayIso } from '../dates'
+import { addDays, clientToday, formatLongDate, isIsoDate, oneYearBefore, todayIso } from '../dates'
 
 describe('isIsoDate', () => {
   it('accepts a real calendar date in the form YYYY-MM-DD', () => {
@@ -77,5 +77,17 @@ describe('clientToday', () => {
   it('works across a month and a year end', () => {
     expect(clientToday('2027-01-01', '2026-12-31')).toBe('2027-01-01')
     expect(clientToday('2026-12-31', '2027-01-01')).toBe('2026-12-31')
+  })
+})
+
+describe('oneYearBefore', () => {
+  it('gives the same day of the year before', () => {
+    expect(oneYearBefore('2026-12-01')).toBe('2025-12-01')
+    expect(oneYearBefore('2029-03-01')).toBe('2028-03-01')
+    expect(oneYearBefore('2028-12-31')).toBe('2027-12-31')
+  })
+
+  it('gives 28 February for a 29 February', () => {
+    expect(oneYearBefore('2028-02-29')).toBe('2027-02-28')
   })
 })

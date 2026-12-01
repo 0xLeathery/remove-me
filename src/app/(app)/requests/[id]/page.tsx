@@ -3,7 +3,8 @@ import { notFound } from 'next/navigation'
 import { Badge } from '@/components/ui/badge'
 import { formatLongDate, todayIso } from '@/lib/dates'
 import { getRequest } from '@/lib/db/repositories/requests'
-import { getBroker, getRulePack } from '@/lib/registry'
+import { brokerName, getRulePack } from '@/lib/registry'
+import { disclosedDetails } from '@/lib/requests/disclosed'
 import { isOverdue } from '@/lib/requests/due'
 import { STATUS_LABELS, channelLabel, kindLabel } from '@/lib/requests/labels'
 import { getTemplate } from '@/lib/requests/templates'
@@ -20,12 +21,12 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
   const request = await getRequest(vault, id)
   if (!request) notFound()
 
-  const broker = getBroker(request.brokerSlug)
   const template = getTemplate(request.templateId)
   const rules = getRulePack('AU')
   const today = todayIso()
   const wordingVerified = (template?.wordingVerified ?? false) && (rules?.wording_verified ?? false)
   const overdue = isOverdue(request, today)
+  const disclosed = await disclosedDetails(vault, request)
 
   return (
     <section aria-labelledby="page-heading">
@@ -35,7 +36,7 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
         </Link>
       </p>
       <h1 id="page-heading" className="mt-2 text-2xl font-bold tracking-tight">
-        Request to {broker?.name ?? request.brokerSlug}
+        Request to {brokerName(request.brokerSlug) ?? request.brokerSlug}
       </h1>
 
       <dl className="mt-4 grid max-w-2xl grid-cols-2 gap-4 text-sm sm:grid-cols-4">
@@ -80,6 +81,28 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
         )}
       </dl>
 
+      <div className="mt-6 max-w-2xl text-sm">
+        <h2 className="text-muted-foreground text-xs tracking-wide uppercase">Details this request discloses</h2>
+        <dl data-testid="disclosed-details" className="mt-1 space-y-1">
+          {disclosed.list.map((detail, index) => (
+            <div key={index} className="flex flex-wrap gap-x-2">
+              <dt className="font-medium">{detail.label}:</dt>
+              <dd className="break-all">{detail.value}</dd>
+            </div>
+          ))}
+        </dl>
+        {disclosed.missing > 0 && (
+          <p className="text-muted-foreground mt-1">
+            {disclosed.missing === 1 ? 'One detail' : `${disclosed.missing} details`} chosen for this request{' '}
+            {disclosed.missing === 1 ? 'has' : 'have'} since been taken off your profile.
+          </p>
+        )}
+        <p className="text-muted-foreground mt-1">
+          Chosen when the request was prepared, shown as your profile has them now. The broker sees
+          only what is in the {request.channel === 'web_form' ? 'form you submit' : 'letter you send'}.
+        </p>
+      </div>
+
       {wordingVerified ? (
         <p role="note" data-testid="wording-notice" className="text-muted-foreground mt-6 max-w-2xl rounded-lg border p-4 text-sm">
           The wording was checked against the regulator&apos;s published text
@@ -117,7 +140,7 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
       )}
 
       {request.status === 'draft' ? (
-        <LetterEditor id={request.id} subject={request.letter.subject} body={request.letter.body} today={today} />
+        <LetterEditor id={request.id} subject={request.letter.subject} body={request.letter.body} serverToday={today} />
       ) : (
         <SentLetter subject={request.letter.subject} body={request.letter.body} />
       )}

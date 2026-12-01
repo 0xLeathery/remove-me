@@ -67,6 +67,13 @@ export function addDays(date: string, days: number): string {
   return `${pad(moved.getUTCFullYear(), 4)}-${pad(moved.getUTCMonth() + 1, 2)}-${pad(moved.getUTCDate(), 2)}`
 }
 
+/** The same day one year earlier (28 February for a 29 February). */
+export function oneYearBefore(date: string): string {
+  const { year, month, day } = required(date)
+  const sameDay = `${pad(year - 1, 4)}-${pad(month, 2)}-${pad(day, 2)}`
+  return isIsoDate(sameDay) ? sameDay : `${pad(year - 1, 4)}-02-28`
+}
+
 /** A date written for a letter, for example `1 December 2026`. */
 export function formatLongDate(date: string): string {
   const { year, month, day } = required(date)

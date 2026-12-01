@@ -1,21 +1,23 @@
 import Link from 'next/link'
+import { Button } from '@/components/ui/button'
 import { formatLongDate } from '@/lib/dates'
 import { requireProfile } from '@/lib/profile/guard'
 import {
   getRulePack,
-  letterChannel,
   listVerifiedBrokers,
   regimeOf,
-  type BrokerEntry,
   type Channel,
+  type RulePack,
+  type VerifiedBrokerEntry,
 } from '@/lib/registry'
-import { CHANNEL_LABELS, KIND_LABELS } from '@/lib/requests/labels'
+import { CHANNEL_LABELS, IDENTIFIER_NEED_LABELS, KIND_LABELS, listInWords } from '@/lib/requests/labels'
+import { requestOptions } from '@/lib/requests/prepare'
 import { requireUnlocked } from '@/lib/vault'
-import { PrepareButton } from './prepare-button'
 
 export const metadata = { title: 'Brokers | remove-me' }
 
 const externalLink = 'underline underline-offset-4 break-all'
+const term = 'text-muted-foreground text-xs tracking-wide uppercase'
 
 function ChannelDetails({ channel }: { channel: Channel }) {
   if (channel.type === 'post') {
@@ -54,10 +56,10 @@ function ChannelDetails({ channel }: { channel: Channel }) {
   )
 }
 
-function BrokerItem({ broker, hasProfile }: { broker: BrokerEntry; hasProfile: boolean }) {
+function BrokerItem({ broker, rules }: { broker: VerifiedBrokerEntry; rules: RulePack | null }) {
   const headingId = `broker-${broker.slug}`
-  const canWrite = letterChannel(broker) !== null
-  const webForm = broker.channels.find((channel) => channel.type === 'web_form')
+  const options = rules ? requestOptions(broker, rules) : []
+  const needs = broker.identifiers_needed?.map((need) => IDENTIFIER_NEED_LABELS[need]) ?? []
 
   return (
     <li>
@@ -69,7 +71,7 @@ function BrokerItem({ broker, hasProfile }: { broker: BrokerEntry; hasProfile: b
 
         <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-2">
           <div>
-            <dt className="text-muted-foreground text-xs tracking-wide uppercase">How to reach it</dt>
+            <dt className={term}>How to reach it</dt>
             <dd className="mt-1 space-y-3">
               {broker.channels.map((channel, index) => (
                 <ChannelDetails key={index} channel={channel} />
@@ -77,7 +79,7 @@ function BrokerItem({ broker, hasProfile }: { broker: BrokerEntry; hasProfile: b
             </dd>
           </div>
           <div>
-            <dt className="text-muted-foreground text-xs tracking-wide uppercase">What you can ask for</dt>
+            <dt className={term}>What you can ask for</dt>
             <dd className="mt-1">
               <ul className="list-disc pl-5">
                 {broker.honours.map((kind) => (
@@ -86,9 +88,22 @@ function BrokerItem({ broker, hasProfile }: { broker: BrokerEntry; hasProfile: b
               </ul>
             </dd>
           </div>
+          {(needs.length > 0 || broker.expected_days !== undefined) && (
+            <div className="sm:col-span-2">
+              <dt className={term}>What the broker says</dt>
+              <dd className="mt-1 space-y-1">
+                {needs.length > 0 && <p>It needs your {listInWords(needs)} to find your records.</p>}
+                {broker.expected_days !== undefined && (
+                  <p>
+                    It takes about {broker.expected_days} {broker.expected_days === 1 ? 'day' : 'days'}.
+                  </p>
+                )}
+              </dd>
+            </div>
+          )}
           {broker.limits.length > 0 && (
             <div className="sm:col-span-2">
-              <dt className="text-muted-foreground text-xs tracking-wide uppercase">Limits</dt>
+              <dt className={term}>Limits</dt>
               <dd className="mt-1">
                 <ul className="list-disc pl-5">
                   {broker.limits.map((limit) => (
@@ -100,54 +115,50 @@ function BrokerItem({ broker, hasProfile }: { broker: BrokerEntry; hasProfile: b
           )}
           {broker.notes && (
             <div className="sm:col-span-2">
-              <dt className="text-muted-foreground text-xs tracking-wide uppercase">Notes</dt>
+              <dt className={term}>Notes</dt>
               <dd className="mt-1">{broker.notes}</dd>
             </div>
           )}
           <div className="sm:col-span-2">
-            <dt className="text-muted-foreground text-xs tracking-wide uppercase">Where these details come from</dt>
-            {broker.verification.status === 'verified' ? (
-              <dd className="mt-1 space-y-1">
-                <p>
-                  Last verified{' '}
-                  <time dateTime={broker.verification.last_verified}>
-                    {formatLongDate(broker.verification.last_verified)}
-                  </time>
-                  . {broker.verification.method}
-                </p>
-                <p>
-                  Source:{' '}
-                  <a
-                    href={broker.verification.source_url}
-                    target="_blank"
-                    rel="noreferrer noopener"
-                    className={externalLink}
-                  >
-                    {broker.verification.source_url}
-                  </a>
-                </p>
-              </dd>
-            ) : (
-              <dd className="mt-1">Not verified. {broker.verification.origin}</dd>
-            )}
+            <dt className={term}>Where these details come from</dt>
+            <dd className="mt-1 space-y-1">
+              <p>
+                Last verified{' '}
+                <time dateTime={broker.verification.last_verified}>
+                  {formatLongDate(broker.verification.last_verified)}
+                </time>
+                . {broker.verification.method}
+              </p>
+              <p>
+                Source:{' '}
+                <a
+                  href={broker.verification.source_url}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                  className={externalLink}
+                >
+                  {broker.verification.source_url}
+                </a>
+              </p>
+            </dd>
           </div>
         </dl>
 
         <div className="mt-6">
-          {canWrite && hasProfile && <PrepareButton slug={broker.slug} brokerName={broker.name} />}
-          {canWrite && !hasProfile && (
-            <p className="text-sm">
-              <Link href="/profile" prefetch={false} className="underline underline-offset-4">
-                Save your profile
-              </Link>{' '}
-              to prepare a request for this broker.
-            </p>
-          )}
-          {!canWrite && webForm?.type === 'web_form' && (
+          {options.length > 0 ? (
+            <Button asChild>
+              <Link
+                href={`/brokers/${broker.slug}/prepare`}
+                prefetch={false}
+                aria-label={`Prepare request for ${broker.name}`}
+              >
+                Prepare request
+              </Link>
+            </Button>
+          ) : (
             <p className="text-muted-foreground text-sm">
-              This broker takes requests only through its own web form, so there is no letter to
-              prepare. Open the form link above and fill it in yourself. This app does not submit
-              it and cannot track it yet.
+              There is no request this app can prepare for this broker yet. The details above let
+              you write to it yourself.
             </p>
           )}
         </div>
@@ -161,6 +172,7 @@ export default async function BrokersPage() {
 
   // First run: no profile yet, so start with the onboarding wizard.
   const profile = await requireProfile(vault)
+
   // Only entries checked against the company's own site, for the law that
   // applies where the person lives.
   const regime = regimeOf(profile.jurisdiction)
@@ -180,11 +192,11 @@ export default async function BrokersPage() {
       {rules && <p className="text-muted-foreground mt-2 text-sm">{rules.notice}</p>}
 
       {brokers.length === 0 ? (
-        <p className="mt-6">The registry is empty.</p>
+        <p className="mt-6">No checked broker covers where your profile says you live yet.</p>
       ) : (
         <ul className="mt-6 space-y-4">
           {brokers.map((broker) => (
-            <BrokerItem key={broker.slug} broker={broker} hasProfile={profile !== null} />
+            <BrokerItem key={broker.slug} broker={broker} rules={rules} />
           ))}
         </ul>
       )}

@@ -1,0 +1,35 @@
+# test-fixtures/registry/brokers/example-data-au.yaml
+#
+# NOT A REAL COMPANY. A fixture for tests only. It is never shipped: the app
+# reads registry/, and this folder is not part of it. Every name and address
+# here is reserved for examples (example.test, RFC 6761), so nothing typed
+# into a test can reach anyone.
+#
+# It exists because no source-checked entry yet honours a correction
+# request, offers a choice of email or post, has a postal address outside
+# Australia, or has a web form whose fields have not been recorded.
+slug: example-data-au
+name: Example Data Co
+legal_name: Example Data Pty Ltd
+domains: [example.test]
+category: marketing
+jurisdictions: [AU]
+channels:
+  - type: email
+    address: privacy@example.test
+  - type: post
+    address: |
+      Example Data Pty Ltd
+      1 Example Road
+      London EC1A 1AA
+      United Kingdom
+  - type: web_form
+    url: https://example.test/privacy/opt-out
+honours: [stop_marketing, access, correction]
+identifiers_needed: [name, email, address]
+expected_days: 14
+verification:
+  status: verified
+  last_verified: 2026-12-01
+  source_url: https://example.test/privacy
+  method: Not read anywhere. A test fixture, not a real company.

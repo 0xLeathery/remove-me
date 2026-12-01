@@ -31,3 +31,18 @@ export function formatPhone(e164: string): string {
     return e164
   }
 }
+
+/**
+ * A number as someone in `country` would type it into a form there:
+ * `+61491570156` → `0491 570 156` for `AU`. A number from another country
+ * stays in international form.
+ */
+export function formatPhoneFor(e164: string, country: string): string {
+  try {
+    const parsed = parsePhoneNumberFromString(e164)
+    if (!parsed) return e164
+    return parsed.country === country ? parsed.formatNational() : parsed.formatInternational()
+  } catch {
+    return e164
+  }
+}

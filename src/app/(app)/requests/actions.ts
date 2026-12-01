@@ -3,9 +3,10 @@
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { z } from 'zod'
-import { todayIso } from '@/lib/dates'
-import { saveDraftLetter } from '@/lib/db/repositories/requests'
-import { markSent, type MarkSentFailure } from '@/lib/requests/prepare'
+import { clientToday, todayIso } from '@/lib/dates'
+import { discardDraft, getRequest, saveDraftLetter } from '@/lib/db/repositories/requests'
+import { DEVICE_DATE_MESSAGE } from '@/lib/requests/messages'
+import { markSent, type Clock, type MarkSentFailure } from '@/lib/requests/prepare'
 import { requireUnlockedForAction } from '@/lib/vault'
 
 export interface LetterState {
@@ -13,8 +14,10 @@ export interface LetterState {
   error?: string
 }
 
+const idSchema = z.string().min(1).max(100)
+
 const wordingSchema = z.object({
-  id: z.string().min(1).max(100),
+  id: idSchema,
   subject: z
     .string()
     .trim()
@@ -24,7 +27,13 @@ const wordingSchema = z.object({
   body: z
     .string()
     .transform((value) => value.replace(/\r\n?/g, '\n'))
-    .pipe(z.string().min(1, 'The letter is empty.').max(20_000, 'The letter is too long.')),
+    .pipe(
+      z
+        .string()
+        .max(20_000, 'The letter is too long.')
+        // A letter of spaces and empty lines is as empty as one with nothing in it.
+        .refine((value) => value.trim().length > 0, 'The letter is empty.')
+    ),
 })
 
 function readWording(formData: FormData) {
@@ -35,14 +44,30 @@ function readWording(formData: FormData) {
   })
 }
 
+/**
+ * The person's own date, sent with the form, and this machine's. `null`
+ * when the two are more than a day apart.
+ */
+function readClock(formData: FormData): Clock | null {
+  const serverToday = todayIso()
+  const today = clientToday(formData.get('today'), serverToday)
+  return today ? { today, serverToday } : null
+}
+
+function text(value: FormDataEntryValue | null): string {
+  return typeof value === 'string' ? value : ''
+}
+
 const SENT_MESSAGES: Record<MarkSentFailure, string> = {
   not_found: 'That request no longer exists.',
   not_draft: 'This request has already been marked as sent.',
   invalid_date: 'Enter the date you sent it.',
   future_date: 'The sent date cannot be in the future.',
+  too_old: 'The sent date cannot be more than a year ago.',
+  empty_body: 'The letter is empty.',
 }
 
-/** Saves the edited subject and body of a draft. */
+/** Saves the edited subject and body of a draft letter. */
 export async function saveDraftAction(_previous: LetterState, formData: FormData): Promise<LetterState> {
   const guard = await requireUnlockedForAction()
   if (!guard.ok) return { error: guard.error }
@@ -61,6 +86,9 @@ export async function saveDraftAction(_previous: LetterState, formData: FormData
 /**
  * Records that the user has sent the letter themselves, with the wording as
  * it stands on screen, then shows the dashboard with the due date.
+ *
+ * Form fields: `id`, `subject`, `body`, `sentDate`, and `today`, the
+ * browser's own date.
  */
 export async function markSentAction(_previous: LetterState, formData: FormData): Promise<LetterState> {
   const guard = await requireUnlockedForAction()
@@ -69,16 +97,66 @@ export async function markSentAction(_previous: LetterState, formData: FormData)
   const parsed = readWording(formData)
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? 'Check the letter.' }
 
-  const sentDate = formData.get('sentDate')
+  const clock = readClock(formData)
+  if (!clock) return { error: DEVICE_DATE_MESSAGE }
+
   const { id, subject, body } = parsed.data
-  const result = await markSent(
-    guard.vault,
-    id,
-    { sentDate: typeof sentDate === 'string' ? sentDate : '', subject, body },
-    todayIso()
-  )
+  const request = await getRequest(guard.vault, id)
+  if (!request) return { error: SENT_MESSAGES.not_found }
+  if (request.channel === 'web_form') {
+    return { error: 'This request goes through the broker’s web form. Record it on the request’s own page.' }
+  }
+
+  const result = await markSent(guard.vault, id, { sentDate: text(formData.get('sentDate')), subject, body }, clock)
   if (!result.ok) return { error: SENT_MESSAGES[result.reason] }
 
   revalidatePath('/dashboard')
   redirect('/dashboard')
+}
+
+/**
+ * Records that the user has submitted the broker's own web form themselves,
+ * then shows the dashboard with the due date. The app submits nothing.
+ *
+ * Form fields: `id`, `sentDate`, and `today`, the browser's own date.
+ */
+export async function markSubmittedAction(_previous: LetterState, formData: FormData): Promise<LetterState> {
+  const guard = await requireUnlockedForAction()
+  if (!guard.ok) return { error: guard.error }
+
+  const id = idSchema.safeParse(formData.get('id'))
+  if (!id.success) return { error: SENT_MESSAGES.not_found }
+
+  const clock = readClock(formData)
+  if (!clock) return { error: DEVICE_DATE_MESSAGE }
+
+  const request = await getRequest(guard.vault, id.data)
+  if (!request) return { error: SENT_MESSAGES.not_found }
+  if (request.channel !== 'web_form') {
+    return { error: 'This request is a letter. Record it as sent on the request’s own page.' }
+  }
+
+  const result = await markSent(guard.vault, id.data, { sentDate: text(formData.get('sentDate')) }, clock)
+  if (!result.ok) return { error: SENT_MESSAGES[result.reason] }
+
+  revalidatePath('/dashboard')
+  redirect('/dashboard')
+}
+
+/**
+ * Removes a draft and its history for good, then shows the list. A request
+ * that has been sent is a record and cannot be removed this way.
+ */
+export async function discardDraftAction(_previous: LetterState, formData: FormData): Promise<LetterState> {
+  const guard = await requireUnlockedForAction()
+  if (!guard.ok) return { error: guard.error }
+
+  const id = idSchema.safeParse(formData.get('id'))
+  if (!id.success || !discardDraft(id.data)) {
+    return { error: 'Only a draft can be discarded, and this is not one (or it is already gone).' }
+  }
+
+  revalidatePath('/dashboard')
+  revalidatePath('/requests')
+  redirect('/requests')
 }

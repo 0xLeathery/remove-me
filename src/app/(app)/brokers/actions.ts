@@ -1,8 +1,9 @@
 'use server'
 
 import { redirect } from 'next/navigation'
-import { todayIso } from '@/lib/dates'
-import { prepareRequest, type PrepareFailure } from '@/lib/requests/prepare'
+import { clientToday, todayIso } from '@/lib/dates'
+import { DEVICE_DATE_MESSAGE } from '@/lib/requests/messages'
+import { CORRECTION_MAX_LENGTH, prepareRequest, type PrepareFailure } from '@/lib/requests/prepare'
 import { requireUnlockedForAction } from '@/lib/vault'
 
 export interface PrepareState {
@@ -10,22 +11,53 @@ export interface PrepareState {
 }
 
 const MESSAGES: Record<PrepareFailure, string> = {
-  no_profile: 'Save your profile first: the letter needs your name and contact email.',
+  no_profile: 'Save your profile first: a request needs your name and contact email.',
   unknown_broker: 'That broker is not in the registry.',
-  not_covered: 'There is no letter yet for where your profile says you live and this broker.',
-  no_letter_channel: 'This broker takes requests only through its own web form.',
-  no_template: 'There is no letter for this broker yet.',
+  unverified:
+    'The contact details of this entry have not been checked against the company’s own site, so nothing can be prepared for it.',
+  not_covered: 'There is no request yet for where your profile says you live and this broker.',
+  kind_not_offered: 'This broker does not take that kind of request.',
+  channel_required: 'Choose how the request will go to the broker.',
+  channel_not_offered: 'This request cannot be sent that way to this broker.',
+  correction_required: 'Say what is wrong and what it should say.',
+  correction_too_long: `Keep what is wrong to ${CORRECTION_MAX_LENGTH.toLocaleString('en-AU')} characters.`,
 }
 
-/** Drafts the letter to one broker and opens it. Nothing is sent. */
+function text(value: FormDataEntryValue | null): string {
+  return typeof value === 'string' ? value : ''
+}
+
+/**
+ * Prepares one request (or reopens the open draft for the same broker and
+ * kind) and opens it. Nothing is sent.
+ *
+ * Form fields: `slug`, `kind`, `channel` (when there is a choice), one
+ * `identifier` per ticked detail (an identifier ID), `correction` (for a
+ * correction), and `today`, the browser's own date.
+ */
 export async function prepareRequestAction(_previous: PrepareState, formData: FormData): Promise<PrepareState> {
   const guard = await requireUnlockedForAction()
   if (!guard.ok) return { error: guard.error }
 
-  const slug = formData.get('slug')
-  if (typeof slug !== 'string' || slug.length === 0) return { error: MESSAGES.unknown_broker }
+  const slug = text(formData.get('slug'))
+  if (slug.length === 0 || slug.length > 100) return { error: MESSAGES.unknown_broker }
 
-  const result = await prepareRequest(guard.vault, slug, todayIso())
+  const today = clientToday(formData.get('today'), todayIso())
+  if (!today) return { error: DEVICE_DATE_MESSAGE }
+
+  const identifierIds = formData
+    .getAll('identifier')
+    .filter((value): value is string => typeof value === 'string' && value.length <= 100)
+    .slice(0, 50)
+
+  const result = await prepareRequest(guard.vault, {
+    brokerSlug: slug,
+    kind: text(formData.get('kind')),
+    channel: text(formData.get('channel')),
+    identifierIds,
+    correction: text(formData.get('correction')),
+    today,
+  })
   if (!result.ok) return { error: MESSAGES[result.reason] }
 
   redirect(`/requests/${result.id}`)

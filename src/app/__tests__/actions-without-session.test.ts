@@ -25,6 +25,7 @@ import * as requestActions from '@/app/(app)/requests/actions'
 import * as settingsActions from '@/app/(app)/settings/actions'
 import * as setupActions from '@/app/setup/actions'
 import * as unlockActions from '@/app/unlock/actions'
+import { todayIso } from '@/lib/dates'
 import { closeDb, getDb, getDbPath } from '@/lib/db'
 import { FULL_PROFILE, PERSONA, vault } from '@/lib/db/repositories/__tests__/helpers'
 import { createProfile } from '@/lib/db/repositories/profiles'
@@ -37,6 +38,7 @@ import { form, jar, revalidated, useTestDataDir, type TestDataDir } from '@/test
 let data: TestDataDir
 let sessionToken: string
 let requestId: string
+let formRequestId: string
 
 const name = { firstName: 'Changed', middleName: '', lastName: 'Name' }
 const address = { ...PERSONA.address, line2: '', line1: '1 Changed Street' }
@@ -45,7 +47,11 @@ const address = { ...PERSONA.address, line2: '', line1: '1 Changed Street' }
 const ACTIONS: Record<string, () => Promise<unknown>> = {
   'app/lockAction': () => appActions.lockAction(),
   'brokers/prepareRequestAction': () =>
-    brokerActions.prepareRequestAction({}, form({ slug: 'equifax-marketing-au' })),
+    brokerActions.prepareRequestAction(
+      {},
+      // Another kind than the draft made below, so a call let through would create a request.
+      form({ slug: 'equifax-marketing-au', kind: 'access', channel: 'email', today: todayIso() })
+    ),
   'onboarding/createProfileAction': () =>
     onboardingActions.createProfileAction({
       name,
@@ -67,8 +73,11 @@ const ACTIONS: Record<string, () => Promise<unknown>> = {
   'requests/markSentAction': () =>
     requestActions.markSentAction(
       {},
-      form({ id: requestId, subject: 'Changed', body: 'Changed', sentDate: '2026-12-01' })
+      form({ id: requestId, subject: 'Changed', body: 'Changed', sentDate: todayIso(), today: todayIso() })
     ),
+  'requests/markSubmittedAction': () =>
+    requestActions.markSubmittedAction({}, form({ id: formRequestId, sentDate: todayIso(), today: todayIso() })),
+  'requests/discardDraftAction': () => requestActions.discardDraftAction({}, form({ id: requestId })),
   'settings/deleteEverythingAction': () =>
     settingsActions.deleteEverythingAction({}, form({ confirmation: 'delete everything' })),
   'setup/confirmRecoveryKeyAction': () => setupActions.confirmRecoveryKeyAction(),
@@ -92,9 +101,13 @@ beforeEach(async () => {
   ).sessionToken
   await createProfile(vault, FULL_PROFILE)
   listBrokers()
-  const prepared = await prepareRequest(vault, 'equifax-marketing-au', '2026-12-01')
-  if (!prepared.ok) throw new Error(prepared.reason)
-  requestId = prepared.id
+  const prepare = async (brokerSlug: string, channel: string) => {
+    const prepared = await prepareRequest(vault, { brokerSlug, kind: 'stop_marketing', channel, today: todayIso() })
+    if (!prepared.ok) throw new Error(prepared.reason)
+    return prepared.id
+  }
+  requestId = await prepare('equifax-marketing-au', 'email')
+  formRequestId = await prepare('experian-au', 'web_form')
   revalidated.length = 0
 })
 

@@ -7,6 +7,7 @@ import { Label } from '@/components/ui/label'
 import { noteTyping } from '@/components/vault/activity'
 import { useUnsavedWarning } from '@/components/vault/unsaved-warning'
 import { letterText } from '@/lib/requests/letter-text'
+import { useToday } from '@/lib/use-today'
 import { markSentAction, saveDraftAction, type LetterState } from '../actions'
 import { CopyLetterButton } from './copy-letter-button'
 
@@ -14,8 +15,8 @@ interface LetterEditorProps {
   id: string
   subject: string
   body: string
-  /** Default for the sent date, as `YYYY-MM-DD`. */
-  today: string
+  /** The server's date, as `YYYY-MM-DD`. Used until the browser's own date is known. */
+  serverToday: string
 }
 
 const initialState: LetterState = {}
@@ -28,12 +29,15 @@ const initialState: LetterState = {}
  * does not close the vault under an unfinished edit (`noteTyping`), and
  * leaving the page with unsaved edits asks first (`useUnsavedWarning`).
  */
-export function LetterEditor({ id, subject: initialSubject, body: initialBody, today }: LetterEditorProps) {
+export function LetterEditor({ id, subject: initialSubject, body: initialBody, serverToday }: LetterEditorProps) {
   const [saveState, saveAction, saving] = useActionState(saveDraftAction, initialState)
   const [sentState, sentAction, marking] = useActionState(markSentAction, initialState)
   const [subject, setSubject] = useState(initialSubject)
   const [body, setBody] = useState(initialBody)
-  const [sentDate, setSentDate] = useState(today)
+  // The sent date starts as today on the person's own device, until they pick another.
+  const today = useToday(serverToday)
+  const [pickedDate, setPickedDate] = useState<string | null>(null)
+  const sentDate = pickedDate ?? today
   const [dirty, setDirty] = useState(false)
   const busy = saving || marking
 
@@ -48,6 +52,7 @@ export function LetterEditor({ id, subject: initialSubject, body: initialBody, t
   return (
     <form className="mt-6 space-y-6" onSubmit={() => setDirty(false)}>
       <input type="hidden" name="id" value={id} />
+      <input type="hidden" name="today" value={today} />
 
       <div className="space-y-2">
         <Label htmlFor="subject">Subject</Label>
@@ -106,7 +111,7 @@ export function LetterEditor({ id, subject: initialSubject, body: initialBody, t
               type="date"
               className="w-44"
               value={sentDate}
-              onChange={(event) => setSentDate(event.target.value)}
+              onChange={(event) => setPickedDate(event.target.value)}
             />
           </div>
           <Button type="submit" formAction={sentAction} disabled={busy}>
