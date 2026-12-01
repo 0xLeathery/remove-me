@@ -6,7 +6,9 @@
  * request still carries the words that version wrote.
  *
  * A complaint to the organisation gets a statement of its own: which
- * published template its wording follows, and when that was read.
+ * published template its wording is based on, and when that was read. The
+ * wording was written from that template; it is not a copy of it, and the
+ * app does not say it is.
  *
  * No server-only imports: the letter editor uses `wordingChanged` in the
  * browser, as the person types.
@@ -55,7 +57,7 @@ export interface ComplaintWordingRules {
  *
  * A complaint is not a request under a provision of the legislation, so
  * there is no legislative wording for it to be checked against. What can
- * be said is which published template it follows.
+ * be said is which published template it is based on.
  */
 export function complaintWordingSource(
   complaint: { templateId: string; templateVersion: number },
@@ -85,9 +87,9 @@ export function complaintWordingNotice(source: ComplaintWordingSource | null, ch
       : `Read this complaint through before you send it. ${NOT_LEGAL_ADVICE}`
   }
   if (changed) {
-    return `What follows the complaint template the ${source.regulator} publishes is the complaint as this app wrote it, not your changes. Read it through before you send it. ${NOT_LEGAL_ADVICE}`
+    return `What is based on the privacy complaint template the ${source.regulator} publishes is the complaint as this app wrote it, not your changes. Read it through before you send it. ${NOT_LEGAL_ADVICE}`
   }
-  return `This wording follows the complaint template the ${source.regulator} publishes (read on ${formatLongDate(source.readOn)}). ${NOT_LEGAL_ADVICE}`
+  return `This wording is based on the privacy complaint template the ${source.regulator} publishes (read on ${formatLongDate(source.readOn)}). ${NOT_LEGAL_ADVICE}`
 }
 
 /**

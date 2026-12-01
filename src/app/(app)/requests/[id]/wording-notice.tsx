@@ -83,8 +83,8 @@ interface ComplaintWordingNoticeProps {
 
 /**
  * What the app says above a complaint to the organisation: which published
- * template the wording follows, with the page it was read from, and that it
- * is not legal advice. Once the person edits the wording, the usual
+ * template the wording is based on, with the page it was read from, and
+ * that it is not legal advice. Once the person edits the wording, the usual
  * "You have changed the wording" notice takes its place.
  */
 export function ComplaintWordingNotice({ source, changed }: ComplaintWordingNoticeProps) {

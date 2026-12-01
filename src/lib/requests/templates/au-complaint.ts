@@ -3,17 +3,20 @@
  * not answer in time, or answered without resolving it. The step the
  * regulator asks for before a complaint to the regulator itself.
  *
- * The wording is the M3 brief's, word for word. It follows what the OAIC's
- * pages on complaining to an organisation said when they were read on
- * 2026-12-01 (complain to the organisation first, in writing, and give it
- * at least 30 days).
+ * The wording is the M3 brief's, word for word. The project's owner read
+ * the OAIC's page on complaining to an organisation on 2026-12-01 and
+ * wrote this wording from the privacy complaint template that page
+ * carries. It is based on that template; it is not a copy of it. The page
+ * also gives the rule the letter states: complain to the organisation
+ * first, in writing, and give it at least 30 days.
  *
  * A complaint is not a request under a provision of the legislation, so
  * there is no legislative wording to check it against: `wordingVerified`
  * stays false and is not what the page reports. Above the complaint the
- * app says which published template the wording follows and when that was
- * read, from the rule pack (`complaintWordingSource` in `../wording.ts`),
- * and that it is not legal advice. It has not been reviewed by a lawyer.
+ * app says which published template the wording is based on and when that
+ * was read, from the rule pack (`complaintWordingSource` in
+ * `../wording.ts`), and that it is not legal advice. It has not been
+ * reviewed by a lawyer.
  *
  * Any change to the wording needs a new `version`, because a complaint
  * records the version that wrote it.

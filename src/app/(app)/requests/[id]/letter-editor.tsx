@@ -33,7 +33,7 @@ interface LetterEditorProps {
   /**
    * What may be said about the wording while the body is still the
    * template's: for a letter, whether it was checked against the regulator's
-   * published text; for a complaint, which published template it follows.
+   * published text; for a complaint, which published template it is based on.
    */
   wording:
     | { kind: 'letter'; checked: boolean; checkedOn?: string; notice?: string }

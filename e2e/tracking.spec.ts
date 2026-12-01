@@ -19,7 +19,16 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test'
-import { BASE_URL, M3_EVIDENCE_DIR, PASSPHRASE, PERSONA, m3Evidence, startApp, type AppServer } from './support/app'
+import {
+  BASE_URL,
+  M3_EVIDENCE_DIR,
+  PASSPHRASE,
+  PERSONA,
+  m3Evidence,
+  m3FixEvidence,
+  startApp,
+  type AppServer,
+} from './support/app'
 import {
   completeOnboarding,
   day,
@@ -56,10 +65,10 @@ const NEW_STREET = '99 Wattle Road'
 
 const OAIC_FORM = 'https://webform.oaic.gov.au/prod?entitytype=Complaint&layoutcode=ComplaintWF'
 const OAIC_LODGE_PAGE = 'https://www.oaic.gov.au/privacy/privacy-complaints/lodge-a-privacy-complaint-with-us'
-/** Above a complaint to the organisation: which published template its wording follows. A link read, never opened. */
+/** Above a complaint to the organisation: which published template its wording is based on. A link read, never opened. */
 const COMPLAINT_SOURCE = 'https://www.oaic.gov.au/privacy/privacy-complaints/complain-to-an-organisation-or-agency'
 const COMPLAINT_NOTICE =
-  'This wording follows the complaint template the OAIC publishes (read on 1 December 2026). It is not legal advice.'
+  'This wording is based on the privacy complaint template the OAIC publishes (read on 1 December 2026). It is not legal advice.'
 const DNC_LINK = 'https://www.donotcall.gov.au/consumers/register-your-numbers'
 const DNC_SOURCE = 'https://www.donotcall.gov.au/about/about-the-do-not-call-register'
 
@@ -487,7 +496,7 @@ test('A-R4: the complaint for the overdue request has the exact wording, the ref
     expect(shown, undisclosed).not.toContain(undisclosed)
   }
   expect(shown).not.toMatch(/delet|eras/i)
-  // A complaint has no legislative wording to check: the page says which published template it follows instead.
+  // A complaint has no legislative wording to check: the page says which published template it is based on instead.
   const wordingNotice = page.getByTestId('complaint-wording-notice')
   await expect(wordingNotice).toContainText(COMPLAINT_NOTICE)
   await expect(wordingNotice.getByRole('link')).toHaveAttribute('href', COMPLAINT_SOURCE)
@@ -496,6 +505,9 @@ test('A-R4: the complaint for the overdue request has the exact wording, the ref
   await expect(page.getByTestId('wording-notice')).toHaveCount(0)
   await expect(page.getByRole('main')).not.toContainText('checked against the legislation')
   await page.screenshot({ path: m3Evidence('A-R4c-complaint-exact-wording.png'), fullPage: true })
+  // Fix round, I3: "is based on", not "follows".
+  await expect(wordingNotice).not.toContainText('follows')
+  await wordingNotice.screenshot({ path: m3FixEvidence('I3a-complaint-notice-based-on.png') })
   writeFileSync(m3Evidence('A-R4-complaint-as-shown.txt'), `Subject: ${expected.subject}\n\n${expected.body}\n`)
 
   // The same tools as a letter. Edit: the notice changes; save; put it back.
@@ -503,6 +515,8 @@ test('A-R4: the complaint for the overdue request has the exact wording, the ref
   await body.fill(`${expected.body}\n\nP.S. Please answer by email.`)
   await expect(page.getByTestId('changed-wording-notice')).toContainText('You have changed the wording.')
   await expect(page.getByTestId('changed-wording-notice')).toContainText('as this app wrote it, not your changes')
+  await expect(page.getByTestId('changed-wording-notice')).not.toContainText('follows')
+  await page.getByTestId('changed-wording-notice').screenshot({ path: m3FixEvidence('I3b-complaint-notice-changed-wording.png') })
   await expect(page.getByTestId('changed-wording-notice')).toContainText('It is not legal advice.')
   await expect(page.getByTestId('complaint-wording-notice')).toHaveCount(0)
   await page.getByRole('button', { name: 'Save changes' }).click()

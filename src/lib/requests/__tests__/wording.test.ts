@@ -83,8 +83,15 @@ describe('complaintWordingNotice', () => {
 
   it('says where the complaint\'s wording comes from, and that it is not legal advice', () => {
     expect(complaintWordingNotice(source, false)).toBe(
-      'This wording follows the complaint template the OAIC publishes (read on 1 December 2026). It is not legal advice.'
+      'This wording is based on the privacy complaint template the OAIC publishes (read on 1 December 2026). It is not legal advice.'
     )
+  })
+
+  it('does not say the wording follows, copies or matches the template: it was written from it', () => {
+    for (const changed of [false, true]) {
+      expect(complaintWordingNotice(source, changed)).toMatch(/based on the privacy complaint template the OAIC publishes/)
+      expect(complaintWordingNotice(source, changed)).not.toMatch(/follows|copy|copied|matches|same as/i)
+    }
   })
 
   it('does not speak of a check against the legislation: a complaint has no legislative wording to check', () => {
@@ -99,7 +106,7 @@ describe('complaintWordingNotice', () => {
   it('stops claiming the regulator\'s template for wording the person has changed', () => {
     const changed = complaintWordingNotice(source, true)
     expect(changed).toMatch(/as this app wrote it, not your changes/)
-    expect(changed).not.toMatch(/^This wording follows/)
+    expect(changed).not.toMatch(/^This wording/)
   })
 
   it('claims no template when the rule pack names none', () => {

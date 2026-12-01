@@ -31,7 +31,7 @@ export default async function ComplaintPage({ params }: { params: Promise<{ id: 
   const rules = await rulesFor(vault, request)
   const name = brokerName(request.brokerSlug) ?? request.brokerSlug
   const sent = request.complaintSentAt !== null
-  // Which published template the wording follows. Not a check against the
+  // Which published template the wording is based on. Not a check against the
   // legislation: a complaint has no legislative wording to check.
   const wordingSource = complaintWordingSource(complaint, rules)
   const disclosed = await complaintDetails(vault, request)

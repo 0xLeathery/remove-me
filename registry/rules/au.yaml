@@ -4,8 +4,9 @@
 #
 # complaint_response_days: the OAIC says to complain to the organisation
 # first, in writing, and to give it at least 30 days (complaint_source_url,
-# read on complaint_read_on). The same page is where the complaint letter's
-# wording comes from, and the app says so above the complaint.
+# read on complaint_read_on). The same page carries the privacy complaint
+# template the complaint letter's wording is based on (written from it, not
+# a copy of it), and the app says so above the complaint.
 #
 # regulator_complaint: if the organisation does not respond within 30 days,
 # or the response does not resolve the complaint, a complaint can be lodged
