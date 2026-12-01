@@ -39,6 +39,8 @@ import { SESSION_COOKIE } from '@/lib/vault'
 import { createVault, lockVault, vaultStatus } from '@/lib/vault/core'
 import { form, jar, revalidated, useTestDataDir, type TestDataDir } from '@/test-support/next-mocks'
 
+const PASSPHRASE = 'correct horse battery staple'
+
 let data: TestDataDir
 let sessionToken: string
 let requestId: string
@@ -124,6 +126,13 @@ const ACTIONS: Record<string, () => Promise<unknown>> = {
   'requests/updateRecipientAction': () => requestActions.updateRecipientAction({}, form({ id: requestId })),
   'settings/deleteEverythingAction': () =>
     settingsActions.deleteEverythingAction({}, form({ confirmation: 'delete everything' })),
+  // Both with the right passphrase: a call let through would replace a wrapped key.
+  'settings/changePassphraseAction': () =>
+    settingsActions.changePassphraseAction(
+      {},
+      form({ current: PASSPHRASE, passphrase: 'wombat lantern harbour 73', confirmation: 'wombat lantern harbour 73' })
+    ),
+  'settings/replaceRecoveryKeyAction': () => settingsActions.replaceRecoveryKeyAction({}, form({ passphrase: PASSPHRASE })),
   'setup/confirmRecoveryKeyAction': () => setupActions.confirmRecoveryKeyAction(),
   'setup/restartSetupAction': () => setupActions.restartSetupAction(),
 }
@@ -150,7 +159,7 @@ function snapshot(): string {
 beforeEach(async () => {
   data = useTestDataDir('actions')
   sessionToken = (
-    await createVault('correct horse battery staple', { kdfParams: { N: 2 ** 14, r: 8, p: 1 } })
+    await createVault(PASSPHRASE, { kdfParams: { N: 2 ** 14, r: 8, p: 1 } })
   ).sessionToken
   const profile = await createProfile(vault, FULL_PROFILE)
   await setActionDone(vault, profile.id, 'do-not-call-register', addDays(todayIso(), -10))
@@ -206,6 +215,7 @@ describe.each(Object.keys(ACTIONS))('%s', (label) => {
       expect(answer.done).toBeUndefined()
       expect(answer.saved).toBeUndefined()
       expect(JSON.stringify(result)).not.toContain(PERSONA.lastName)
+      expect(answer).not.toHaveProperty('recoveryKey')
     }
     expect(existsSync(getDbPath())).toBe(true)
     expect(snapshot()).toBe(before)

@@ -22,7 +22,7 @@ export function UnlockForm() {
       <p className="text-muted-foreground mt-2 text-sm">
         {mode === 'passphrase'
           ? 'Enter your passphrase to open the vault.'
-          : 'Enter the recovery key you saved when you set up the vault.'}
+          : 'Enter your recovery key: the one you saved when you set up the vault, or the newest one if you have made another since.'}
       </p>
 
       <form action={formAction} className="mt-6 space-y-4">

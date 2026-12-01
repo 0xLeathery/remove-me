@@ -1,18 +1,51 @@
 import { Download } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { requireUnlocked } from '@/lib/vault'
+import { PASSPHRASE_MIN_LENGTH, recoveryKeyPending, requireUnlocked } from '@/lib/vault'
+import { ChangePassphrase } from './change-passphrase'
 import { DeleteEverything } from './delete-everything'
+import { NewRecoveryKey } from './new-recovery-key'
 
 export const metadata = { title: 'Settings | remove-me' }
 
 export default async function SettingsPage() {
   await requireUnlocked()
+  const keyNotSaved = recoveryKeyPending()
 
   return (
     <section aria-labelledby="page-heading">
       <h1 id="page-heading" className="text-2xl font-bold tracking-tight">
         Settings
       </h1>
+
+      <section aria-labelledby="passphrase-heading" className="mt-8 max-w-2xl rounded-xl border p-6">
+        <h2 id="passphrase-heading" className="text-lg font-semibold">
+          Change passphrase
+        </h2>
+        <p className="text-muted-foreground mt-2 text-sm">
+          The new passphrase opens the vault from now on and the old one stops working. Nothing
+          stored is rewritten, your recovery key stays the same, and you stay unlocked here. A
+          backup you downloaded earlier still opens with the passphrase it was made under.
+        </p>
+        <ChangePassphrase minLength={PASSPHRASE_MIN_LENGTH} />
+      </section>
+
+      <section id="recovery-key" aria-labelledby="recovery-heading" className="mt-8 max-w-2xl rounded-xl border p-6">
+        <h2 id="recovery-heading" className="text-lg font-semibold">
+          Recovery key
+        </h2>
+        <p className="text-muted-foreground mt-2 text-sm">
+          The recovery key opens the vault if you forget your passphrase. It is shown only once,
+          when it is made. Making a new one stops the old one working, here and nowhere else: a
+          backup you downloaded earlier still opens with the recovery key it was made under.
+        </p>
+        {keyNotSaved && (
+          <p data-testid="recovery-key-unconfirmed" className="mt-2 text-sm">
+            Nobody has confirmed that the current recovery key was saved. If you do not have it,
+            make a new one now.
+          </p>
+        )}
+        <NewRecoveryKey />
+      </section>
 
       <section aria-labelledby="backup-heading" className="mt-8 max-w-2xl rounded-xl border p-6">
         <h2 id="backup-heading" className="text-lg font-semibold">
