@@ -332,6 +332,44 @@ export async function getRequest(vault: UnlockedVault, id: string): Promise<Requ
   return row ? toRecord(vault, row) : null
 }
 
+interface SummaryRow {
+  id: string
+  broker_slug: string
+  broker_name: string | null
+  kind: string
+  channel: string
+  status: RequestStatus
+  ref_token: string
+  sent_at: string | null
+  due_at: string | null
+  complaint_sent_at: string | null
+  complaint_due_at: string | null
+  created_at: string
+}
+
+const SUMMARY_QUERY = `SELECT r.id, r.broker_slug, json_extract(b.data, '$.name') AS broker_name, r.kind, r.channel,
+            r.status, r.ref_token, r.sent_at, r.due_at, r.complaint_sent_at, r.complaint_due_at,
+            r.created_at
+       FROM requests r JOIN brokers b ON b.slug = r.broker_slug`
+
+function toSummary(row: SummaryRow, events: EventHead[]): RequestSummary {
+  return {
+    id: row.id,
+    brokerSlug: row.broker_slug,
+    brokerName: row.broker_name ?? row.broker_slug,
+    kind: row.kind,
+    channel: row.channel,
+    status: row.status,
+    refToken: row.ref_token,
+    sentAt: row.sent_at,
+    dueAt: row.due_at,
+    complaintSentAt: row.complaint_sent_at,
+    complaintDueAt: row.complaint_due_at,
+    events,
+    createdAt: row.created_at,
+  }
+}
+
 /**
  * Every request, newest first, without sealed content: what a list needs
  * to say where each one stands.
@@ -344,41 +382,21 @@ export function listRequestSummaries(): RequestSummary[] {
     else events.set(requestId, [head])
   }
 
-  const rows = getDb().all<{
-    id: string
-    broker_slug: string
-    broker_name: string | null
-    kind: string
-    channel: string
-    status: RequestStatus
-    ref_token: string
-    sent_at: string | null
-    due_at: string | null
-    complaint_sent_at: string | null
-    complaint_due_at: string | null
-    created_at: string
-  }>(
-    `SELECT r.id, r.broker_slug, json_extract(b.data, '$.name') AS broker_name, r.kind, r.channel,
-            r.status, r.ref_token, r.sent_at, r.due_at, r.complaint_sent_at, r.complaint_due_at,
-            r.created_at
-       FROM requests r JOIN brokers b ON b.slug = r.broker_slug
-      ORDER BY r.created_at DESC, r.rowid DESC`
-  )
-  return rows.map((row) => ({
-    id: row.id,
-    brokerSlug: row.broker_slug,
-    brokerName: row.broker_name ?? row.broker_slug,
-    kind: row.kind,
-    channel: row.channel,
-    status: row.status,
-    refToken: row.ref_token,
-    sentAt: row.sent_at,
-    dueAt: row.due_at,
-    complaintSentAt: row.complaint_sent_at,
-    complaintDueAt: row.complaint_due_at,
-    events: events.get(row.id) ?? [],
-    createdAt: row.created_at,
-  }))
+  const rows = getDb().all<SummaryRow>(`${SUMMARY_QUERY} ORDER BY r.created_at DESC, r.rowid DESC`)
+  return rows.map((row) => toSummary(row, events.get(row.id) ?? []))
+}
+
+/**
+ * One request without its sealed content, or `null`: what can still be
+ * said of a request whose sealed part cannot be opened. Opens nothing.
+ */
+export function getRequestSummary(id: string): RequestSummary | null {
+  const row = getDb().get<SummaryRow>(`${SUMMARY_QUERY} WHERE r.id = ?`, id)
+  if (!row) return null
+  const events = listEventHeads()
+    .filter((head) => head.requestId === id)
+    .map(({ type, occurredAt }) => ({ type, occurredAt }))
+  return toSummary(row, events)
 }
 
 /** What `changeRequest` may change. Anything left out stays as it is. */

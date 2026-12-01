@@ -477,6 +477,94 @@ test('A-R4: with JavaScript off, each of those pages says that the app needs Jav
   }
 })
 
+test('a request whose stored content cannot be opened says so on its own pages, and the rest of the vault is unaffected', async () => {
+  const APOLLO = 'Apollo.io'
+  const draftUrl = await prepareRequest(page, APOLLO, {})
+  const draftId = idOf(draftUrl)
+  const draftRef = (await page.getByTestId('request-ref').innerText()).trim()
+  // The request whose complaint was sent 31 days ago, with its complaint and OAIC pages.
+  const sent = query<{ id: string; ref_token: string }>(
+    'SELECT id, ref_token FROM requests WHERE complaint_sent_at IS NOT NULL ORDER BY sent_at LIMIT 1'
+  )[0]
+  // Another sent request, which stays as it is.
+  const other = query<{ id: string }>(
+    'SELECT id FROM requests WHERE complaint_sent_at IS NOT NULL ORDER BY sent_at DESC LIMIT 1'
+  )[0]
+  expect(other.id).not.toBe(sent.id)
+
+  // Damage the sealed content of two requests in the file, as a bad disk or another program would.
+  const file = new DatabaseSync(join(app.dataDir, 'remove-me.db'))
+  try {
+    for (const id of [draftId, sent.id]) {
+      const row = file.prepare('SELECT sealed FROM requests WHERE id = ?').get(id) as { sealed: string }
+      const at = row.sealed.length - 20
+      const damaged = row.sealed.slice(0, at) + (row.sealed[at] === 'A' ? 'B' : 'A') + row.sealed.slice(at + 1)
+      file.prepare('UPDATE requests SET sealed = ? WHERE id = ?').run(damaged, id)
+    }
+  } finally {
+    file.close()
+  }
+  const logBefore = readFileSync(app.logPath, 'utf8').length
+
+  // The draft: its page says what happened, shows what can still be known, and can still discard it.
+  const notice = page.getByTestId('request-unreadable')
+  const response = await page.goto(draftUrl)
+  expect(response?.status()).toBe(200)
+  await expect(notice).toContainText('This request cannot be read.')
+  await expect(notice).toContainText('The rest of the vault is not affected.')
+  await expect(page.getByRole('heading', { name: `Request to ${APOLLO}`, exact: true })).toBeVisible()
+  await expect(page.getByTestId('request-ref')).toHaveText(draftRef)
+  await expect(page.getByTestId('request-status')).toHaveText('Draft')
+  await expect(page.getByRole('textbox', { name: 'Letter' })).toHaveCount(0)
+  await page.screenshot({ path: m3cEvidence('A3a-unreadable-draft.png'), fullPage: true })
+
+  // The sent request: the same on its own page, its complaint's and the OAIC page. No bare error page.
+  for (const path of ['', '/complaint', '/regulator']) {
+    const answer = await page.goto(`/requests/${sent.id}${path}`)
+    expect(answer?.status(), path).toBe(200)
+    await expect(notice, path).toContainText('This request cannot be read.')
+    await expect(page.getByTestId('request-ref'), path).toHaveText(sent.ref_token)
+    await expect(page.getByRole('button', { name: 'Discard draft' }), path).toHaveCount(0)
+  }
+  await page.screenshot({ path: m3cEvidence('A3b-unreadable-sent-request.png'), fullPage: true })
+
+  // The rest of the vault: the lists, another request, the profile.
+  await page.goto('/requests')
+  await expect(page.locator(`[data-testid="request-row"][data-ref="${draftRef}"]`)).toBeVisible()
+  await expect(page.locator(`[data-testid="request-row"][data-ref="${sent.ref_token}"]`)).toBeVisible()
+  await page.goto('/dashboard')
+  await expect(page.getByRole('main')).toContainText('Needs your attention')
+  await page.goto(`/requests/${other.id}`)
+  await expect(notice).toHaveCount(0)
+  await expect(page.getByTestId('sent-letter-body')).toContainText(FULL_NAME)
+  await page.goto('/profile')
+  await expect(page.getByRole('main')).toContainText(PERSONA.lastName)
+
+  // A draft that cannot be read can still be thrown away.
+  await page.goto(draftUrl)
+  await page.getByRole('button', { name: 'Discard draft' }).click()
+  await page.getByRole('button', { name: 'Yes, discard it' }).click()
+  await expect(page).toHaveURL(/\/requests$/)
+  expect(query('SELECT id FROM requests WHERE id = ?', draftId)).toEqual([])
+
+  // Handled, not thrown: the server's log has no error for it.
+  const added = readFileSync(app.logPath, 'utf8').slice(logBefore)
+  expect(added).not.toMatch(/Error|sealed value|\n\s+at /)
+
+  writeFileSync(
+    m3cEvidence('A3-unreadable-request.log'),
+    [
+      `One character of the sealed content of two requests (${draftRef}, a draft, and ${sent.ref_token}, sent, with a complaint) was changed in the database file.`,
+      `/requests/<draft>: 200, "This request cannot be read. ... The rest of the vault is not affected. ...", with its broker, reference and state, and "Discard draft".`,
+      '/requests/<sent>, /requests/<sent>/complaint and /requests/<sent>/regulator: 200 with the same notice; nothing to discard.',
+      '/requests, /dashboard, another request and /profile open as before.',
+      'The unreadable draft was discarded from its page.',
+      `Added to the server log meanwhile: ${JSON.stringify(added.trim())}`,
+      '',
+    ].join('\n')
+  )
+})
+
 test('nothing in these checks left the app, and the log holds none of what was typed', async () => {
   expect(outside).toEqual([])
   const log = readFileSync(app.logPath, 'utf8')

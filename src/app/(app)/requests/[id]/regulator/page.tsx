@@ -2,7 +2,8 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { addDays, formatLongDate, todayIso } from '@/lib/dates'
 import { OUTCOME_MAX_LENGTH, regulatorComplaint } from '@/lib/requests/regulator'
-import { requireUnlocked } from '@/lib/vault'
+import { requireUnlocked, type UnlockedVault } from '@/lib/vault'
+import { orUnreadable } from '../unreadable-request'
 import { RegulatorSheet } from './regulator-sheet'
 
 export const metadata = { title: 'Complaint to the regulator | remove-me' }
@@ -26,7 +27,11 @@ const link = 'underline underline-offset-4'
 export default async function RegulatorPage({ params }: { params: Promise<{ id: string }> }) {
   const vault = await requireUnlocked()
   const { id } = await params
+  // The text here is built from the request's sealed content: if that does not open, say so.
+  return orUnreadable(id, () => regulatorPage(vault, id))
+}
 
+async function regulatorPage(vault: UnlockedVault, id: string) {
   const today = todayIso()
   const sheet = await regulatorComplaint(vault, id, addDays(today, 1))
   if (!sheet.ok) notFound()

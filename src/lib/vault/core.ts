@@ -75,6 +75,28 @@ export class VaultExistsError extends Error {
   }
 }
 
+/**
+ * A value in a `sealed` column could not be opened with the vault's key:
+ * it is damaged, was changed outside the app, or was copied from another
+ * row. It says which table, and nothing about the content. A page can
+ * catch it (`isSealedValueError`) to say that this one record cannot be
+ * read, where the rest of the vault still can.
+ */
+export class SealedValueError extends Error {
+  constructor(
+    readonly table: SealedTable,
+    message: string = `Could not open the sealed value for ${table}`
+  ) {
+    super(message)
+    this.name = 'SealedValueError'
+  }
+}
+
+/** Whether `error` is a `SealedValueError`, whichever copy of this module threw it. */
+export function isSealedValueError(error: unknown): error is SealedValueError {
+  return error instanceof Error && error.name === 'SealedValueError'
+}
+
 /** Why a passphrase cannot be used for a new vault. */
 export type PassphraseProblem = 'blank' | 'too_short' | 'too_long'
 
@@ -766,8 +788,8 @@ export async function seal(table: SealedTable, rowId: string, value: unknown): P
  * Opens a value produced by `seal` for the same table and row ID.
  *
  * @throws VaultLockedError when the vault is locked
- * @throws Error when the value is malformed, was tampered with, or belongs
- *   to a different row, table or key version
+ * @throws SealedValueError when the value is malformed, was tampered with,
+ *   or belongs to a different row, table or key version
  */
 export async function openSealed<T = unknown>(
   table: SealedTable,
@@ -780,7 +802,7 @@ export async function openSealed<T = unknown>(
 
   const parts = typeof sealed === 'string' ? sealed.split('.') : []
   if (parts.length !== 3 || parts[0] !== SEALED_PREFIX) {
-    throw new Error('Not a sealed value')
+    throw new SealedValueError(table, 'Not a sealed value')
   }
 
   let bytes: Uint8Array
@@ -788,7 +810,12 @@ export async function openSealed<T = unknown>(
     bytes = await decryptBytes({ iv: parts[1], ciphertext: parts[2] }, state.dek, context)
   } catch {
     // Keep the message free of any detail about the content.
-    throw new Error(`Could not open the sealed value for ${table}`)
+    throw new SealedValueError(table)
   }
-  return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)) as T
+  try {
+    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)) as T
+  } catch {
+    // Opened, and not what `seal` writes. The parser's own message could quote the content.
+    throw new SealedValueError(table)
+  }
 }

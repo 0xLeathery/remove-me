@@ -37,7 +37,7 @@ import { eventLabel } from '@/lib/requests/timeline'
 import { getTemplateVersion } from '@/lib/requests/templates'
 import { versionOf } from '@/lib/requests/version'
 import { wordingChanged, wordingChecked } from '@/lib/requests/wording'
-import { requireUnlocked } from '@/lib/vault'
+import { requireUnlocked, type UnlockedVault } from '@/lib/vault'
 import { ComplaintOffer } from './complaint-offer'
 import { CorrectSentDate } from './correct-sent-date'
 import { DetailsNotice } from './details-notice'
@@ -49,6 +49,7 @@ import { RegulatorOffer } from './regulator-offer'
 import { ReplyForm } from './reply-form'
 import { SentLetter } from './sent-letter'
 import { Timeline } from './timeline'
+import { orUnreadable } from './unreadable-request'
 import { WebFormGuide, type GuideDetail, type GuideField } from './web-form-guide'
 import { WordingNotice } from './wording-notice'
 
@@ -169,7 +170,11 @@ function WebFormSection({
 export default async function RequestPage({ params }: { params: Promise<{ id: string }> }) {
   const vault = await requireUnlocked()
   const { id } = await params
+  // A request whose sealed content does not open gets a page that says so, not an error page.
+  return orUnreadable(id, () => requestPage(vault, id))
+}
 
+async function requestPage(vault: UnlockedVault, id: string) {
   const request = await getRequest(vault, id)
   if (!request) notFound()
 

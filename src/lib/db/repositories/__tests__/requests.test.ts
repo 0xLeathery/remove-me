@@ -9,6 +9,7 @@ import {
   discardDraft,
   findOpenDraft,
   getRequest,
+  getRequestSummary,
   listRequestSummaries,
   markRequestSent,
   refTokenExists,
@@ -16,6 +17,7 @@ import {
   type NewRequest,
   type RequestRecord,
 } from '../requests'
+import { SealedValueError } from '@/lib/vault/core'
 import { MINIMAL_PROFILE, PERSONA, containsText, createTestVault, vault, type TestVault } from './helpers'
 
 let test: TestVault
@@ -497,6 +499,45 @@ describe('request events', () => {
     const events = await listRequestEvents(vault, created.id)
     expect(events.at(-1)).toMatchObject({ type: 'note', note: 'Zebediah rang them' })
     expect(() => getDb().run("UPDATE request_events SET type = 'other'")).toThrow(/append-only/)
+  })
+})
+
+describe('a request whose sealed part cannot be opened', () => {
+  /** Changes one character in the middle of the sealed value, as a damaged file would have it. */
+  function damage(id: string): void {
+    const row = getDb().get<{ sealed: string }>('SELECT sealed FROM requests WHERE id = ?', id)!
+    const at = row.sealed.length - 20
+    const other = row.sealed[at] === 'A' ? 'B' : 'A'
+    getDb().run('UPDATE requests SET sealed = ? WHERE id = ?', row.sealed.slice(0, at) + other + row.sealed.slice(at + 1), id)
+  }
+
+  it('says so with an error of its own kind, which says nothing of the content', async () => {
+    const created = await createRequest(vault, newRequest())
+    damage(created.id)
+
+    const failure = await getRequest(vault, created.id).catch((error: unknown) => error)
+    expect(failure).toBeInstanceOf(SealedValueError)
+    expect((failure as Error).message).toBe('Could not open the sealed value for requests')
+    expect((failure as Error).message).not.toContain('Quartermaine')
+  })
+
+  it('can still be named from its readable columns, and leaves every other request alone', async () => {
+    const damaged = await createRequest(vault, newRequest())
+    const other = await createRequest(vault, newRequest({ kind: 'access', refToken: 'RM-222222' }))
+    damage(damaged.id)
+
+    expect(getRequestSummary(damaged.id)).toMatchObject({
+      id: damaged.id,
+      refToken: 'RM-7F3K2Q',
+      brokerName: 'Equifax Australia Marketing Services',
+      kind: 'stop_marketing',
+      status: 'draft',
+    })
+    expect(getRequestSummary('missing')).toBeNull()
+    expect(listRequestSummaries()).toHaveLength(2)
+    expect((await getRequest(vault, other.id))?.letter).toEqual(LETTER)
+    // A draft that cannot be read can still be thrown away.
+    expect(discardDraft(damaged.id)).toBe(true)
   })
 })
 

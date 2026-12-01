@@ -9,10 +9,11 @@ import { channelLabel, kindLabel } from '@/lib/requests/labels'
 import { eventLabel } from '@/lib/requests/timeline'
 import { versionOf } from '@/lib/requests/version'
 import { complaintWordingSource, wordingChanged } from '@/lib/requests/wording'
-import { requireUnlocked } from '@/lib/vault'
+import { requireUnlocked, type UnlockedVault } from '@/lib/vault'
 import { LetterEditor } from '../letter-editor'
 import { RecipientNotice } from '../recipient-notice'
 import { SentLetter } from '../sent-letter'
+import { orUnreadable } from '../unreadable-request'
 import { ComplaintWordingNotice } from '../wording-notice'
 import { DiscardComplaint } from './discard-complaint'
 import { StaleComplaint } from './stale-complaint'
@@ -28,7 +29,11 @@ export const metadata = { title: 'Complaint | remove-me' }
 export default async function ComplaintPage({ params }: { params: Promise<{ id: string }> }) {
   const vault = await requireUnlocked()
   const { id } = await params
+  // The complaint is kept in the request's sealed content: if that does not open, say so.
+  return orUnreadable(id, () => complaintPage(vault, id))
+}
 
+async function complaintPage(vault: UnlockedVault, id: string) {
   const request = await getRequest(vault, id)
   const complaint = request?.letter.complaint
   if (!request || !complaint) notFound()
