@@ -201,8 +201,13 @@ export function checkBackupFile(path: string): RestoreProblem | null {
   }
   if (!header.subarray(0, SQLITE_MAGIC.byteLength).equals(SQLITE_MAGIC)) return 'not_sqlite'
   // Before anything else in the file is trusted: every byte the header
-  // promises is here, and nothing is after them.
-  if (sizeInHeader(header) !== size) return 'wrong_size'
+  // promises is here, and nothing is after them. A header that promises
+  // no size (a page size SQLite does not use, or a page count it marks as
+  // out of date) is not one any file of this app has: that is "not a
+  // backup of this app", not "part of it is missing".
+  const promised = sizeInHeader(header)
+  if (promised === null) return 'not_a_vault'
+  if (promised !== size) return 'wrong_size'
   // Bytes 18 and 19: the file format versions. 1 is the rollback-journal
   // format this app writes. Anything else (write-ahead log) would have
   // SQLite look for, or create, other files beside this one.

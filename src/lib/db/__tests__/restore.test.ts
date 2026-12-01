@@ -349,26 +349,50 @@ describe('restoreBackup: files that are refused, with nothing written', () => {
     }
   })
 
-  it('refuses a header that gives no size to hold the file to', async () => {
+  it('says a header that gives no usable size is not a backup of this app, not that part of it is missing', async () => {
     const made = await backupOfAVault()
 
     // No page count (as a file last written by a very old SQLite has it).
     const uncounted = Buffer.from(made.backup)
     uncounted.writeUInt32BE(0, 28)
-    expect(await restoreBackup(upload(uncounted))).toEqual({ ok: false, reason: 'wrong_size' })
+    expect(await restoreBackup(upload(uncounted))).toEqual({ ok: false, reason: 'not_a_vault' })
     nothingWritten()
 
     // A page count the header itself says is out of date.
     const outOfDate = Buffer.from(made.backup)
     outOfDate.writeUInt32BE(outOfDate.readUInt32BE(92) + 1, 92)
-    expect(await restoreBackup(upload(outOfDate))).toEqual({ ok: false, reason: 'wrong_size' })
+    expect(await restoreBackup(upload(outOfDate))).toEqual({ ok: false, reason: 'not_a_vault' })
     nothingWritten()
+  })
 
-    // A page size that is no page size, with a count that would make the sizes agree.
-    const oddPages = Buffer.from(made.backup)
-    oddPages.writeUInt16BE(made.backup.byteLength / 16, 16)
-    oddPages.writeUInt32BE(16, 28)
-    expect(await restoreBackup(upload(oddPages))).toEqual({ ok: false, reason: 'wrong_size' })
+  it('refuses a page size that is no page size, even when the count makes the sizes agree', async () => {
+    const made = await backupOfAVault()
+    // Each file below is cut to a length chosen here, so the case does not
+    // depend on how long a backup happens to be: page size times page count
+    // is exactly the length of the file, and only the page size is wrong.
+    const cases: [pageSize: number, pages: number][] = [
+      [1000, 24], // not a power of two
+      [3000, 8], // not a power of two
+      [256, 96], // a power of two, under the smallest SQLite uses
+      [0, 24], // none at all
+    ]
+    for (const [pageSize, pages] of cases) {
+      const length = pageSize === 0 ? 24_000 : pageSize * pages
+      expect(made.backup.byteLength).toBeGreaterThan(length)
+      const odd = Buffer.from(made.backup.subarray(0, length))
+      odd.writeUInt16BE(pageSize, 16)
+      odd.writeUInt32BE(pages, 28)
+      expect(await restoreBackup(upload(odd)), `page size ${pageSize}`).toEqual({ ok: false, reason: 'not_a_vault' })
+      nothingWritten()
+    }
+
+    // The same cut with a page size SQLite does use, and a count that agrees, gets as far as being opened.
+    const plausible = Buffer.from(made.backup.subarray(0, 512 * 48))
+    plausible.writeUInt16BE(512, 16)
+    plausible.writeUInt32BE(48, 28)
+    const result = await restoreBackup(upload(plausible))
+    expect(result.ok).toBe(false)
+    expect(result).not.toEqual({ ok: false, reason: 'wrong_size' })
     nothingWritten()
   })
 
