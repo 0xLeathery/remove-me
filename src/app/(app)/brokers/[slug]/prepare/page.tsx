@@ -15,7 +15,8 @@ export const metadata = { title: 'Prepare request | remove-me' }
 
 /**
  * The short form before a request is drafted: what to ask for, how it will
- * go, and exactly which of the person's details it will disclose.
+ * go, and exactly which of the person's details it will disclose. Above
+ * it, the limits the broker's entry records.
  *
  * Only for a broker whose entry was checked against the company's own
  * site and that covers where the person lives. Anything else is "not found".
@@ -69,6 +70,18 @@ export default async function PrepareRequestPage({ params }: { params: Promise<{
         sent: the next screen shows the result for you to read, change and send yourself.
       </p>
       <p className="text-muted-foreground mt-2 text-sm">{rules.notice}</p>
+
+      {/* What the registry entry says a request to this company cannot do, before anything is prepared. */}
+      {broker.limits.length > 0 && (
+        <div role="note" data-testid="broker-limits" className="mt-4 rounded-lg border p-4 text-sm">
+          <h2 className="font-semibold">Limits</h2>
+          <ul className="mt-1 list-disc space-y-1 pl-5">
+            {broker.limits.map((limit) => (
+              <li key={limit}>{limit}</li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {options.length === 0 || !mailbox ? (
         <p className="mt-6">There is no request this app can prepare for this broker yet.</p>
