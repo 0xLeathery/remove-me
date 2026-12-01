@@ -1,4 +1,5 @@
 import { RESTORE_MAX_BYTES, restoreBackup, streamChunks, type RestoreProblem } from '@/lib/db/restore'
+import { forbidden, guardRequest, newSecurityHeaders } from '@/lib/security/guard'
 import { lockVault } from '@/lib/vault'
 
 /**
@@ -8,17 +9,26 @@ import { lockVault } from '@/lib/vault'
  *
  *   200 { ok: true }                  restored; the vault is locked
  *   4xx { ok: false, error: "..." }   why not; nothing was written
+ *   403 Forbidden                     not from this app's own page; nothing was read
  *
- * - There is no session to check: with no vault there is nobody to be. What
- *   stands in front of this route is the Host and Origin guard in
- *   `src/proxy.ts`, which refuses a POST from any other site or port. This
- *   handler adds two checks of its own: the browser's own `Sec-Fetch-Site`
- *   mark, when present, must say `same-origin`; and the body must be sent
- *   as `application/octet-stream`, which no plain HTML form can do and
- *   which a page on another origin could only send after a permission
- *   request this app never grants.
- * - The body is the file's bytes and nothing else. No file name is sent,
- *   and none is used.
+ * - **This route is outside the proxy** (`config.matcher` in `src/proxy.ts`),
+ *   so that Next.js does not copy the upload into memory. Nothing stands in
+ *   front of it. It does itself, first and with the proxy's own functions,
+ *   everything the proxy does for every other route: the Host allow-list,
+ *   the Origin and `Sec-Fetch-Site` checks (`guardRequest`), and the
+ *   security headers on every answer (`newSecurityHeaders`). A request that
+ *   fails the guard is answered before one byte of its body is read.
+ * - There is no session to check: with no vault there is nobody to be. Two
+ *   more checks of its own: the browser's `Sec-Fetch-Site` mark, when
+ *   present, must say `same-origin`; and the body must be sent as
+ *   `application/octet-stream`, which no plain HTML form can do and which a
+ *   page on another origin could only send after a permission request this
+ *   app never grants.
+ * - The body is read as a stream, written to a working file as it arrives
+ *   and counted: the first byte over 50 MB ends the reading. It is the
+ *   file's bytes and nothing else. No file name is sent, and none is used.
+ * - An upload that breaks off part-way is an ordinary outcome: the working
+ *   file is removed, one line says so in the log, and nothing is thrown.
  * - It never restores over an existing vault.
  * - Nothing from the file is repeated in an answer or written to the log.
  */
@@ -58,15 +68,29 @@ const PROBLEMS: Record<RestoreProblem, { status: number; error: string }> = {
   },
 }
 
-function answer(status: number, body: { ok: true } | { ok: false; error: string }): Response {
-  return Response.json(body, { status, headers: { 'cache-control': 'no-store' } })
-}
+type Answer = (status: number, body: { ok: true } | { ok: false; error: string }) => Response
 
-function refuse(problem: RestoreProblem): Response {
-  return answer(PROBLEMS[problem].status, { ok: false, error: PROBLEMS[problem].error })
+/**
+ * The guard and the headers the proxy would have applied. `refusal` is the
+ * answer to give at once, before anything else is looked at.
+ */
+function enter(request: Request): { refusal: Response | null; security: Record<string, string>; answer: Answer } {
+  const { headers: security } = newSecurityHeaders()
+  const answer: Answer = (status, body) =>
+    Response.json(body, { status, headers: { ...security, 'cache-control': 'no-store' } })
+
+  const guard = guardRequest(request, new URL(request.url).protocol)
+  if (guard.allowed) return { refusal: null, security, answer }
+  const refusal = forbidden(security)
+  return { refusal: new Response(refusal.body, refusal.init), security, answer }
 }
 
 export async function POST(request: Request): Promise<Response> {
+  // Before anything else, and before the body is touched.
+  const { refusal, answer } = enter(request)
+  if (refusal) return refusal
+  const refuse = (problem: RestoreProblem) => answer(PROBLEMS[problem].status, { ok: false, error: PROBLEMS[problem].error })
+
   const fetchSite = request.headers.get('sec-fetch-site')
   if (fetchSite !== null && fetchSite.trim().toLowerCase() !== 'same-origin') {
     return answer(403, { ok: false, error: `This request did not come from this app’s own page. ${NOTHING}` })
@@ -86,8 +110,14 @@ export async function POST(request: Request): Promise<Response> {
   try {
     result = await restoreBackup(streamChunks(request.body))
   } catch {
-    // The upload broke off, or the data directory could not be written.
-    console.error('remove-me: a restore could not be completed (the upload broke off or could not be saved)')
+    // The working file is already gone (`restoreBackup` removes it on every path).
+    if (request.signal.aborted) {
+      // The browser went away part-way. Nobody is left to answer; the
+      // answer below is for the record of the request only.
+      console.warn('remove-me: a restore upload broke off before the whole file had arrived. Nothing was restored.')
+      return answer(400, { ok: false, error: `The upload broke off before the whole file had arrived. ${NOTHING}` })
+    }
+    console.error('remove-me: a restore could not be completed (the file could not be received or saved)')
     return answer(500, {
       ok: false,
       error: `The file could not be received or saved in the data directory. ${NOTHING}`,
@@ -99,4 +129,39 @@ export async function POST(request: Request): Promise<Response> {
   // makes it certain. The person unlocks with the backup's own passphrase.
   lockVault()
   return answer(200, { ok: true })
+}
+
+/**
+ * Every other method. Next.js would answer these itself, with no guard and
+ * none of the security headers, because the proxy is not in front of this
+ * route: so the route answers them.
+ */
+function notAllowed(request: Request): Response {
+  const { refusal, security } = enter(request)
+  if (refusal) return refusal
+  return new Response(null, { status: 405, headers: { ...security, allow: 'POST', 'cache-control': 'no-store' } })
+}
+
+export async function GET(request: Request): Promise<Response> {
+  return notAllowed(request)
+}
+
+export async function HEAD(request: Request): Promise<Response> {
+  return notAllowed(request)
+}
+
+export async function PUT(request: Request): Promise<Response> {
+  return notAllowed(request)
+}
+
+export async function PATCH(request: Request): Promise<Response> {
+  return notAllowed(request)
+}
+
+export async function DELETE(request: Request): Promise<Response> {
+  return notAllowed(request)
+}
+
+export async function OPTIONS(request: Request): Promise<Response> {
+  return notAllowed(request)
 }

@@ -44,10 +44,12 @@ describe('proxy: request guard', () => {
     ).toBe(403)
   })
 
-  // The restore upload has no session to check: this guard is what protects it.
-  it('answers 403 to a cross-site or cross-port POST to the restore upload, and lets the app\'s own page through', () => {
+  // A route with no session to check (the setup page's own action) has only this guard.
+  // The restore upload is outside the proxy and applies the same guard itself:
+  // see `src/app/setup/__tests__/restore-route.test.ts`.
+  it('answers 403 to a cross-site or cross-port POST to a route with no session, and lets the app\'s own page through', () => {
     const restore = (headers: Record<string, string>) =>
-      send('http://127.0.0.1:3917/setup/restore', {
+      send('http://127.0.0.1:3917/setup', {
         method: 'POST',
         headers: { 'content-type': 'application/octet-stream', ...headers },
       }).status
@@ -58,7 +60,7 @@ describe('proxy: request guard', () => {
     expect(restore({ origin: 'null' })).toBe(403)
     expect(restore({ origin: 'http://127.0.0.1:3847', 'sec-fetch-site': 'same-site' })).toBe(403)
     expect(restore({ origin: 'http://localhost:3917', 'sec-fetch-site': 'same-site' })).toBe(403)
-    expect(send('http://127.0.0.1:3917/setup/restore', { method: 'POST', headers: { host: 'evil.example' } }).status).toBe(403)
+    expect(send('http://127.0.0.1:3917/setup', { method: 'POST', headers: { host: 'evil.example' } }).status).toBe(403)
 
     expect(restore({ origin: 'http://127.0.0.1:3917', 'sec-fetch-site': 'same-origin' })).toBe(200)
   })

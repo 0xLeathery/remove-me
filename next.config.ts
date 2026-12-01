@@ -24,15 +24,18 @@ const nextConfig: NextConfig = {
   // Stops `next dev` and `next build` asking registry.npmjs.org for newer
   // Next.js versions (the upgrade reminder). The documented commands should
   // make no network calls; advisories are watched through `npm audit`.
+  //
+  // `proxyClientMaxBodySize` is deliberately left at its default. For every
+  // request that passes src/proxy.ts, Next.js copies the body into memory,
+  // up to that size (10 MB), so that the proxy and the route can both read
+  // it. M3 raised it to 51 MB for "Restore from a backup file", which made
+  // every refused POST cost that much. The restore upload is now outside
+  // the proxy (see `config.matcher` in src/proxy.ts) and is read as a
+  // stream, so nothing needs more than the default. Measured for M3c: a
+  // lower limit changes little, because the server still reads a refused
+  // body off the socket to throw it away (.planning/STATE.md).
   experimental: {
     agentUpgrade: false,
-    // Next.js keeps a copy of every request body that passes src/proxy.ts
-    // and cuts it off at this size (10 MB unless set here). "Restore from a
-    // backup file" takes up to 50 MB (RESTORE_MAX_BYTES in
-    // src/lib/db/restore.ts). One megabyte more than that is let through,
-    // so that a file over the limit still arrives over the limit and is
-    // refused for its size, not cut to fit and then read as damaged.
-    proxyClientMaxBodySize: 51 * 1024 * 1024,
   },
   // `next dev` prints every server action call with its arguments. Form data
   // is not shown today, but a plain argument would be: keep it all out of
