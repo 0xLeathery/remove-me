@@ -919,7 +919,16 @@ test.describe('with the registry as shipped', () => {
     await expect(page.getByLabel('Letter')).toHaveCount(0)
     await expect(page.getByTestId('form-link')).toHaveAttribute('href', LIVERAMP_FORM)
     await expect(page.getByTestId('form-link')).toHaveAttribute('rel', 'noreferrer noopener')
-    await expect(page.getByTestId('fields-not-recorded')).toBeVisible()
+    // The form's fields were read from the form itself: its note and its eight fields, in the form's order.
+    await expect(page.getByTestId('fields-not-recorded')).toHaveCount(0)
+    await expect(page.getByTestId('form-note')).toContainText('Under "Type of Request" pick the line that matches your request.')
+    const fields = page.getByTestId('form-field')
+    await expect(fields).toHaveCount(8)
+    await expect(fields.nth(1)).toContainText('First name')
+    await expect(fields.nth(1).getByTestId('field-value')).toHaveText(PERSONA.firstName)
+    await expect(fields.nth(5)).toContainText('Resident of')
+    await expect(fields.nth(5).getByTestId('field-value')).toHaveText('Australia')
+    await expect(fields.nth(6).getByTestId('field-value')).toHaveText(PERSONA.email)
 
     // What is being asked, in plain words, and the correction text with a Copy button.
     await expect(page.getByTestId('form-asks')).toHaveText('a correction')
