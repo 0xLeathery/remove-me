@@ -303,6 +303,7 @@ test('R12: "I\'ve sent it" shows the request as sent and due in 30 days; sent 31
   await expect(row(first.ref).getByText('Overdue')).toHaveCount(0)
   await expect(page.getByTestId('count-waiting')).toHaveText('1')
   await expect(page.getByTestId('count-needs-you')).toHaveText('0')
+  await expect(page.getByTestId('attention-empty')).toHaveText('Nothing needs your attention.')
   await page.screenshot({ path: evidence('R12a-sent-with-due-date.png'), fullPage: true })
 
   // A second request, with an edited subject, sent 31 days ago.

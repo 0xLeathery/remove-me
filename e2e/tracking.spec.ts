@@ -885,6 +885,35 @@ test('A-R6: with the complaint sent 31 days ago the OAIC page has every section 
   )
 })
 
+test('A1: "Correct the sent date" moves the sent and due dates of a request with nothing recorded since, and the timeline says so', async () => {
+  await openRequest(made.notOverdue)
+  await page.getByRole('button', { name: 'Correct the sent date' }).click()
+  const date = page.getByLabel('The day you sent it')
+  await expect(date).toHaveValue(iso(day(-29)))
+
+  // The rules of the sent date apply.
+  await date.fill(iso(day(3)))
+  await page.getByRole('button', { name: 'Save the corrected date' }).click()
+  await expect(page.getByRole('alert').filter({ hasText: 'The sent date cannot be in the future.' })).toBeVisible()
+
+  await date.fill(iso(day(-27)))
+  await page.getByRole('button', { name: 'Save the corrected date' }).click()
+  await expect(timelineLabels()).toHaveText([
+    'You prepared this request',
+    'You sent the letter',
+    `You corrected the sent date from ${long(day(-29))} to ${long(day(-27))}`,
+  ])
+  await expect(state()).toHaveText('Sent')
+  expect(query(`SELECT sent_at, due_at FROM requests WHERE id = '${made.notOverdue.id}'`)).toEqual([
+    { sent_at: iso(day(-27)), due_at: iso(day(3)) },
+  ])
+  await page.screenshot({ path: m3Evidence('A1-sent-date-corrected.png'), fullPage: true })
+
+  // Once something later is recorded, the date stays: the button is not offered on a request with a reply.
+  await openRequest(made.answered)
+  await expect(page.getByRole('button', { name: 'Correct the sent date' })).toHaveCount(0)
+})
+
 test('a web-form request with no address for a written complaint says so and makes no letter', async () => {
   const form = await sendRequest(page, EXPERIAN, {}, 31)
   await openRequest(form)
