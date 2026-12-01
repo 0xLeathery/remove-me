@@ -185,6 +185,28 @@ describe('migrations', () => {
     raw.close()
   })
 
+  it('adds the identifier order to a database made by the first version, keeping its rows', () => {
+    const raw = new DatabaseSync(':memory:')
+    raw.exec('PRAGMA foreign_keys = ON')
+    expect(migrate(raw, migrations.slice(0, 1))).toBe(1)
+    // What the first version stored for a profile: a name and one contact email.
+    raw.exec(`
+      INSERT INTO profiles (id, jurisdiction, sealed, onboarding_completed, created_at, updated_at)
+        VALUES ('p1', 'AU-QLD', 's1.name', 1, '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z');
+      INSERT INTO identifiers (id, profile_id, kind, sealed, is_contact_mailbox, created_at, updated_at)
+        VALUES ('i1', 'p1', 'email', 's1.email', 1, '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z');
+    `)
+
+    expect(migrate(raw)).toBe(migrations.length)
+    expect(raw.prepare('SELECT id, jurisdiction, sealed, onboarding_completed FROM profiles').all()).toEqual([
+      { id: 'p1', jurisdiction: 'AU-QLD', sealed: 's1.name', onboarding_completed: 1 },
+    ])
+    expect(
+      raw.prepare('SELECT id, profile_id, kind, sealed, is_contact_mailbox, position FROM identifiers').all()
+    ).toEqual([{ id: 'i1', profile_id: 'p1', kind: 'email', sealed: 's1.email', is_contact_mailbox: 1, position: 0 }])
+    raw.close()
+  })
+
   it('reports the migration error when the rollback itself fails', () => {
     const raw = new DatabaseSync(':memory:')
     // The step ends the transaction itself, so the ROLLBACK after its failure fails too.
