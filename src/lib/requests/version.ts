@@ -62,3 +62,28 @@ export function laterVersion(a: string, b: string | undefined): string {
 /** What a page says when its write was refused because the request changed after the page read it. */
 export const CHANGED_ELSEWHERE =
   'This request was changed somewhere else (another tab or window) after this page was opened. Nothing was saved here. Reload the page to see the request as it is now. Copy anything you typed first if you want to keep it.'
+
+/**
+ * The name of the form field in which the guided web-form page sends back
+ * the stamp of the details it showed (`detailsStamp` in `disclosed.ts`).
+ *
+ * A web-form request has no letter: what it discloses is what the person
+ * copies from that page into the broker's form, and it is recorded when
+ * they press "I've submitted it". The request's own version does not move
+ * when the profile is edited, so it cannot tell the page that its details
+ * are out of date; the stamp can.
+ */
+export const DETAILS_FIELD = 'details'
+
+/** The stamp a form carries, or `''` (which is no list's stamp) when it carries none. */
+export function readDetailsStamp(formData: FormData): string {
+  const value = formData.get(DETAILS_FIELD)
+  return typeof value === 'string' && value.length <= 64 ? value : ''
+}
+
+/**
+ * What the guided page says when "I've submitted it" was refused because
+ * the details it showed are no longer the ones the request would record.
+ */
+export const DETAILS_CHANGED =
+  'Your details changed after this page was opened, so what it showed is not what would be recorded. Nothing was recorded. Reload the page, check what you entered in their form against the details as they are now, then record it.'

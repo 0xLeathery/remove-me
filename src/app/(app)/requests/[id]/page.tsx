@@ -28,6 +28,7 @@ import {
   disclosedRecord,
   formExtras,
   formFieldValues,
+  detailsStamp,
   webFormDisclosure,
   type Disclosed,
 } from '@/lib/requests/disclosed'
@@ -205,6 +206,8 @@ function WebFormSection({
     <WebFormGuide
       id={request.id}
       version={versionOf(request)}
+      // What this page shows of the person, as one stamp: "I've submitted it" records exactly this list, or nothing.
+      detailsShown={detailsStamp(disclosed.list)}
       brokerName={name}
       onlyChannel={onlyChannel}
       asks={kindAsks(request.kind)}

@@ -7,13 +7,15 @@ vi.mock('next/cache', async () => (await import('@/test-support/next-mocks')).ca
 import { closeDb, getDb } from '@/lib/db'
 import { addDays, formatLongDate, todayIso } from '@/lib/dates'
 import { MINIMAL_PROFILE, vault } from '@/lib/db/repositories/__tests__/helpers'
+import { replaceEmails, replacePhones } from '@/lib/db/repositories/identifiers'
 import { createProfile, getFirstProfile, updateProfileName } from '@/lib/db/repositories/profiles'
 import { listRequestEvents } from '@/lib/db/repositories/request-events'
 import { getRequest, listRequestSummaries } from '@/lib/db/repositories/requests'
+import { detailsStamp, webFormDisclosure } from '@/lib/requests/disclosed'
 import { prepareRequest } from '@/lib/requests/prepare'
 import { SESSION_COOKIE } from '@/lib/vault'
 import { createVault, lockVault } from '@/lib/vault/core'
-import { CHANGED_ELSEWHERE } from '@/lib/requests/version'
+import { CHANGED_ELSEWHERE, DETAILS_CHANGED } from '@/lib/requests/version'
 import { form as plainForm, jar, revalidated, useTestDataDir, type TestDataDir } from '@/test-support/next-mocks'
 import { getRegistry } from '@/lib/registry'
 import { useFixtureRegistry, type FixtureRegistry } from '@/test-support/registry'
@@ -223,11 +225,14 @@ describe('markSentAction', () => {
 })
 
 describe('markSubmittedAction', () => {
-  const submitted = (fields: Record<string, string> = {}) =>
-    form({ id: formId, today: TODAY, sentDate: TODAY, ...fields })
+  /** What the guided page sends back for the details it showed: the stamp of the list as it is now. */
+  const shownNow = async (id: string = formId) => detailsStamp((await webFormDisclosure(vault, (await getRequest(vault, id))!)).list)
+  /** The form of a guided page loaded just now. */
+  const submitted = async (fields: Record<string, string> = {}) =>
+    form({ id: formId, today: TODAY, sentDate: TODAY, details: await shownNow(), ...fields })
 
   it('records the web form as submitted, due after the usual time', async () => {
-    expect(await redirectOf(markSubmittedAction({}, submitted({ sentDate: addDays(TODAY, -2) })))).toBe(
+    expect(await redirectOf(markSubmittedAction({}, await submitted({ sentDate: addDays(TODAY, -2) })))).toBe(
       'REDIRECT:/dashboard'
     )
     expect(await getRequest(vault, formId)).toMatchObject({
@@ -240,9 +245,9 @@ describe('markSubmittedAction', () => {
   })
 
   it('applies the same rules to the date', async () => {
-    expect((await markSubmittedAction({}, submitted({ sentDate: addDays(TODAY, 3) }))).error).toMatch(/future/i)
-    expect((await markSubmittedAction({}, submitted({ sentDate: addDays(TODAY, -400) }))).error).toMatch(/more than a year/i)
-    expect((await markSubmittedAction({}, submitted({ today: addDays(TODAY, 5) }))).error).toMatch(/date on this device/i)
+    expect((await markSubmittedAction({}, await submitted({ sentDate: addDays(TODAY, 3) }))).error).toMatch(/future/i)
+    expect((await markSubmittedAction({}, await submitted({ sentDate: addDays(TODAY, -400) }))).error).toMatch(/more than a year/i)
+    expect((await markSubmittedAction({}, await submitted({ today: addDays(TODAY, 5) }))).error).toMatch(/date on this device/i)
     expect((await getRequest(vault, formId))?.status).toBe('draft')
   })
 
@@ -252,7 +257,9 @@ describe('markSubmittedAction', () => {
     expect(await updateRecipientAction({}, plainForm({ id: formId }))).toEqual({ saved: true })
 
     for (const version of [before, '']) {
-      expect(await markSubmittedAction({}, plainForm({ id: formId, today: TODAY, sentDate: TODAY, version }))).toEqual({
+      expect(
+        await markSubmittedAction({}, plainForm({ id: formId, today: TODAY, sentDate: TODAY, version, details: await shownNow() }))
+      ).toEqual({
         error: CHANGED_ELSEWHERE,
         stale: true,
       })
@@ -260,13 +267,78 @@ describe('markSubmittedAction', () => {
     expect((await getRequest(vault, formId))?.status).toBe('draft')
   })
 
+  it('records nothing when the details changed after the page showed them: the record is what was shown', async () => {
+    const profile = (await getFirstProfile(vault))!
+    const page = await submitted()
+    const shown = (await webFormDisclosure(vault, (await getRequest(vault, formId))!)).list
+    expect(shown).toEqual([
+      { label: 'Name', value: 'Zebediah Quartermaine' },
+      { label: 'Email', value: 'zeb.quartermaine@example.test' },
+    ])
+
+    // The person changes their contact email (in another tab) after the guide was shown, and before pressing.
+    await replaceEmails(vault, profile.id, [{ address: 'zq.new@example.test', isContact: true }])
+    // The request's row has not changed: only what it would disclose has.
+    expect(page.get('version')).toBe(versionNow(formId))
+
+    expect(await markSubmittedAction({}, page)).toEqual({ error: DETAILS_CHANGED, stale: true })
+    expect(DETAILS_CHANGED).toBe(
+      'Your details changed after this page was opened, so what it showed is not what would be recorded. Nothing was recorded. Reload the page, check what you entered in their form against the details as they are now, then record it.'
+    )
+    expect(await getRequest(vault, formId)).toMatchObject({ status: 'draft', sentAt: null })
+    expect((await listRequestEvents(vault, formId)).map((event) => event.type)).toEqual(['created'])
+
+    // A name changed the same way is caught too.
+    await updateProfileName(vault, profile.id, { firstName: 'Zeb', lastName: 'Quartermaine' })
+    expect(await markSubmittedAction({}, page)).toEqual({ error: DETAILS_CHANGED, stale: true })
+
+    // The page loaded again shows the details as they are, and its press is recorded with exactly those.
+    expect(await redirectOf(markSubmittedAction({}, await submitted()))).toBe('REDIRECT:/dashboard')
+    expect((await getRequest(vault, formId))?.letter.disclosed).toEqual([
+      { label: 'Name', value: 'Zeb Quartermaine' },
+      { label: 'Email', value: 'zq.new@example.test' },
+    ])
+  })
+
+  it('still records it when something the request does not give was changed', async () => {
+    const profile = (await getFirstProfile(vault))!
+    const page = await submitted()
+    // A phone number is added to the profile. This request gives the name and the contact email only.
+    await replacePhones(vault, profile.id, [{ number: '+61491570156' }])
+    expect(await redirectOf(markSubmittedAction({}, page))).toBe('REDIRECT:/dashboard')
+  })
+
+  it('takes no press from a form that does not say what its page showed', async () => {
+    for (const details of [undefined, '', 'made-up', (await shownNow()).slice(0, -2)]) {
+      const fields: Record<string, string> = { id: formId, today: TODAY, sentDate: TODAY }
+      if (details !== undefined) fields.details = details
+      expect(await markSubmittedAction({}, form(fields)), String(details)).toEqual({ error: DETAILS_CHANGED, stale: true })
+    }
+    expect((await getRequest(vault, formId))?.status).toBe('draft')
+  })
+
+  it('makes a stamp that says nothing by itself and is the same for the same details', async () => {
+    const list = [{ label: 'Name', value: 'Zebediah Quartermaine' }]
+    const stamp = detailsStamp(list)
+    expect(stamp).toMatch(/^[A-Za-z0-9_-]{43}$/)
+    expect(detailsStamp([{ label: 'Name', value: 'Zebediah Quartermaine' }])).toBe(stamp)
+    expect(detailsStamp([{ label: 'Name', value: 'Zebediah Quartermaine ' }])).not.toBe(stamp)
+    expect(detailsStamp([{ label: 'Former name', value: 'Zebediah Quartermaine' }])).not.toBe(stamp)
+    expect(detailsStamp([])).not.toBe(stamp)
+    // Not a plain digest of the details: it cannot be worked out, or checked, outside this server.
+    const { createHash } = await import('node:crypto')
+    for (const text of [JSON.stringify(list), JSON.stringify([['Name', 'Zebediah Quartermaine']])]) {
+      expect(createHash('sha256').update(text).digest('base64url')).not.toBe(stamp)
+    }
+  })
+
   it('is not the way to record a letter', async () => {
-    expect((await markSubmittedAction({}, submitted({ id: letterId }))).error).toMatch(/letter/i)
+    expect((await markSubmittedAction({}, await submitted({ id: letterId }))).error).toMatch(/letter/i)
     expect((await getRequest(vault, letterId))?.status).toBe('draft')
   })
 
   it('reports a request that does not exist', async () => {
-    expect((await markSubmittedAction({}, submitted({ id: 'missing' }))).error).toMatch(/no longer exists/i)
+    expect((await markSubmittedAction({}, await submitted({ id: 'missing' }))).error).toMatch(/no longer exists/i)
   })
 })
 
@@ -537,7 +609,10 @@ describe('the complaint to the organisation', () => {
   })
 
   it('says there is no address when the broker gives only a web form', async () => {
-    await redirectOf(markSubmittedAction({}, form({ id: formId, today: TODAY, sentDate: SENT })))
+    const shown = detailsStamp((await webFormDisclosure(vault, (await getRequest(vault, formId))!)).list)
+    expect(await redirectOf(markSubmittedAction({}, form({ id: formId, today: TODAY, sentDate: SENT, details: shown })))).toBe(
+      'REDIRECT:/dashboard'
+    )
     expect((await prepareComplaintAction({}, about({ id: formId }))).error).toMatch(/no email or postal address/i)
     expect((await getRequest(vault, formId))?.letter.complaint).toBeUndefined()
   })

@@ -12,7 +12,9 @@
  *   edited between writing the letter and sending it.
  * - A web form: when the person records the form as submitted, from the
  *   profile as it is then (`disclosedDetails`), because that is when they
- *   copy the values across.
+ *   copy the values across. It is recorded only when that list is the one
+ *   the guided page showed them (`detailsStamp`): after an edit to the
+ *   profile in between, the page must be loaded again first.
  *
  * - `disclosedDetails` reads the chosen identifiers back with the values
  *   the profile has now: for a web-form draft, to put the person's details
@@ -23,8 +25,11 @@
  * - `checkLetterDetails` tells a draft letter whose details the profile no
  *   longer gives, so the page can say so and offer to write it again.
  * - `disclosedRecord` is what a page shows.
+ * - `detailsStamp` marks a list as a page showed it, so that "I've
+ *   submitted it" records exactly the list its page showed, or nothing.
  */
 import 'server-only'
+import { createHmac, randomBytes } from 'node:crypto'
 import {
   getContactMailbox,
   getIdentifiersByIds,
@@ -188,6 +193,36 @@ export async function webFormDisclosure(
   }
   if (extras.country) list.push({ label: 'Country', value: extras.country })
   return { ...disclosed, list }
+}
+
+const STAMP_KEY = Symbol.for('remove-me.details-stamp-key')
+
+/** A key made when the server first needs one and kept in its memory only: a restart makes another. */
+function stampKey(): Buffer {
+  const store = globalThis as { [STAMP_KEY]?: Buffer }
+  return (store[STAMP_KEY] ??= randomBytes(32))
+}
+
+/**
+ * A stamp of a list of details exactly as it stands: the same list gives
+ * the same stamp, and any other list another.
+ *
+ * The guided web-form page is rendered with the stamp of the list it
+ * shows, and sends it back with "I've submitted it" (`DETAILS_FIELD`). The
+ * server makes the list again and records it only when its stamp is the
+ * one the page sent: the record is then what the page showed, and so what
+ * the person copied into the broker's form. When the profile was edited
+ * in between, the stamps differ and nothing is recorded.
+ *
+ * It is a keyed digest, with a key that exists only in this server's
+ * memory. Nothing about the details can be worked out from it, or checked
+ * against it, anywhere else; after a restart every earlier stamp is simply
+ * out of date, and the page is loaded again. It is sent in a form field
+ * and compared; it is never stored, logged or put in an address.
+ */
+export function detailsStamp(list: readonly DisclosedDetail[]): string {
+  const text = JSON.stringify(list.map((detail) => [detail.label, detail.value]))
+  return createHmac('sha256', stampKey()).update(text, 'utf8').digest('base64url')
 }
 
 /** What a letter gives the broker: the list the template is given, and the two values it also uses in its text. */

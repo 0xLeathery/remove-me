@@ -33,6 +33,7 @@ import { FULL_PROFILE, PERSONA, SECOND_PROFILE, vault } from '@/lib/db/repositor
 import { setActionDone } from '@/lib/db/repositories/one-off-actions'
 import { createProfile, updateProfileName } from '@/lib/db/repositories/profiles'
 import { changeRequest, getRequest } from '@/lib/db/repositories/requests'
+import { detailsStamp, webFormDisclosure } from '@/lib/requests/disclosed'
 import { listBrokers } from '@/lib/registry'
 import { markComplaintSent, prepareComplaint } from '@/lib/requests/complaint'
 import { markSent, prepareRequest } from '@/lib/requests/prepare'
@@ -53,6 +54,7 @@ let held: string
 const form = (fields: Record<string, string>) => pageForm(fields, { person: held })
 let requestId: string
 let formRequestId: string
+let formDetails: string
 /** A request sent 45 days ago: overdue, with nothing recorded since. */
 let sentRequestId: string
 /** Another overdue request, with a complaint prepared and not yet sent. */
@@ -142,7 +144,7 @@ const ACTIONS: Record<string, () => Promise<unknown>> = {
   'requests/markSubmittedAction': () =>
     requestActions.markSubmittedAction(
       {},
-      form({ id: formRequestId, sentDate: todayIso(), today: todayIso(), version: version(formRequestId) })
+      form({ id: formRequestId, sentDate: todayIso(), today: todayIso(), version: version(formRequestId), details: formDetails })
     ),
   'requests/discardDraftAction': () => requestActions.discardDraftAction({}, form({ id: requestId })),
   'requests/recordReplyAction': () =>
@@ -272,6 +274,8 @@ beforeEach(async () => {
   // After the letters were written: the draft now carries a name the profile no longer gives.
   await updateProfileName(vault, profile.id, { firstName: 'Zeb', lastName: PERSONA.lastName })
   secondProfileId = (await createProfile(vault, SECOND_PROFILE, { after: 1 })).id
+  // What the guided page of the web-form draft, loaded now, would send back for the details it shows.
+  formDetails = detailsStamp((await webFormDisclosure(vault, (await getRequest(vault, formRequestId))!)).list)
   held = sessionPerson(sessionToken)!.mark
   revalidated.length = 0
 })

@@ -56,6 +56,7 @@ import * as profilesRepository from '@/lib/db/repositories/profiles'
 import type { Profile } from '@/lib/db/repositories/profiles'
 import * as eventsRepository from '@/lib/db/repositories/request-events'
 import * as requestsRepository from '@/lib/db/repositories/requests'
+import { detailsStamp, webFormDisclosure } from '@/lib/requests/disclosed'
 import { listOneOffActions } from '@/lib/one-off-actions'
 import { getActiveProfile } from '@/lib/profile/guard'
 import { PERSON_CHANGED } from '@/lib/profile/mark'
@@ -86,6 +87,7 @@ let hers: ProfileVault
 /** Zebediah's requests. */
 let draftId: string
 let formDraftId: string
+let formDetails: string
 /** Sent 45 days ago: overdue, with nothing recorded since. */
 let sentId: string
 /** Overdue, with a complaint prepared and not yet sent. */
@@ -192,7 +194,7 @@ const ADDRESSED: Record<string, (person: Sent) => Promise<unknown>> = {
   'requests/markSubmittedAction': (person) =>
     requestActions.markSubmittedAction(
       {},
-      form({ id: formDraftId, sentDate: TODAY, today: TODAY, version: version(formDraftId) }, { person })
+      form({ id: formDraftId, sentDate: TODAY, today: TODAY, version: version(formDraftId), details: formDetails }, { person })
     ),
   'requests/discardDraftAction': (person) => requestActions.discardDraftAction({}, form({ id: draftId }, { person })),
   'requests/updateRecipientAction': (person) => requestActions.updateRecipientAction({}, form({ id: draftId }, { person })),
@@ -369,6 +371,9 @@ beforeEach(async () => {
 
   // After the letters were written: his draft now carries a name his profile no longer gives.
   await updateProfileName(unscoped, zebediah.id, { firstName: 'Zeb', lastName: PERSONA.lastName })
+
+  // What the guided page of his web-form draft, loaded now, would send back for the details it shows.
+  formDetails = detailsStamp((await webFormDisclosure(his, (await getRequest(his, formDraftId))!)).list)
 
   marigold = await createProfile(unscoped, SECOND_PROFILE, { after: 1 })
   hers = actingAs(marigold)

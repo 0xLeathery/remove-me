@@ -31,7 +31,7 @@ import {
 } from '@/lib/registry'
 import type { ProfileVault } from '@/lib/profile/scope'
 import { stillDisclosed } from './as-sent'
-import { checkLetterDetails, currentLetterDisclosure, letterDisclosure, webFormDisclosure } from './disclosed'
+import { checkLetterDetails, currentLetterDisclosure, detailsStamp, letterDisclosure, webFormDisclosure } from './disclosed'
 import { dueDate } from './due'
 import { hasVisibleText } from './letter-text'
 import { CORRECTION_MAX_LENGTH } from './limits'
@@ -329,6 +329,8 @@ export type MarkSentFailure =
   | 'not_draft'
   /** The draft changed after the page that sends this read it. */
   | 'changed_elsewhere'
+  /** A web form: the details the request would record are not the ones its page showed. */
+  | 'details_changed'
   | 'invalid_date'
   | 'future_date'
   | 'too_old'
@@ -380,11 +382,17 @@ export interface Clock {
  * `input.version` is the draft as the page read it. When the draft has
  * changed since, nothing is recorded: the page may be showing an older
  * letter than the one stored.
+ *
+ * `input.detailsShown`, for a web form, is the stamp of the details its
+ * guided page showed (`detailsStamp`). When the request would now record
+ * another list (the profile was edited after the page was shown), nothing
+ * is recorded. A server action always gives it; `undefined` only from a
+ * caller on the server that holds no page's copy.
  */
 export async function markSent(
   vault: ProfileVault,
   id: string,
-  input: { sentDate: string; subject?: string; body?: string; version?: string },
+  input: { sentDate: string; subject?: string; body?: string; version?: string; detailsShown?: string },
   clock: Clock
 ): Promise<MarkSentResult> {
   if (!isIsoDate(input.sentDate)) return { ok: false, reason: 'invalid_date' }
@@ -409,10 +417,15 @@ export async function markSent(
   const subject = hasLetter ? (input.subject ?? request.letter.subject) : request.letter.subject
   const body = hasLetter ? (input.body ?? request.letter.body) : request.letter.body
   // A letter: what is left, in the text being sent, of the list it was
-  // written with. A web form: the values the person copies today.
+  // written with. A web form: the values the person copied from its page,
+  // which are the profile's as it is now only while the page still showed
+  // those. An edit to the profile since then is not in what they copied.
   const disclosed = hasLetter
     ? request.letter.disclosed && stillDisclosed(`${subject}\n${body}`, request.letter.disclosed)
     : (await webFormDisclosure(vault, request)).list
+  if (!hasLetter && disclosed && input.detailsShown !== undefined && detailsStamp(disclosed) !== input.detailsShown) {
+    return { ok: false, reason: 'details_changed' }
+  }
 
   const done = await markRequestSent(vault, request, {
     sentAt: input.sentDate,

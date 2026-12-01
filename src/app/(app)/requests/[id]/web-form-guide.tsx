@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { withArticle } from '@/lib/requests/labels'
-import { VERSION_FIELD } from '@/lib/requests/version'
+import { DETAILS_FIELD, VERSION_FIELD } from '@/lib/requests/version'
 import { useHydrated } from '@/lib/use-hydrated'
 import { useToday } from '@/lib/use-today'
 import { markSubmittedAction, type LetterState } from '../actions'
@@ -48,6 +48,13 @@ interface WebFormGuideProps {
    * what it shows and the version come from the same render.
    */
   version: string
+  /**
+   * The stamp of the details this page shows (`detailsStamp`). It goes
+   * back with "I've submitted it": what is recorded as disclosed is the
+   * list the page showed, and when the profile has been edited since, the
+   * server records nothing and says to reload.
+   */
+  detailsShown: string
   brokerName: string
   /**
    * True when the web form is the only way the broker's entry gives for
@@ -81,6 +88,7 @@ const initialState: LetterState = {}
 export function WebFormGuide({
   id,
   version,
+  detailsShown,
   brokerName,
   onlyChannel,
   asks,
@@ -232,6 +240,7 @@ export function WebFormGuide({
         <input type="hidden" name="id" value={id} />
         <input type="hidden" name="today" value={today} />
         <input type="hidden" name={VERSION_FIELD} value={version} />
+        <input type="hidden" name={DETAILS_FIELD} value={detailsShown} />
         <ScriptFields labelledBy="submitted-legend" className="rounded-xl border p-6">
           <legend id="submitted-legend" className="px-2 text-sm font-semibold">
             {asks ? '4' : '3'}. After you have submitted it

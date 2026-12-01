@@ -36,7 +36,7 @@ import {
   type CorrectSentDateFailure,
   type ReplyFailure,
 } from '@/lib/requests/replies'
-import { CHANGED_ELSEWHERE, readVersion } from '@/lib/requests/version'
+import { CHANGED_ELSEWHERE, DETAILS_CHANGED, readDetailsStamp, readVersion } from '@/lib/requests/version'
 import { requireProfileForAction } from '@/lib/profile/guard'
 
 export interface LetterState {
@@ -67,6 +67,8 @@ export interface LetterState {
 
 /** What a write is answered with when the page that sent it had read an older request. */
 const CHANGED: LetterState = { error: CHANGED_ELSEWHERE, stale: true }
+/** The guided web-form page showed other details than the request would now record: it must be loaded again. */
+const DETAILS: LetterState = { error: DETAILS_CHANGED, stale: true }
 
 const idSchema = z.string().min(1).max(100)
 
@@ -115,7 +117,7 @@ function text(value: FormDataEntryValue | null): string {
   return typeof value === 'string' ? value : ''
 }
 
-const SENT_MESSAGES: Record<Exclude<MarkSentFailure, 'changed_elsewhere'>, string> = {
+const SENT_MESSAGES: Record<Exclude<MarkSentFailure, 'changed_elsewhere' | 'details_changed'>, string> = {
   not_found: 'That request no longer exists.',
   not_draft: 'This request has already been marked as sent.',
   invalid_date: 'Enter the date you sent it.',
@@ -296,7 +298,12 @@ export async function markSentAction(_previous: LetterState, formData: FormData)
     { sentDate: text(formData.get('sentDate')), subject, body, version },
     clock
   )
-  if (!result.ok) return result.reason === 'changed_elsewhere' ? CHANGED : { error: SENT_MESSAGES[result.reason] }
+  if (!result.ok) {
+    if (result.reason === 'changed_elsewhere') return CHANGED
+    // Only a web form's page shows details apart from a letter; a letter's record is sealed with the letter.
+    if (result.reason === 'details_changed') return DETAILS
+    return { error: SENT_MESSAGES[result.reason] }
+  }
 
   revalidatePath('/dashboard')
   redirect('/dashboard')
@@ -306,8 +313,14 @@ export async function markSentAction(_previous: LetterState, formData: FormData)
  * Records that the user has submitted the broker's own web form themselves,
  * then shows the dashboard with the due date. The app submits nothing.
  *
- * Form fields: `id`, `sentDate`, `today`, the browser's own date, and
- * `version`, the draft as the page read it.
+ * What is recorded as disclosed is the list of details the guided page
+ * showed, which is what the person copied into the form. When the profile
+ * was edited after the page was shown, so that the request would now
+ * record other details, nothing is recorded and the page says to reload.
+ *
+ * Form fields: `id`, `sentDate`, `today`, the browser's own date,
+ * `version`, the draft as the page read it, and `details`, the stamp of
+ * the details the page showed.
  */
 export async function markSubmittedAction(_previous: LetterState, formData: FormData): Promise<LetterState> {
   const guard = await requireProfileForAction(formData)
@@ -326,8 +339,18 @@ export async function markSubmittedAction(_previous: LetterState, formData: Form
     return { error: 'This request is a letter. Record it as sent on the request’s own page.' }
   }
 
-  const result = await markSent(guard.vault, id.data, { sentDate: text(formData.get('sentDate')), version }, clock)
-  if (!result.ok) return result.reason === 'changed_elsewhere' ? CHANGED : { error: SENT_MESSAGES[result.reason] }
+  const result = await markSent(
+    guard.vault,
+    id.data,
+    // Always the page's stamp, `''` when the form has none: the details are recorded only as a page showed them.
+    { sentDate: text(formData.get('sentDate')), version, detailsShown: readDetailsStamp(formData) },
+    clock
+  )
+  if (!result.ok) {
+    if (result.reason === 'changed_elsewhere') return CHANGED
+    if (result.reason === 'details_changed') return DETAILS
+    return { error: SENT_MESSAGES[result.reason] }
+  }
 
   revalidatePath('/dashboard')
   redirect('/dashboard')
