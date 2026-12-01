@@ -406,6 +406,13 @@ test.describe('A-R6: restore outside the proxy', () => {
     expect(held(restore)).toBeLessThan(5)
     expect((restore.after.rss - restore.before.rss) / 6).toBeLessThan(8)
 
+    // Next.js says so itself when it has copied a body for the proxy and cut it
+    // off at its limit. It says it for the ordinary route and never for the
+    // restore route: that route's body does not pass the proxy.
+    const log = readFileSync(app.logPath, 'utf8')
+    expect(log).toContain('Request body exceeded 10MB for /unlock')
+    expect(log).not.toContain('for /setup/restore')
+
     // An ordinary route: once its garbage is collected the server holds no
     // more than the one copy of 10 MB Next.js keeps for a request. Its RSS
     // is recorded in the log, not held to a number here: the server reads
