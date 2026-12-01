@@ -1,0 +1,787 @@
+/**
+ * M2 runtime checklist, Part B: B-R1 to B-R7, through the real pages.
+ *
+ * Two servers, one after the other:
+ *
+ * 1. The registry as shipped (B-R1, B-R2, B-R4, B-R5, B-R6, B-R7).
+ * 2. The registry plus the made-up broker of `test-fixtures/registry/`
+ *    (B-R3 and what else no shipped entry can show yet). No source-checked
+ *    entry honours a correction request, offers a choice of email or post,
+ *    has a postal address outside Australia, or a web form whose fields
+ *    are not recorded. The fixture is not a real company and is never
+ *    shipped.
+ *
+ * Only the fake persona is typed in. Nothing here contacts a broker: links
+ * to a broker's site and `mailto:` links are read, never followed, and the
+ * tests fail if the browser asks for anything outside the app.
+ */
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { expect, test, type BrowserContext, type Page } from '@playwright/test'
+import { BASE_URL, FIXTURE_BROKER, PERSONA, evidence, startApp, type AppServer } from './support/app'
+import { REQUEST_URL, completeOnboarding, openPrepareForm, prepareRequest, setUpVault } from './support/flows'
+
+test.describe.configure({ mode: 'serial' })
+
+const EQUIFAX = 'Equifax Australia Marketing Services'
+const EQUIFAX_LEGAL = 'Equifax Australia Marketing Services Pty Limited'
+const EQUIFAX_EMAIL = 'customercomplaintsAU@equifax.com'
+const EXPERIAN = 'Experian Australia'
+const EXPERIAN_FORM = 'https://www.experian.com.au/data-and-marketing/consumer-opt-out'
+const FULL_NAME = `${PERSONA.firstName} ${PERSONA.lastName}`
+const ADDRESS_LINE = '12 Banksia Street, Paddington QLD 4064, Australia'
+const MOBILE_INTERNATIONAL = '+61 491 570 156'
+const REF_PATTERN = /^RM-[2-9A-HJKMNP-Z]{6}$/
+const CHECKED_NOTICE = "The wording was checked against the regulator's published text on 1 December 2026"
+const CHANGED_NOTICE = 'You have changed the wording.'
+
+/** A local calendar date `offset` days from today. */
+function day(offset: number): Date {
+  const now = new Date()
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset)
+}
+
+function iso(date: Date): string {
+  const pad = (value: number) => String(value).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+}
+
+/** For example `1 December 2026`. */
+function long(date: Date): string {
+  return `${date.getDate()} ${date.toLocaleDateString('en-AU', { month: 'long' })} ${date.getFullYear()}`
+}
+
+/** The top of every letter, down to the list of details, for the email channel. */
+function opening(recipient: string, details: string[]): string[] {
+  return [
+    long(day(0)),
+    '',
+    'Privacy Officer',
+    recipient,
+    '',
+    'Dear Privacy Officer,',
+    '',
+    'I am writing about personal information you may hold about me. These details should let you find my records:',
+    '',
+    ...details,
+    '',
+  ]
+}
+
+function closing(ref: string): string[] {
+  return ['', `Please quote reference ${ref} in your reply.`, '', 'Yours faithfully,', FULL_NAME]
+}
+
+/**
+ * The access letter as the M2 brief words it (checked against the OAIC's
+ * published text of APP 12). Its own copy, so the app's template is compared
+ * with the brief and not with itself.
+ */
+function accessLetter(ref: string): { subject: string; body: string } {
+  return {
+    subject: `Request for access to my personal information under Australian Privacy Principle 12 (ref ${ref})`,
+    body: [
+      ...opening(EQUIFAX_LEGAL, [`Name: ${FULL_NAME}`, `Email: ${PERSONA.email}`]),
+      'Under Australian Privacy Principle 12.1 in Schedule 1 to the Privacy Act 1988 (Cth), I request access to all of the personal information you hold about me, including any marketing segments, scores or inferences linked to me.',
+      '',
+      `Please give me access by sending a copy to ${PERSONA.email}. This is the manner of access I am requesting under Australian Privacy Principle 12.4.`,
+      '',
+      'Australian Privacy Principle 12.4 requires you to respond within a reasonable period. Under Australian Privacy Principle 12.8, any charge for giving access must not be excessive and must not apply to the making of this request. If you intend to charge, please tell me the amount before you go ahead. If you refuse access to any of the information, please give me your reasons in writing.',
+      '',
+      'If I have not heard from you within 30 days of the date of this letter, I will make a formal complaint to you and, if it is not resolved, to the Office of the Australian Information Commissioner.',
+      ...closing(ref),
+    ].join('\n'),
+  }
+}
+
+/** The correction letter as the M2 brief words it (APP 13), around the person's own text. */
+function correctionLetter(ref: string, recipient: string, details: string[], correction: string) {
+  return {
+    subject: `Request to correct my personal information under Australian Privacy Principle 13 (ref ${ref})`,
+    body: [
+      ...opening(recipient, details),
+      'Under Australian Privacy Principle 13.1 in Schedule 1 to the Privacy Act 1988 (Cth), I request that you correct the following personal information you hold about me, which is inaccurate, out of date, incomplete, irrelevant or misleading:',
+      '',
+      correction,
+      '',
+      'Under Australian Privacy Principle 13.2, I also request that you notify any other organisation to which you have disclosed this information of the correction.',
+      '',
+      'Australian Privacy Principle 13.5 requires you to respond within a reasonable period and not to charge me for making this request or for correcting the information. If you refuse, Australian Privacy Principle 13.3 requires you to give me written notice of your reasons and of how I can complain.',
+      '',
+      'If I have not heard from you within 30 days of the date of this letter, I will make a formal complaint to you and, if it is not resolved, to the Office of the Australian Information Commissioner.',
+      ...closing(ref),
+    ].join('\n'),
+  }
+}
+
+function query<T>(file: string, sql: string): T[] {
+  const db = new DatabaseSync(file, { readOnly: true })
+  try {
+    return db.prepare(sql).all() as T[]
+  } finally {
+    db.close()
+  }
+}
+
+/** Reads a mailto link back the way a mail app does. */
+function readMailto(href: string): { to: string; subject: string; body: string } {
+  const match = /^mailto:([^?]*)\?subject=([^&]*)&body=(.*)$/.exec(href)
+  if (!match) throw new Error('Not a mailto link with a subject and a body')
+  return { to: match[1], subject: decodeURIComponent(match[2]), body: decodeURIComponent(match[3]) }
+}
+
+/** Reads an .eml file: its headers (unfolded) and its quoted-printable body, decoded. */
+function readEml(eml: string): { headers: Record<string, string>; body: string } {
+  const split = eml.indexOf('\r\n\r\n')
+  const headers: Record<string, string> = {}
+  for (const line of eml.slice(0, split).split(/\r\n(?![ \t])/)) {
+    const colon = line.indexOf(':')
+    headers[line.slice(0, colon)] = line.slice(colon + 1).trim().replace(/\r\n /g, ' ')
+  }
+  const raw = eml.slice(split + 4).replace(/=\r\n/g, '')
+  const bytes: number[] = []
+  for (let i = 0; i < raw.length; i += 1) {
+    if (raw[i] === '=') {
+      bytes.push(parseInt(raw.slice(i + 1, i + 3), 16))
+      i += 2
+    } else {
+      bytes.push(raw.charCodeAt(i))
+    }
+  }
+  return { headers, body: Buffer.from(bytes).toString('utf8') }
+}
+
+interface Session {
+  app: AppServer
+  context: BrowserContext
+  page: Page
+  /** Every address the browser asked for outside the app. Must stay empty. */
+  outside: string[]
+  dbFile(): string
+}
+
+async function startSession(
+  browser: import('@playwright/test').Browser,
+  label: string,
+  fixtureBrokers: boolean
+): Promise<Session> {
+  const app = await startApp({ label, fixtureBrokers })
+  const context = await browser.newContext({ permissions: ['clipboard-read', 'clipboard-write'] })
+  const outside: string[] = []
+  context.on('request', (request) => {
+    const url = request.url()
+    if (!url.startsWith(BASE_URL) && !url.startsWith('blob:') && !url.startsWith('data:')) outside.push(url)
+  })
+  const page = await context.newPage()
+  await setUpVault(page)
+  await completeOnboarding(page, 'full')
+  return { app, context, page, outside, dbFile: () => join(app.dataDir, 'remove-me.db') }
+}
+
+/** Waits until the request page's scripts have taken over, so typing is not lost. */
+async function draftReady(page: Page): Promise<void> {
+  await expect(page.getByRole('button', { name: 'Discard draft' })).toBeEnabled()
+}
+
+function row(page: Page, ref: string) {
+  return page.locator(`[data-testid="request-row"][data-ref="${ref}"]`)
+}
+
+test.describe('with the registry as shipped', () => {
+  let session: Session
+  let page: Page
+  let scratch: string
+
+  /** The access request to Equifax made in B-R2 and used by the checks after it. */
+  const access = { url: '', ref: '', subject: '', body: '' }
+
+  test.beforeAll(async ({ browser }) => {
+    session = await startSession(browser, 'requests', false)
+    page = session.page
+    scratch = mkdtempSync(join(tmpdir(), 'remove-me-e2e-requests-'))
+  })
+
+  test.afterAll(async () => {
+    await session?.context.close()
+    await session?.app.stop()
+    if (scratch) rmSync(scratch, { recursive: true, force: true })
+  })
+
+  test('B-R1: /brokers lists only the verified Australian entries; the control reveals the US entries read-only', async () => {
+    await page.goto('/brokers')
+
+    // The list proper: the two entries checked against the companies' own sites.
+    const articles = page.getByRole('article')
+    await expect(articles).toHaveCount(2)
+    await expect(page.getByRole('article', { name: EQUIFAX })).toContainText('Last verified 1 December 2026')
+    await expect(page.getByRole('article', { name: EXPERIAN })).toContainText('Last verified 1 December 2026')
+    await expect(page.getByRole('link', { name: /^Prepare request for / })).toHaveCount(2)
+
+    // The rest is behind a control, closed until asked for.
+    const unverified = page.getByTestId('unverified-entries')
+    const control = unverified.locator('summary')
+    await expect(control).toHaveText('Show unverified entries (59)')
+    await expect(unverified.getByTestId('unverified-entry').first()).toBeHidden()
+    await expect(page.getByText('Spokeo', { exact: true })).toBeHidden()
+    await page.screenshot({ path: evidence('B-R1a-brokers-verified-only.png'), fullPage: true })
+
+    await control.click()
+    const entries = unverified.getByTestId('unverified-entry')
+    await expect(entries).toHaveCount(59)
+    await expect(entries.first()).toBeVisible()
+    await expect(unverified.getByTestId('unverified-warning')).toContainText('Nobody has checked these entries.')
+    await expect(unverified.getByTestId('unverified-warning')).toContainText(
+      "Imported from the project's original seed list (January 2026). Never checked against the company's site."
+    )
+    for (const name of ['Spokeo', 'Epsilon', 'WhitePages']) {
+      await expect(entries.filter({ hasText: name }).first()).toContainText('(US)')
+    }
+    for (const entry of await entries.all()) await expect(entry).toContainText('(US)')
+
+    // Read-only: nothing to press, nothing to follow, and no contact detail at all.
+    await expect(unverified.getByRole('link')).toHaveCount(0)
+    await expect(unverified.getByRole('button')).toHaveCount(0)
+    await expect(unverified.locator('input, textarea, select')).toHaveCount(0)
+    const listed = await unverified.innerText()
+    expect(listed).not.toMatch(/[\w.+-]+@[\w-]+\.[\w.-]+/)
+    expect(listed).not.toMatch(/https?:\/\//)
+    expect(listed).not.toContain('1-855')
+    // Still exactly two brokers a request can be prepared for.
+    await expect(page.getByRole('link', { name: /^Prepare request for / })).toHaveCount(2)
+    expect(await page.getByRole('main').innerText()).not.toMatch(/delet|eras/i)
+    await page.screenshot({ path: evidence('B-R1b-unverified-entries-shown.png'), fullPage: true })
+
+    // An unverified entry can never be prepared, even by typing its address.
+    for (const slug of ['us-spokeo', 'us-epsilon']) {
+      const response = await page.goto(`/brokers/${slug}/prepare`)
+      expect(response?.status(), slug).toBe(404)
+      await expect(page.getByRole('button', { name: 'Prepare request' })).toHaveCount(0)
+    }
+    expect(query(session.dbFile(), 'SELECT id FROM requests')).toHaveLength(0)
+
+    writeFileSync(
+      evidence('B-R1-brokers.log'),
+      [
+        `Verified entries listed: ${EQUIFAX}; ${EXPERIAN}.`,
+        'Control "Show unverified entries (59)": closed at first; opened, it lists 59 entries, each marked (US).',
+        'Inside the unverified list: 0 links, 0 buttons, 0 inputs, no email address, no web address, no phone number.',
+        '/brokers/us-spokeo/prepare and /brokers/us-epsilon/prepare answer 404; no request row exists.',
+        '',
+      ].join('\n')
+    )
+  })
+
+  test('B-R2: an access request to Equifax by email with only name and email ticked has the exact APP 12 wording and no address', async () => {
+    await openPrepareForm(page, EQUIFAX)
+
+    // The name and the contact email are ticked and cannot be unticked; everything else starts off.
+    const always = page.getByRole('checkbox', { name: /always given/ })
+    await expect(always).toHaveCount(2)
+    for (const box of await always.all()) {
+      await expect(box).toBeChecked()
+      await expect(box).toBeDisabled()
+    }
+    const optional = [PERSONA.formerName, PERSONA.oldEmail, MOBILE_INTERNATIONAL, ADDRESS_LINE]
+    for (const detail of optional) await expect(page.getByRole('checkbox', { name: detail })).not.toBeChecked()
+    await expect(page.getByRole('checkbox')).toHaveCount(6)
+
+    await page.getByRole('radio', { name: /^Give access to your information \(APP 12\)/ }).check()
+    await expect(page.getByRole('radio', { name: /^By email/ })).toBeChecked()
+    // Equifax's entry does not list correction, so it is not offered.
+    await expect(page.getByRole('radio', { name: /^Correct your information/ })).toHaveCount(0)
+    await page.screenshot({ path: evidence('B-R2a-prepare-form-access.png'), fullPage: true })
+
+    await page.getByRole('button', { name: 'Prepare request' }).click()
+    await expect(page).toHaveURL(REQUEST_URL)
+    await expect(page.getByRole('heading', { name: `Request to ${EQUIFAX}`, exact: true })).toBeVisible()
+    access.url = page.url()
+    access.ref = (await page.getByTestId('request-ref').innerText()).trim()
+    expect(access.ref).toMatch(REF_PATTERN)
+
+    const expected = accessLetter(access.ref)
+    await expect(page.getByLabel('Subject')).toHaveValue(expected.subject)
+    await expect(page.getByLabel('Letter')).toHaveValue(expected.body)
+    access.subject = expected.subject
+    access.body = expected.body
+
+    // Nothing that was left unticked is in the letter or anywhere on the page.
+    const letter = await page.getByLabel('Letter').inputValue()
+    const shown = await page.getByRole('main').innerText()
+    for (const undisclosed of ['Banksia', 'Paddington', '4064', '491 570 156', '491570156', PERSONA.oldEmail, 'Ashgrove']) {
+      expect(letter, undisclosed).not.toContain(undisclosed)
+      expect(shown, undisclosed).not.toContain(undisclosed)
+    }
+    await expect(page.getByTestId('disclosed-details')).toHaveText(`Name:${FULL_NAME}Email:${PERSONA.email}`)
+    await expect(page.getByTestId('recipient-email')).toHaveText(EQUIFAX_EMAIL)
+    await expect(page.getByTestId('request-status')).toHaveText('Draft')
+    await expect(page.getByTestId('wording-notice')).toContainText(CHECKED_NOTICE)
+    expect(`${shown}\n${letter}`).not.toMatch(/delet|eras/i)
+
+    expect(query(session.dbFile(), 'SELECT kind, channel, status, template_id, template_version FROM requests')).toEqual([
+      { kind: 'access', channel: 'email', status: 'draft', template_id: 'au-app12', template_version: 1 },
+    ])
+    await page.screenshot({ path: evidence('B-R2b-access-letter.png'), fullPage: true })
+    writeFileSync(evidence('B-R2-letter-as-shown.txt'), `Subject: ${expected.subject}\n\n${letter}\n`)
+  })
+
+  test('B-R4: preparing the same broker and kind again returns the same draft; discarding a draft removes it', async () => {
+    // The form says so before anything is pressed.
+    await openPrepareForm(page, EQUIFAX)
+    await expect(page.getByTestId('open-draft-note')).toHaveCount(0) // stop marketing: no draft yet
+    await page.getByRole('radio', { name: /^Give access/ }).check()
+    await expect(page.getByTestId('open-draft-note')).toContainText('You already have a draft of this request')
+    await page.screenshot({ path: evidence('B-R4a-open-draft-offered.png'), fullPage: true })
+
+    await page.getByRole('button', { name: 'Open the draft' }).click()
+    await expect(page).toHaveURL(access.url)
+    await expect(page.getByTestId('request-ref')).toHaveText(access.ref)
+    await expect(page.getByLabel('Letter')).toHaveValue(access.body)
+    expect(query(session.dbFile(), 'SELECT id FROM requests')).toHaveLength(1)
+    await page.screenshot({ path: evidence('B-R4b-same-draft-reopened.png'), fullPage: true })
+
+    // Another kind to the same broker is another request.
+    const marketingUrl = await prepareRequest(page, EQUIFAX, { kind: /^Stop direct marketing/ })
+    expect(marketingUrl).not.toBe(access.url)
+    const marketingRef = (await page.getByTestId('request-ref').innerText()).trim()
+    expect(query(session.dbFile(), 'SELECT id FROM requests')).toHaveLength(2)
+    expect(query(session.dbFile(), 'SELECT id FROM request_events')).toHaveLength(2)
+
+    // Discard it: asked once, then gone with its history.
+    await page.getByRole('button', { name: 'Discard draft' }).click()
+    await expect(page.getByText('Discard this draft?')).toBeVisible()
+    await page.getByRole('button', { name: 'Keep the draft' }).click()
+    await expect(page).toHaveURL(marketingUrl)
+    expect(query(session.dbFile(), 'SELECT id FROM requests')).toHaveLength(2)
+
+    await page.getByRole('button', { name: 'Discard draft' }).click()
+    await page.screenshot({ path: evidence('B-R4c-discard-asked.png'), fullPage: true })
+    await page.getByRole('button', { name: 'Yes, discard it' }).click()
+    await expect(page).toHaveURL(/\/requests$/)
+    await expect(page.getByTestId('request-row')).toHaveCount(1)
+    await expect(row(page, access.ref)).toBeVisible()
+    await expect(row(page, marketingRef)).toHaveCount(0)
+
+    expect(query(session.dbFile(), 'SELECT ref_token FROM requests')).toEqual([{ ref_token: access.ref }])
+    expect(query(session.dbFile(), 'SELECT type FROM request_events')).toEqual([{ type: 'created' }])
+    expect((await page.goto(marketingUrl))?.status()).toBe(404)
+    await page.goto('/requests')
+    await page.screenshot({ path: evidence('B-R4d-draft-discarded.png'), fullPage: true })
+
+    writeFileSync(
+      evidence('B-R4-reopen-and-discard.log'),
+      [
+        `"Prepare request" for ${EQUIFAX}, access, a second time: the same page and reference ${access.ref}; still 1 request row.`,
+        `A stop-marketing request to the same broker was a new draft (${marketingRef}): 2 request rows, 2 events.`,
+        `After "Discard draft" → "Yes, discard it": 1 request row (${access.ref}), 1 event; the discarded request's page answers 404.`,
+        '',
+      ].join('\n')
+    )
+  })
+
+  test('B-R7: editing the body replaces the wording notice with the changed-wording notice', async () => {
+    await page.goto(access.url)
+    await draftReady(page)
+    await expect(page.getByTestId('wording-notice')).toContainText(CHECKED_NOTICE)
+    await expect(page.getByTestId('changed-wording-notice')).toHaveCount(0)
+    await page.screenshot({ path: evidence('B-R7a-wording-checked.png'), fullPage: true })
+
+    // One changed word, before anything is saved.
+    const edited = access.body.replace('I request access to all of', 'I request access to most of')
+    expect(edited).not.toBe(access.body)
+    await page.getByLabel('Letter').fill(edited)
+    await expect(page.getByTestId('changed-wording-notice')).toContainText(CHANGED_NOTICE)
+    await expect(page.getByTestId('changed-wording-notice')).toContainText('not your changes')
+    await expect(page.getByTestId('wording-notice')).toHaveCount(0)
+    await expect(page.getByText(CHECKED_NOTICE)).toHaveCount(0)
+    await page.screenshot({ path: evidence('B-R7b-wording-changed.png'), fullPage: true })
+
+    // It is the stored body that counts: saved and reloaded, the notice is the same.
+    await page.getByRole('button', { name: 'Save changes' }).click()
+    await expect(page.getByRole('status').filter({ hasText: 'Changes saved.' })).toBeVisible()
+    await page.reload()
+    await draftReady(page)
+    await expect(page.getByLabel('Letter')).toHaveValue(edited)
+    await expect(page.getByTestId('changed-wording-notice')).toContainText(CHANGED_NOTICE)
+    await expect(page.getByTestId('wording-notice')).toHaveCount(0)
+
+    // Changing the subject alone is not a change of wording; putting the body back restores the notice.
+    await page.getByLabel('Letter').fill(access.body)
+    await page.getByLabel('Subject').fill(`${access.subject} [my copy]`)
+    await expect(page.getByTestId('wording-notice')).toContainText(CHECKED_NOTICE)
+    await expect(page.getByTestId('changed-wording-notice')).toHaveCount(0)
+    await page.getByLabel('Subject').fill(access.subject)
+    await page.getByRole('button', { name: 'Save changes' }).click()
+    await expect(page.getByRole('status').filter({ hasText: 'Changes saved.' })).toBeVisible()
+    await page.screenshot({ path: evidence('B-R7c-wording-restored.png'), fullPage: true })
+
+    // A body of nothing but spaces cannot be saved.
+    await page.getByLabel('Letter').fill('   \n \n')
+    await page.getByRole('button', { name: 'Save changes' }).click()
+    await expect(page.getByRole('alert').filter({ hasText: 'The letter is empty.' })).toBeVisible()
+    await page.reload()
+    await draftReady(page)
+    await expect(page.getByLabel('Letter')).toHaveValue(access.body)
+  })
+
+  test('B-R5: "Open in mail app" carries a short letter and is off for a long one; the .eml has the right headers', async () => {
+    await page.goto(access.url)
+    await draftReady(page)
+
+    // The letter as written is too long for a link: the button is off and says what to use.
+    const mailButton = page.getByRole('button', { name: 'Open in mail app' })
+    await expect(mailButton).toBeDisabled()
+    await expect(page.getByTestId('mailto-link')).toHaveCount(0)
+    await expect(page.getByTestId('mailto-unavailable')).toContainText('too long')
+    await expect(page.getByTestId('mailto-unavailable')).toContainText('Use “Copy letter” or “Download .eml” instead.')
+    await page.screenshot({ path: evidence('B-R5a-mail-link-off-for-long-letter.png'), fullPage: true })
+
+    // The .eml is made in the browser from what is on screen.
+    const requests: string[] = []
+    const watch = (request: import('@playwright/test').Request) => requests.push(`${request.method()} ${request.url()}`)
+    page.on('request', watch)
+    const download = page.waitForEvent('download')
+    await page.getByRole('button', { name: 'Download .eml' }).click()
+    const file = await download
+    page.off('request', watch)
+    expect(file.suggestedFilename()).toBe(`request-${access.ref}.eml`)
+    const saved = join(scratch, file.suggestedFilename())
+    await file.saveAs(saved)
+    copyFileSync(saved, evidence('B-R5-request.eml'))
+
+    const eml = readFileSync(saved, 'utf8')
+    const message = readEml(eml)
+    expect(message.headers).toEqual({
+      To: EQUIFAX_EMAIL,
+      Subject: access.subject,
+      'X-Unsent': '1',
+      'MIME-Version': '1.0',
+      'Content-Type': 'text/plain; charset=UTF-8',
+      'Content-Transfer-Encoding': 'quoted-printable',
+    })
+    expect(message.body).toBe(access.body.replace(/\n/g, '\r\n'))
+    expect(/^[\x00-\x7f]*$/.test(eml)).toBe(true)
+    // The letter went into a file, not into an address: no request left the page for it.
+    expect(requests.filter((entry) => !entry.includes('blob:'))).toEqual([])
+    expect(page.url()).toBe(access.url)
+
+    // A short letter: the link is offered and carries the recipient, the subject and the body.
+    const short = [
+      'Dear Privacy Officer,',
+      '',
+      `Under Australian Privacy Principle 12.1, please send a copy of the personal information you hold about me to ${PERSONA.email}.`,
+      '',
+      `Please quote reference ${access.ref} in your reply.`,
+      '',
+      'Yours faithfully,',
+      FULL_NAME,
+    ].join('\n')
+    await page.getByLabel('Letter').fill(short)
+    const link = page.getByTestId('mailto-link')
+    await expect(link).toBeVisible()
+    await expect(link).toHaveText('Open in mail app')
+    await expect(page.getByTestId('mailto-unavailable')).toHaveCount(0)
+    const href = (await link.getAttribute('href')) ?? ''
+    expect(href.length).toBeLessThanOrEqual(1800)
+    expect(readMailto(href)).toEqual({ to: EQUIFAX_EMAIL, subject: access.subject, body: short.replace(/\n/g, '\r\n') })
+    await page.screenshot({ path: evidence('B-R5b-mail-link-on-for-short-letter.png'), fullPage: true })
+
+    // Just past the limit it is off again. The link is never followed here.
+    await page.getByLabel('Letter').fill(`${short}\n${'x'.repeat(1800)}`)
+    await expect(page.getByTestId('mailto-link')).toHaveCount(0)
+    await expect(mailButton).toBeDisabled()
+
+    // Nothing personal reached the address bar or the browser's storage.
+    expect(page.url()).not.toContain(PERSONA.lastName)
+    expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0)
+
+    writeFileSync(
+      evidence('B-R5-mail.log'),
+      [
+        `Letter as written (${access.body.length} characters): "Open in mail app" is disabled, with the line telling the person to use Copy or the file.`,
+        `Download .eml: ${file.suggestedFilename()}, ${eml.length} bytes, ASCII only. Headers: ${JSON.stringify(message.headers)}`,
+        'The decoded body equals the letter on screen, with CRLF line endings. No request left the page while it was made.',
+        `Short letter (${short.length} characters): mailto link of ${href.length} characters; decoded, it gives the recipient ${EQUIFAX_EMAIL}, the subject and the body on screen.`,
+        'The mailto link was read from the page and not followed. The .eml was not opened in a mail app here.',
+        '',
+      ].join('\n')
+    )
+
+    // Leave the draft as it was.
+    await page.reload()
+    await draftReady(page)
+    await expect(page.getByLabel('Letter')).toHaveValue(access.body)
+  })
+
+  test('B-R6: the Experian form is guided: its link, each field with the persona\'s value and Copy, then "I\'ve submitted it"', async () => {
+    await openPrepareForm(page, EXPERIAN)
+    // One kind, one channel: the form says so, and no letter is promised.
+    await expect(page.getByRole('radio')).toHaveCount(1)
+    await expect(page.getByRole('radio', { name: /^Stop direct marketing and name the source \(APP 7\)/ })).toBeChecked()
+    await expect(page.getByText('Through the broker’s own web form. This broker takes this request no other way.')).toBeVisible()
+    await expect(page.getByText('No letter is written for a web form.')).toBeVisible()
+    await page.getByRole('checkbox', { name: MOBILE_INTERNATIONAL }).check()
+    await page.getByRole('checkbox', { name: ADDRESS_LINE }).check()
+    await page.screenshot({ path: evidence('B-R6a-prepare-form-web-form.png'), fullPage: true })
+    await page.getByRole('button', { name: 'Prepare request' }).click()
+
+    await expect(page).toHaveURL(REQUEST_URL)
+    await expect(page.getByRole('heading', { name: `Request to ${EXPERIAN}`, exact: true })).toBeVisible()
+    const url = page.url()
+    const ref = (await page.getByTestId('request-ref').innerText()).trim()
+    await draftReady(page)
+
+    // It says plainly that the app submits nothing, and there is no letter.
+    await expect(page.getByTestId('no-submit-notice')).toContainText('This app does not submit anything.')
+    await expect(page.getByLabel('Letter')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Copy letter' })).toHaveCount(0)
+    await expect(page.getByTestId('wording-notice')).toHaveCount(0)
+
+    // The broker's form: a link for the person to open, never opened here.
+    const link = page.getByTestId('form-link')
+    await expect(link).toHaveAttribute('href', EXPERIAN_FORM)
+    await expect(link).toHaveAttribute('target', '_blank')
+    const rel = (await link.getAttribute('rel')) ?? ''
+    expect(rel.split(/\s+/).sort()).toEqual(['noopener', 'noreferrer'])
+
+    // Every field of the form, in the form's order, with the persona's value where one fits.
+    const expected: Array<[string, string | null]> = [
+      ['Email', PERSONA.email],
+      ['Secondary Email Address', null],
+      ['First Name', PERSONA.firstName],
+      ['Last Name', PERSONA.lastName],
+      ['Mobile Phone', PERSONA.mobile],
+      ['Address', ADDRESS_LINE],
+      ['Comments', null],
+    ]
+    const fields = page.getByTestId('form-field')
+    await expect(fields).toHaveCount(expected.length)
+    for (const [index, [label, value]] of expected.entries()) {
+      const field = fields.nth(index)
+      await expect(field.locator('p').first()).toContainText(label)
+      if (value === null) {
+        await expect(field).toContainText('Nothing from your profile goes here.')
+        await expect(field.getByRole('button')).toHaveCount(0)
+        await expect(field.getByTestId('field-value')).toHaveCount(0)
+      } else {
+        await expect(field.getByTestId('field-value')).toHaveText(value)
+        await page.evaluate(() => navigator.clipboard.writeText('not the value'))
+        await field.getByRole('button', { name: `Copy ${label}` }).click()
+        await expect(field.getByRole('status')).toHaveText('Copied.')
+        expect(await page.evaluate(() => navigator.clipboard.readText()), label).toBe(value)
+      }
+    }
+    await expect(fields.nth(0)).toContainText('the form requires this')
+    // What was not ticked is not on the page.
+    const shown = await page.getByRole('main').innerText()
+    expect(shown).not.toContain(PERSONA.oldEmail)
+    expect(shown).not.toContain('Ashgrove')
+    expect(shown).not.toMatch(/delet|eras/i)
+    await page.screenshot({ path: evidence('B-R6b-guided-form.png'), fullPage: true })
+
+    // A date in the future is refused; then it is recorded as submitted two days ago.
+    await expect(page.getByLabel('Date submitted')).toHaveValue(iso(day(0)))
+    await page.getByLabel('Date submitted').fill(iso(day(3)))
+    await page.getByRole('button', { name: 'I’ve submitted it' }).click()
+    await expect(page.getByRole('alert').filter({ hasText: 'The sent date cannot be in the future.' })).toBeVisible()
+    await expect(page).toHaveURL(url)
+
+    await page.getByLabel('Date submitted').fill(iso(day(-2)))
+    await page.getByRole('button', { name: 'I’ve submitted it' }).click()
+    await expect(page).toHaveURL(/\/dashboard$/)
+    await expect(row(page, ref)).toContainText(EXPERIAN)
+    await expect(row(page, ref).getByTestId('request-kind')).toContainText('Web form')
+    await expect(row(page, ref).getByTestId('request-state')).toHaveText('Sent')
+    await expect(row(page, ref).getByTestId('request-sent')).toHaveText(long(day(-2)))
+    await expect(row(page, ref).getByTestId('request-due')).toHaveText(long(day(28)))
+    await page.screenshot({ path: evidence('B-R6c-submitted-with-due-date.png'), fullPage: true })
+
+    expect(
+      query(session.dbFile(), `SELECT kind, channel, status, sent_at, due_at FROM requests WHERE ref_token = '${ref}'`)
+    ).toEqual([
+      { kind: 'stop_marketing', channel: 'web_form', status: 'sent', sent_at: iso(day(-2)), due_at: iso(day(28)) },
+    ])
+
+    // Afterwards the request is a record: what was done and when, nothing to press.
+    await page.goto(url)
+    await expect(page.getByTestId('request-status')).toHaveText('Sent')
+    await expect(page.getByTestId('submitted-note')).toContainText(`on ${long(day(-2))}`)
+    await expect(page.getByTestId('submitted-note')).toContainText('This app did not submit it')
+    await expect(page.getByRole('button', { name: 'I’ve submitted it' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Discard draft' })).toHaveCount(0)
+    await page.screenshot({ path: evidence('B-R6d-submitted-record.png'), fullPage: true })
+
+    writeFileSync(
+      evidence('B-R6-guided-form.log'),
+      [
+        `Link to the form: href ${EXPERIAN_FORM}, target _blank, rel "${rel}". Read, never opened.`,
+        ...expected.map(([label, value]) =>
+          value === null
+            ? `Field "${label}": listed without a value.`
+            : `Field "${label}": shows "${value}"; its Copy button put exactly that on the clipboard.`
+        ),
+        `"I've submitted it" with the date ${iso(day(-2))}: state Sent, reply due ${iso(day(28))} (30 days later).`,
+        '',
+      ].join('\n')
+    )
+  })
+
+  test('nothing in these checks left the app', async () => {
+    expect(session.outside).toEqual([])
+    const log = readFileSync(session.app.logPath, 'utf8')
+    for (const secret of [PERSONA.lastName, PERSONA.email, 'Banksia', '491570156', '491 570 156']) {
+      expect(log, secret).not.toContain(secret)
+    }
+    writeFileSync(
+      evidence('B-no-outside-requests.log'),
+      'With the registry as shipped: the browser asked for nothing outside the app during B-R1 to B-R7, and the server log holds none of the persona.\n'
+    )
+  })
+})
+
+test.describe('with the made-up broker of test-fixtures/registry', () => {
+  let session: Session
+  let page: Page
+
+  const CORRECTION = 'You list my street number as 21. It should say 12 Banksia Street.'
+
+  test.beforeAll(async ({ browser }) => {
+    session = await startSession(browser, 'requests-fixture', true)
+    page = session.page
+  })
+
+  test.afterAll(async () => {
+    await session?.context.close()
+    await session?.app.stop()
+  })
+
+  test('B-R3: a correction request with an address ticked holds the correction text and the address, and records what was disclosed', async () => {
+    await openPrepareForm(page, FIXTURE_BROKER.name)
+    await expect(page.getByTestId('needs-hint')).toHaveText(
+      `${FIXTURE_BROKER.name} says it needs your name, email address and address.`
+    )
+    await page.getByRole('radio', { name: /^Correct your information \(APP 13\)/ }).check()
+    // Email or post: a choice, email first. A web form is not offered for a correction.
+    await expect(page.getByRole('radio', { name: /^By email/ })).toBeChecked()
+    await expect(page.getByRole('radio', { name: /^By post/ })).not.toBeChecked()
+    await expect(page.getByRole('radio', { name: /^Through the broker/ })).toHaveCount(0)
+
+    // Without saying what is wrong, nothing is prepared.
+    await page.getByRole('button', { name: 'Prepare request' }).click()
+    await expect(page.getByRole('alert').filter({ hasText: 'Say what is wrong and what it should say.' })).toBeVisible()
+    expect(query(session.dbFile(), 'SELECT id FROM requests')).toHaveLength(0)
+
+    await page.getByRole('checkbox', { name: ADDRESS_LINE }).check()
+    await page.getByLabel('What is wrong, and what it should say').fill(CORRECTION)
+    await page.screenshot({ path: evidence('B-R3a-prepare-form-correction.png'), fullPage: true })
+    await page.getByRole('button', { name: 'Prepare request' }).click()
+
+    await expect(page).toHaveURL(REQUEST_URL)
+    await expect(page.getByRole('heading', { name: `Request to ${FIXTURE_BROKER.name}`, exact: true })).toBeVisible()
+    const url = page.url()
+    const ref = (await page.getByTestId('request-ref').innerText()).trim()
+
+    const expected = correctionLetter(
+      ref,
+      FIXTURE_BROKER.legalName,
+      [`Name: ${FULL_NAME}`, `Email: ${PERSONA.email}`, `Address: ${ADDRESS_LINE}`],
+      CORRECTION
+    )
+    await expect(page.getByLabel('Subject')).toHaveValue(expected.subject)
+    await expect(page.getByLabel('Letter')).toHaveValue(expected.body)
+    const letter = await page.getByLabel('Letter').inputValue()
+    expect(letter).toContain(`misleading:\n\n${CORRECTION}\n\nUnder Australian Privacy Principle 13.2`)
+    expect(letter).toContain(`\nAddress: ${ADDRESS_LINE}\n`)
+    // The address was ticked; the phone, the old email and the former name were not.
+    for (const undisclosed of ['491 570 156', PERSONA.oldEmail, 'Ashgrove']) expect(letter).not.toContain(undisclosed)
+
+    // The request records which details it discloses, and still does after a reload.
+    const disclosed = `Name:${FULL_NAME}Email:${PERSONA.email}Address:${ADDRESS_LINE}`
+    await expect(page.getByTestId('disclosed-details')).toHaveText(disclosed)
+    await page.reload()
+    await expect(page.getByTestId('disclosed-details')).toHaveText(disclosed)
+    await expect(page.getByLabel('Letter')).toHaveValue(expected.body)
+    await expect(page.getByTestId('recipient-email')).toHaveText(FIXTURE_BROKER.email)
+    await expect(page.getByTestId('wording-notice')).toContainText(CHECKED_NOTICE)
+    expect(await page.getByRole('main').innerText()).not.toMatch(/delet|eras/i)
+
+    expect(query(session.dbFile(), 'SELECT kind, legal_basis, channel, template_id, template_version FROM requests')).toEqual([
+      { kind: 'correction', legal_basis: 'APP 13', channel: 'email', template_id: 'au-app13', template_version: 1 },
+    ])
+    // What it discloses is stored sealed, with the letter: not readable in the file.
+    const bytes = readFileSync(session.dbFile())
+    for (const secret of ['Banksia', CORRECTION, 'street number']) expect(bytes.includes(secret), secret).toBe(false)
+
+    await page.screenshot({ path: evidence('B-R3b-correction-letter.png'), fullPage: true })
+    writeFileSync(evidence('B-R3-letter-as-shown.txt'), `Subject: ${expected.subject}\n\n${letter}\n`)
+    writeFileSync(
+      evidence('B-R3-correction.log'),
+      [
+        `Broker: ${FIXTURE_BROKER.name}, the made-up entry of test-fixtures/registry (no shipped entry honours a correction request).`,
+        `Request ${ref} at ${new URL(url).pathname}: kind correction, APP 13, template au-app13 version 1, by email.`,
+        'The letter equals the brief\'s APP 13 wording around the correction text, with the ticked address in the list of details.',
+        `"Details this request discloses" shows the name, the contact email and the address, before and after a reload: ${disclosed}`,
+        'The database file holds neither the address nor the correction text in readable form.',
+        '',
+      ].join('\n')
+    )
+  })
+
+  test('a letter for the post goes to the address in the registry, in any country, and offers no mail buttons', async () => {
+    await prepareRequest(page, FIXTURE_BROKER.name, { kind: /^Give access/, channel: /^By post/ })
+    await expect(page.getByTestId('postal-address')).toHaveText(
+      `${FIXTURE_BROKER.legalName}\n1 Example Road\nLondon EC1A 1AA\nUnited Kingdom`,
+      { useInnerText: true }
+    )
+    await expect(page.getByLabel('Letter')).toHaveValue(
+      new RegExp(`Privacy Officer\\n${FIXTURE_BROKER.legalName}\\n1 Example Road\\nLondon EC1A 1AA\\nUnited Kingdom\\n\\nDear`)
+    )
+    await expect(page.getByTestId('recipient-email')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Copy letter' })).toBeVisible()
+    await expect(page.getByText('Open in mail app')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Download .eml' })).toHaveCount(0)
+    await page.screenshot({ path: evidence('B-extra-post-letter-overseas-address.png'), fullPage: true })
+  })
+
+  test('a web form whose fields are not recorded shows the link and the chosen details to copy, and says so', async () => {
+    await prepareRequest(page, FIXTURE_BROKER.name, {
+      kind: /^Stop direct marketing/,
+      channel: /^Through the broker/,
+      disclose: [MOBILE_INTERNATIONAL],
+    })
+    await draftReady(page)
+
+    await expect(page.getByTestId('no-submit-notice')).toContainText('This app does not submit anything.')
+    await expect(page.getByTestId('form-link')).toHaveAttribute('href', FIXTURE_BROKER.formUrl)
+    await expect(page.getByTestId('form-link')).toHaveAttribute('rel', 'noreferrer noopener')
+    await expect(page.getByTestId('fields-not-recorded')).toContainText('The fields of this form have not been recorded')
+    await expect(page.getByTestId('form-field')).toHaveCount(0)
+
+    const details = page.getByTestId('chosen-details').getByRole('listitem')
+    await expect(details).toHaveCount(4)
+    const expected: Array<[string, string]> = [
+      ['First name', PERSONA.firstName],
+      ['Last name', PERSONA.lastName],
+      ['Email', PERSONA.email],
+      ['Phone', PERSONA.mobile],
+    ]
+    for (const [index, [label, value]] of expected.entries()) {
+      await expect(details.nth(index)).toContainText(`${label}:`)
+      await expect(details.nth(index).getByTestId('detail-value')).toHaveText(value)
+      await details.nth(index).getByRole('button', { name: `Copy ${label}` }).click()
+      expect(await page.evaluate(() => navigator.clipboard.readText()), label).toBe(value)
+    }
+    // The address was not ticked, so it is nowhere on the page.
+    expect(await page.getByRole('main').innerText()).not.toContain('Banksia')
+    await page.screenshot({ path: evidence('B-extra-web-form-fields-not-recorded.png'), fullPage: true })
+
+    await page.getByRole('button', { name: 'I’ve submitted it' }).click()
+    await expect(page).toHaveURL(/\/dashboard$/)
+    await expect(page.getByTestId('request-row').filter({ hasText: 'Web form' }).getByTestId('request-state')).toHaveText('Sent')
+  })
+
+  test('nothing in these checks left the app either', async () => {
+    expect(session.outside).toEqual([])
+  })
+})
