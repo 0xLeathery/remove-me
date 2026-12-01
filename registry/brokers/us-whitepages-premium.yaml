@@ -1,0 +1,20 @@
+# registry/brokers/us-whitepages-premium.yaml
+slug: us-whitepages-premium
+name: Whitepages Premium
+domains:
+  - premium.whitepages.com
+category: people_search
+jurisdictions:
+  - US
+channels:
+  - type: web_form
+    url: https://www.whitepages.com/suppression-requests
+identifiers_needed:
+  - name
+  - phone
+  - address
+expected_days: 14
+notes: 'Premium listings require phone verification and may take longer. Also in the seed list: opt-out method "login_required"; phone 1-855-723-0243; confirms by phone; difficulty hard.'
+verification:
+  status: unverified
+  origin: Imported from the project's original seed list (January 2026). Never checked against the company's site.

@@ -1,0 +1,18 @@
+# registry/brokers/us-numberguru.yaml
+slug: us-numberguru
+name: NumberGuru
+domains:
+  - numberguru.com
+category: people_search
+jurisdictions:
+  - US
+channels:
+  - type: web_form
+    url: https://www.numberguru.com/optout
+identifiers_needed:
+  - phone
+expected_days: 3
+notes: "Reverse phone lookup service. Also in the seed list: difficulty easy."
+verification:
+  status: unverified
+  origin: Imported from the project's original seed list (January 2026). Never checked against the company's site.

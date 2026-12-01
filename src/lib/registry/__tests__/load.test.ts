@@ -3,15 +3,35 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { RegistryError, loadRegistry } from '../load'
+import { offeredChannels } from '../schema'
 
 describe('the registry shipped with the app', () => {
   const registry = loadRegistry()
 
-  it('holds exactly the two Australian brokers', () => {
-    expect(registry.brokers.map((entry) => entry.slug)).toEqual([
-      'equifax-marketing-au',
-      'experian-au',
-    ])
+  const verified = registry.brokers.filter((entry) => entry.verification.status === 'verified')
+  const unverified = registry.brokers.filter((entry) => entry.verification.status === 'unverified')
+
+  it('holds exactly two verified brokers, both Australian', () => {
+    expect(verified.map((entry) => entry.slug)).toEqual(['equifax-marketing-au', 'experian-au'])
+    expect(verified.map((entry) => entry.jurisdictions)).toEqual([['AU'], ['AU']])
+  })
+
+  it('holds the 59 entries of the original US seed list, every one marked unverified', () => {
+    expect(unverified).toHaveLength(59)
+    expect(registry.brokers).toHaveLength(61)
+    for (const entry of unverified) {
+      expect(entry.slug, entry.slug).toMatch(/^us-/)
+      expect(entry.jurisdictions, entry.slug).toEqual(['US'])
+      expect(entry.honours, entry.slug).toEqual([])
+      expect(entry.verification, entry.slug).toEqual({
+        status: 'unverified',
+        origin:
+          "Imported from the project's original seed list (January 2026). Never checked against the company's site.",
+      })
+      for (const channel of entry.channels) {
+        if (channel.type === 'web_form') expect(channel.form_fields, entry.slug).toBeUndefined()
+      }
+    }
   })
 
   // These pin the contact details to what was read from each company's own
@@ -69,9 +89,19 @@ describe('the registry shipped with the app', () => {
     ])
   })
 
-  it('publishes only the one email address read from a company site', () => {
-    const found = JSON.stringify(registry.brokers).match(/[\w.+-]+@[\w-]+\.[\w.-]+/g)
+  it('gives its verified entries only the one email address read from a company site', () => {
+    const found = JSON.stringify(verified).match(/[\w.+-]+@[\w-]+\.[\w.-]+/g)
     expect(found).toEqual(['customercomplaintsAU@equifax.com'])
+  })
+
+  // The seed list named three email addresses. Nobody has checked them; they
+  // are data only and are never offered (`offeredChannels`). Pinned here so
+  // that no other unchecked address can arrive unnoticed.
+  it('carries no unchecked email address beyond the three of the seed list', () => {
+    const channels = unverified.flatMap((entry) => entry.channels)
+    const emails = channels.flatMap((channel) => (channel.type === 'email' ? [channel.address] : []))
+    expect(emails.sort()).toEqual(['optout@epsilon.com', 'privacy@corelogic.com', 'support@pipl.com'])
+    expect(unverified.flatMap((entry) => offeredChannels(entry))).toEqual([])
   })
 
   it('holds the Australian rule pack', () => {

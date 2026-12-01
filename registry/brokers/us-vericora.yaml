@@ -1,0 +1,19 @@
+# registry/brokers/us-vericora.yaml
+slug: us-vericora
+name: Vericora
+domains:
+  - vericora.com
+category: people_search
+jurisdictions:
+  - US
+channels:
+  - type: web_form
+    url: https://vericora.com/ng/control/privacy
+identifiers_needed:
+  - name
+  - email
+expected_days: 7
+notes: "People search and verification. Also in the seed list: confirms by email; difficulty medium."
+verification:
+  status: unverified
+  origin: Imported from the project's original seed list (January 2026). Never checked against the company's site.

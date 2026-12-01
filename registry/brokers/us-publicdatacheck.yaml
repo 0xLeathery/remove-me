@@ -1,0 +1,18 @@
+# registry/brokers/us-publicdatacheck.yaml
+slug: us-publicdatacheck
+name: PublicDataCheck
+domains:
+  - publicdatacheck.com
+category: people_search
+jurisdictions:
+  - US
+channels:
+  - type: web_form
+    url: https://publicdatacheck.com/optout
+identifiers_needed:
+  - name
+expected_days: 3
+notes: "Public records aggregator. Also in the seed list: also asks for the link to your listing; difficulty easy."
+verification:
+  status: unverified
+  origin: Imported from the project's original seed list (January 2026). Never checked against the company's site.

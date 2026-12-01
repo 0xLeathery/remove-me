@@ -1,0 +1,19 @@
+# registry/brokers/us-spokeo.yaml
+slug: us-spokeo
+name: Spokeo
+domains:
+  - spokeo.com
+category: people_search
+jurisdictions:
+  - US
+channels:
+  - type: web_form
+    url: https://www.spokeo.com/optout
+identifiers_needed:
+  - name
+  - email
+expected_days: 3
+notes: "Search for your profile first, then use the opt-out form with your profile URL. Also in the seed list: also asks for the link to your listing; confirms by email; difficulty easy."
+verification:
+  status: unverified
+  origin: Imported from the project's original seed list (January 2026). Never checked against the company's site.

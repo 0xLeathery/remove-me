@@ -1,0 +1,20 @@
+# registry/brokers/us-experian-marketing.yaml
+slug: us-experian-marketing
+name: Experian Marketing
+domains:
+  - experian.com
+category: marketing
+jurisdictions:
+  - US
+channels:
+  - type: web_form
+    url: https://www.experian.com/privacy/opting_out
+identifiers_needed:
+  - name
+  - email
+  - address
+expected_days: 14
+notes: "Separate from credit bureau opt-out. Marketing data only. Also in the seed list: confirms by email; difficulty hard; registered as a data broker in California."
+verification:
+  status: unverified
+  origin: Imported from the project's original seed list (January 2026). Never checked against the company's site.

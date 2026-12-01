@@ -1,0 +1,20 @@
+# registry/brokers/us-lexisnexis.yaml
+slug: us-lexisnexis
+name: LexisNexis
+domains:
+  - lexisnexis.com
+category: risk_mitigation
+jurisdictions:
+  - US
+channels:
+  - type: web_form
+    url: https://consumer.risk.lexisnexis.com/request
+identifiers_needed:
+  - name
+  - email
+  - address
+expected_days: 30
+notes: "Requires identity verification. Used by insurers and employers. Also in the seed list: also asks for photo ID; confirms by document; difficulty hard; registered as a data broker in California."
+verification:
+  status: unverified
+  origin: Imported from the project's original seed list (January 2026). Never checked against the company's site.

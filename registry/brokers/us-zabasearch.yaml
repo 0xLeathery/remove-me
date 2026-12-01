@@ -1,0 +1,19 @@
+# registry/brokers/us-zabasearch.yaml
+slug: us-zabasearch
+name: ZabaSearch
+domains:
+  - zabasearch.com
+category: people_search
+jurisdictions:
+  - US
+channels:
+  - type: web_form
+    url: https://www.zabasearch.com/privacy/
+identifiers_needed:
+  - name
+  - address
+expected_days: 30
+notes: 'Requires mailing a written request with ID copy. Also in the seed list: opt-out method "mail"; also asks for photo ID; confirms by document; difficulty hard.'
+verification:
+  status: unverified
+  origin: Imported from the project's original seed list (January 2026). Never checked against the company's site.

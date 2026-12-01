@@ -1,0 +1,20 @@
+# registry/brokers/us-epsilon.yaml
+slug: us-epsilon
+name: Epsilon
+domains:
+  - epsilon.com
+category: marketing
+jurisdictions:
+  - US
+channels:
+  - type: email
+    address: optout@epsilon.com
+identifiers_needed:
+  - name
+  - email
+  - address
+expected_days: 10
+notes: "Email optout@epsilon.com with your information. Also in the seed list: difficulty medium; registered as a data broker in California."
+verification:
+  status: unverified
+  origin: Imported from the project's original seed list (January 2026). Never checked against the company's site.

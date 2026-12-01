@@ -1,0 +1,19 @@
+# registry/brokers/us-whitepages.yaml
+slug: us-whitepages
+name: WhitePages
+domains:
+  - whitepages.com
+category: people_search
+jurisdictions:
+  - US
+channels:
+  - type: web_form
+    url: https://www.whitepages.com/suppression-requests
+identifiers_needed:
+  - name
+  - phone
+expected_days: 7
+notes: 'Phone verification required. May need to call during business hours. Also in the seed list: opt-out method "phone"; phone 1-855-723-0243; confirms by phone; difficulty medium.'
+verification:
+  status: unverified
+  origin: Imported from the project's original seed list (January 2026). Never checked against the company's site.

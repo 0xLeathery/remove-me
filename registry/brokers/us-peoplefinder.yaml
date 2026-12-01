@@ -1,0 +1,19 @@
+# registry/brokers/us-peoplefinder.yaml
+slug: us-peoplefinder
+name: PeopleFinder
+domains:
+  - peoplefinder.com
+category: people_search
+jurisdictions:
+  - US
+channels:
+  - type: web_form
+    url: https://www.peoplefinder.com/optout.php
+identifiers_needed:
+  - name
+  - email
+expected_days: 3
+notes: "Standard opt-out form with email verification. Also in the seed list: confirms by email; difficulty easy."
+verification:
+  status: unverified
+  origin: Imported from the project's original seed list (January 2026). Never checked against the company's site.

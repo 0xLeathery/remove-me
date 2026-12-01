@@ -1,0 +1,20 @@
+# registry/brokers/us-equifax-marketing.yaml
+slug: us-equifax-marketing
+name: Equifax Marketing
+domains:
+  - equifax.com
+category: marketing
+jurisdictions:
+  - US
+channels:
+  - type: web_form
+    url: https://www.equifax.com/personal/education/identity/manage-direct-mail-and-email/
+identifiers_needed:
+  - name
+  - email
+  - address
+expected_days: 14
+notes: "Marketing services opt-out. Credit services handled separately. Also in the seed list: confirms by email; difficulty hard; registered as a data broker in California."
+verification:
+  status: unverified
+  origin: Imported from the project's original seed list (January 2026). Never checked against the company's site.

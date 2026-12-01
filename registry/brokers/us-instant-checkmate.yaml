@@ -1,0 +1,19 @@
+# registry/brokers/us-instant-checkmate.yaml
+slug: us-instant-checkmate
+name: Instant Checkmate
+domains:
+  - instantcheckmate.com
+category: people_search
+jurisdictions:
+  - US
+channels:
+  - type: web_form
+    url: https://www.instantcheckmate.com/opt-out/
+identifiers_needed:
+  - name
+  - email
+expected_days: 7
+notes: "Part of the PeopleConnect family of sites. Also in the seed list: confirms by email; difficulty medium."
+verification:
+  status: unverified
+  origin: Imported from the project's original seed list (January 2026). Never checked against the company's site.

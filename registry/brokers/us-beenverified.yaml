@@ -1,0 +1,19 @@
+# registry/brokers/us-beenverified.yaml
+slug: us-beenverified
+name: BeenVerified
+domains:
+  - beenverified.com
+category: people_search
+jurisdictions:
+  - US
+channels:
+  - type: web_form
+    url: https://www.beenverified.com/app/optout/search
+identifiers_needed:
+  - name
+  - email
+expected_days: 3
+notes: "Search for your profile, select it, and submit opt-out request. Also in the seed list: confirms by email; difficulty easy."
+verification:
+  status: unverified
+  origin: Imported from the project's original seed list (January 2026). Never checked against the company's site.

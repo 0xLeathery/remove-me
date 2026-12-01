@@ -1,0 +1,19 @@
+# registry/brokers/us-xlek.yaml
+slug: us-xlek
+name: Xlek
+domains:
+  - xlek.com
+category: people_search
+jurisdictions:
+  - US
+channels:
+  - type: web_form
+    url: https://www.xlek.com/optout.php
+identifiers_needed:
+  - name
+  - email
+expected_days: 5
+notes: "People search and public records. Also in the seed list: confirms by email; difficulty easy."
+verification:
+  status: unverified
+  origin: Imported from the project's original seed list (January 2026). Never checked against the company's site.

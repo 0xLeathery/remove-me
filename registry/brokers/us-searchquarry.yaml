@@ -1,0 +1,19 @@
+# registry/brokers/us-searchquarry.yaml
+slug: us-searchquarry
+name: SearchQuarry
+domains:
+  - searchquarry.com
+category: people_search
+jurisdictions:
+  - US
+channels:
+  - type: web_form
+    url: https://www.searchquarry.com/opt-out/
+identifiers_needed:
+  - name
+  - email
+expected_days: 7
+notes: "Vehicle and people records. Also in the seed list: confirms by email; difficulty medium."
+verification:
+  status: unverified
+  origin: Imported from the project's original seed list (January 2026). Never checked against the company's site.
