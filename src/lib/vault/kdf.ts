@@ -51,12 +51,43 @@ export function validateScryptParams(value: unknown): ScryptParams | null {
   return { N, r, p }
 }
 
+/** The Unicode normalisation forms a vault may name. */
+export type NormalisationForm = 'NFKC'
+
+/** What new vaults use, and what a vault that names none is taken to use. */
+export const DEFAULT_NORMALISATION: NormalisationForm = 'NFKC'
+
+/** Everything `vault_meta.kdf_params` holds. */
+export interface KdfParams extends ScryptParams {
+  /** How the passphrase is normalised before it is measured and derived. */
+  normalisation: NormalisationForm
+}
+
+/**
+ * Reads `vault_meta.kdf_params`. A vault made before the normalisation was
+ * recorded has none and is treated as NFKC, which is what it used.
+ *
+ * @returns `null` when the scrypt settings are unusable or the vault names
+ *   a normalisation this version does not know (deriving with another form
+ *   could never unlock it)
+ */
+export function parseKdfParams(value: unknown): KdfParams | null {
+  const scryptParams = validateScryptParams(value)
+  if (!scryptParams) return null
+  const form = (value as Record<string, unknown>).normalisation
+  if (form !== undefined && form !== DEFAULT_NORMALISATION) return null
+  return { ...scryptParams, normalisation: DEFAULT_NORMALISATION }
+}
+
 /**
  * Unicode has several byte sequences for the same visible text. Normalising
  * means a passphrase typed on another keyboard or system still matches.
  */
-export function normalisePassphrase(passphrase: string): string {
-  return passphrase.normalize('NFKC')
+export function normalisePassphrase(
+  passphrase: string,
+  form: NormalisationForm = DEFAULT_NORMALISATION
+): string {
+  return passphrase.normalize(form)
 }
 
 // scrypt at these settings needs about 128 MB per run. Running derivations
@@ -69,10 +100,15 @@ function inTurn<T>(task: () => Promise<T>): Promise<T> {
   return run
 }
 
-function scryptBytes(passphrase: string, salt: Uint8Array, params: ScryptParams): Promise<Buffer> {
+function scryptBytes(
+  passphrase: string,
+  salt: Uint8Array,
+  params: ScryptParams,
+  form: NormalisationForm
+): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     scrypt(
-      Buffer.from(normalisePassphrase(passphrase), 'utf8'),
+      Buffer.from(normalisePassphrase(passphrase, form), 'utf8'),
       salt,
       KEY_BYTES,
       // Node's default memory cap (32 MB) is below what N = 2^17 needs
@@ -87,10 +123,11 @@ function scryptBytes(passphrase: string, salt: Uint8Array, params: ScryptParams)
 export function derivePassphraseKek(
   passphrase: string,
   salt: Uint8Array,
-  params: ScryptParams
+  params: ScryptParams,
+  form: NormalisationForm = DEFAULT_NORMALISATION
 ): Promise<CryptoKey> {
   return inTurn(async () => {
-    const raw = await scryptBytes(passphrase, salt, params)
+    const raw = await scryptBytes(passphrase, salt, params, form)
     try {
       return await importAesKey(raw)
     } finally {

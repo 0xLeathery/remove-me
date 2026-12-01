@@ -48,9 +48,10 @@ export {
   VaultLockedError,
   WeakPassphraseError,
   lockVault,
+  passphraseProblem,
   vaultExists,
 } from './core'
-export type { SealedTable, VaultStatus } from './core'
+export type { PassphraseProblem, SealedTable, VaultStatus } from './core'
 
 export const SESSION_COOKIE = 'rm_session'
 

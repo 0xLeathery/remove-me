@@ -5,7 +5,9 @@ import {
   PASSPHRASE_MIN_LENGTH,
   VaultExistsError,
   WeakPassphraseError,
+  passphraseProblem,
   setUpVault,
+  type PassphraseProblem,
 } from '@/lib/vault'
 
 export interface SetupState {
@@ -14,7 +16,11 @@ export interface SetupState {
   recoveryKey?: string
 }
 
-const TOO_SHORT = `Use at least ${PASSPHRASE_MIN_LENGTH} characters.`
+const PROBLEMS: Record<PassphraseProblem, string> = {
+  blank: 'A passphrase cannot be only spaces.',
+  too_short: `Use at least ${PASSPHRASE_MIN_LENGTH} characters.`,
+  too_long: `Use at most ${PASSPHRASE_MAX_LENGTH} characters.`,
+}
 
 /**
  * Creates the vault. This action and the unlock action are the only ones
@@ -28,11 +34,9 @@ export async function setupAction(_previous: SetupState, formData: FormData): Pr
     return { error: 'Enter a passphrase and confirm it.' }
   }
 
-  const length = Array.from(passphrase.normalize('NFKC')).length
-  if (length < PASSPHRASE_MIN_LENGTH) return { error: TOO_SHORT }
-  if (length > PASSPHRASE_MAX_LENGTH) {
-    return { error: `Use at most ${PASSPHRASE_MAX_LENGTH} characters.` }
-  }
+  // The same check the vault applies, so the message matches what it would refuse.
+  const problem = passphraseProblem(passphrase)
+  if (problem) return { error: PROBLEMS[problem] }
   if (passphrase !== confirmation) return { error: 'The two passphrases do not match.' }
 
   try {
@@ -42,7 +46,7 @@ export async function setupAction(_previous: SetupState, formData: FormData): Pr
     if (error instanceof VaultExistsError) {
       return { error: 'This vault has already been set up. Unlock it instead.' }
     }
-    if (error instanceof WeakPassphraseError) return { error: TOO_SHORT }
+    if (error instanceof WeakPassphraseError) return { error: PROBLEMS[error.problem] }
     throw error
   }
 }

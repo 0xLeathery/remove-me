@@ -23,13 +23,17 @@ import { importAesKey } from '@/lib/crypto/keys'
 import type { EncryptedData } from '@/lib/crypto/types'
 import { dbFileExists, getDb } from '@/lib/db'
 import {
+  DEFAULT_NORMALISATION,
   DEFAULT_SCRYPT_PARAMS,
   KDF_NAME,
   SALT_BYTES,
   derivePassphraseKek,
   deriveRecoveryKek,
   normalisePassphrase,
+  parseKdfParams,
   validateScryptParams,
+  type KdfParams,
+  type NormalisationForm,
   type ScryptParams,
 } from './kdf'
 import { generateRecoveryKey, parseRecoveryKey } from './recovery-key'
@@ -62,9 +66,16 @@ export class VaultExistsError extends Error {
   }
 }
 
+/** Why a passphrase cannot be used for a new vault. */
+export type PassphraseProblem = 'blank' | 'too_short' | 'too_long'
+
 export class WeakPassphraseError extends Error {
-  constructor() {
-    super(`The passphrase must be ${PASSPHRASE_MIN_LENGTH} to ${PASSPHRASE_MAX_LENGTH} characters`)
+  constructor(readonly problem: PassphraseProblem) {
+    super(
+      problem === 'blank'
+        ? 'The passphrase must not be only spaces'
+        : `The passphrase must be ${PASSPHRASE_MIN_LENGTH} to ${PASSPHRASE_MAX_LENGTH} characters`
+    )
     this.name = 'WeakPassphraseError'
   }
 }
@@ -123,9 +134,26 @@ function wrapContext(column: 'wrapped_dek' | 'recovery_wrapped_dek', keyVersion:
   return `vault_meta:${column}:${keyVersion}`
 }
 
-function passphraseIsAcceptable(passphrase: string): boolean {
-  const length = Array.from(normalisePassphrase(passphrase)).length
-  return length >= PASSPHRASE_MIN_LENGTH && length <= PASSPHRASE_MAX_LENGTH
+/**
+ * The length that counts, at setup and at unlock alike: characters (code
+ * points) after normalisation, so the same passphrase has the same length
+ * however it was typed.
+ */
+function passphraseLength(passphrase: string, form: NormalisationForm): number {
+  return Array.from(normalisePassphrase(passphrase, form)).length
+}
+
+/**
+ * Checks a passphrase for a new vault.
+ *
+ * @returns what is wrong with it, or `null` when it can be used
+ */
+export function passphraseProblem(passphrase: string): PassphraseProblem | null {
+  if (/^\s*$/u.test(normalisePassphrase(passphrase, DEFAULT_NORMALISATION))) return 'blank'
+  const length = passphraseLength(passphrase, DEFAULT_NORMALISATION)
+  if (length < PASSPHRASE_MIN_LENGTH) return 'too_short'
+  if (length > PASSPHRASE_MAX_LENGTH) return 'too_long'
+  return null
 }
 
 /**
@@ -167,25 +195,27 @@ function startSession(dek: CryptoKey, keyVersion: number): string {
  *
  * @returns the recovery key (show it once; it is not stored) and the session
  *   token to put in the session cookie.
- * @throws WeakPassphraseError when the passphrase is too short or too long
+ * @throws WeakPassphraseError when the passphrase is too short, too long or only whitespace
  * @throws VaultExistsError when a vault already exists (it is left untouched)
  */
 export async function createVault(
   passphrase: string,
   options: { kdfParams?: ScryptParams } = {}
 ): Promise<{ recoveryKey: string; sessionToken: string }> {
-  if (!passphraseIsAcceptable(passphrase)) throw new WeakPassphraseError()
+  const problem = passphraseProblem(passphrase)
+  if (problem) throw new WeakPassphraseError(problem)
   if (vaultExists()) throw new VaultExistsError()
 
-  const params = validateScryptParams(options.kdfParams ?? DEFAULT_SCRYPT_PARAMS)
-  if (!params) throw new Error('Unusable key-derivation parameters')
+  const scryptParams = validateScryptParams(options.kdfParams ?? DEFAULT_SCRYPT_PARAMS)
+  if (!scryptParams) throw new Error('Unusable key-derivation parameters')
+  const params: KdfParams = { ...scryptParams, normalisation: DEFAULT_NORMALISATION }
 
   const salt = new Uint8Array(randomBytes(SALT_BYTES))
   const rawDek = new Uint8Array(randomBytes(DEK_BYTES))
   const recovery = generateRecoveryKey()
 
   try {
-    const passphraseKek = await derivePassphraseKek(passphrase, salt, params)
+    const passphraseKek = await derivePassphraseKek(passphrase, salt, params, params.normalisation)
     const recoveryKek = await deriveRecoveryKek(recovery.bytes, salt)
     const wrapped = await encryptBytes(
       rawDek,
@@ -272,13 +302,14 @@ export async function unlockVault(
   let dek: CryptoKey | null = null
 
   if ('passphrase' in secret) {
-    let params: ScryptParams | null = null
+    let params: KdfParams | null = null
     try {
-      params = validateScryptParams(JSON.parse(meta.kdf_params))
+      params = parseKdfParams(JSON.parse(meta.kdf_params))
     } catch {}
     if (!params) return null
-    if (Array.from(secret.passphrase).length > PASSPHRASE_MAX_LENGTH) return null
-    const kek = await derivePassphraseKek(secret.passphrase, salt, params)
+    // Measured as at setup, so a passphrase setup accepted is never turned away here.
+    if (passphraseLength(secret.passphrase, params.normalisation) > PASSPHRASE_MAX_LENGTH) return null
+    const kek = await derivePassphraseKek(secret.passphrase, salt, params, params.normalisation)
     dek = await unwrapDek(meta.wrapped_dek, kek, wrapContext('wrapped_dek', meta.key_version))
   } else {
     const recoveryBytes = parseRecoveryKey(secret.recoveryKey)

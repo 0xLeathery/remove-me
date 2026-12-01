@@ -13,6 +13,7 @@ import {
   idleLimitMs,
   lockVault,
   openSealed,
+  passphraseProblem,
   seal,
   sessionTimeLeftMs,
   unlockVault,
@@ -68,6 +69,25 @@ describe('createVault', () => {
     expect(PASSPHRASE_MIN_LENGTH).toBe(12)
     await expect(createVault('elevenchars', FAST)).rejects.toBeInstanceOf(WeakPassphraseError)
     expect(vaultExists()).toBe(false)
+  })
+
+  it('rejects a passphrase that is only whitespace, however long', async () => {
+    for (const blank of [' '.repeat(12), '\t'.repeat(20), '\u00a0\u3000 '.repeat(8), ' \n '.repeat(6)]) {
+      const attempt = createVault(blank, FAST)
+      await expect(attempt).rejects.toBeInstanceOf(WeakPassphraseError)
+      await expect(attempt).rejects.toMatchObject({ problem: 'blank' })
+    }
+    expect(vaultExists()).toBe(false)
+    expect(passphraseProblem(' '.repeat(12))).toBe('blank')
+    expect(passphraseProblem('elevenchars')).toBe('too_short')
+    expect(passphraseProblem('x'.repeat(1025))).toBe('too_long')
+    expect(passphraseProblem(PASSPHRASE)).toBeNull()
+  })
+
+  it('records how the passphrase is normalised next to the scrypt settings', async () => {
+    await createVault(PASSPHRASE, FAST)
+    const meta = getDb().get<{ kdf_params: string }>('SELECT kdf_params FROM vault_meta')
+    expect(JSON.parse(meta?.kdf_params ?? '{}')).toEqual({ N: 16384, r: 8, p: 1, normalisation: 'NFKC' })
   })
 
   it('stores scrypt with N=2^17, r=8, p=1 by default and unlocks with it', async () => {
@@ -177,6 +197,44 @@ describe('unlockVault', () => {
     )
     simulateRestart()
     getDb().run('UPDATE vault_meta SET wrapped_dek = ?', meta?.recovery_wrapped_dek ?? '')
+    expect(await unlockVault({ passphrase: PASSPHRASE })).toBeNull()
+  })
+
+  it('measures the length the same way as setup: after normalisation', async () => {
+    // 600 letters typed as letter + combining accent: 1,200 code points as
+    // typed, 600 once normalised. Setup accepts it, so unlock must too.
+    const long = 'e\u0301'.repeat(600)
+    expect(Array.from(long).length).toBeGreaterThan(1024)
+    await createVault(long, FAST)
+    simulateRestart()
+    expect(await unlockVault({ passphrase: long })).not.toBeNull()
+    // The same passphrase typed with precomposed letters.
+    simulateRestart()
+    expect(await unlockVault({ passphrase: '\u00e9'.repeat(600) })).not.toBeNull()
+  })
+
+  it('does not run the key derivation for a passphrase longer than setup would accept', async () => {
+    await createVault(PASSPHRASE, FAST)
+    simulateRestart()
+    expect(await unlockVault({ passphrase: 'x'.repeat(1025) })).toBeNull()
+  })
+
+  it('unlocks a vault made before the normalisation was recorded, treating it as NFKC', async () => {
+    // U+FB01 is the "fi" ligature: NFKC turns it into the two letters.
+    const typed = 'ﬁne words for a vault'
+    await createVault(typed, FAST)
+    simulateRestart()
+    getDb().run('UPDATE vault_meta SET kdf_params = ?', JSON.stringify({ N: 2 ** 14, r: 8, p: 1 }))
+    expect(await unlockVault({ passphrase: 'fine words for a vault' })).not.toBeNull()
+  })
+
+  it('refuses a vault that names a normalisation this version does not know', async () => {
+    await createVault(PASSPHRASE, FAST)
+    simulateRestart()
+    getDb().run(
+      'UPDATE vault_meta SET kdf_params = ?',
+      JSON.stringify({ N: 2 ** 14, r: 8, p: 1, normalisation: 'NFC' })
+    )
     expect(await unlockVault({ passphrase: PASSPHRASE })).toBeNull()
   })
 
