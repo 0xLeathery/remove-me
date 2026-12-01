@@ -2,9 +2,11 @@ import { auApp12 } from './au-app12'
 import { auApp13 } from './au-app13'
 import { auApp7 } from './au-app7'
 import { auComplaint, type ComplaintTemplate } from './au-complaint'
+import { auOaicComplaint, type RegulatorTemplate } from './au-oaic-complaint'
 import type { LetterTemplate } from './types'
 
 export type { ComplaintBasis, ComplaintInput, ComplaintTemplate } from './au-complaint'
+export type { RegulatorInput, RegulatorSection, RegulatorTemplate, SentHow } from './au-oaic-complaint'
 export type { Letter, LetterIdentifier, LetterInput, LetterTemplate } from './types'
 
 /** The current version of each template. */
@@ -44,4 +46,14 @@ export function getComplaintTemplate(id: string): ComplaintTemplate | null {
 export function getComplaintTemplateVersion(id: string, version: number): ComplaintTemplate | null {
   const template = getComplaintTemplate(id)
   return template && template.version === version ? template : null
+}
+
+/** The current version of each layout for a complaint to a regulator. */
+const regulatorTemplates: Record<string, RegulatorTemplate> = {
+  [auOaicComplaint.id]: auOaicComplaint,
+}
+
+/** The regulator-complaint template with this ID (as named by a rule pack), or `null`. */
+export function getRegulatorTemplate(id: string): RegulatorTemplate | null {
+  return Object.hasOwn(regulatorTemplates, id) ? regulatorTemplates[id] : null
 }

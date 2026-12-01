@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { getTemplate } from '@/lib/requests/templates'
+import { getComplaintTemplate, getRegulatorTemplate, getTemplate } from '@/lib/requests/templates'
 import { RegistryError, loadRegistry, registryDir } from '../load'
 import { offeredChannels } from '../schema'
 
@@ -226,6 +226,19 @@ describe('the registry shipped with the app', () => {
         expect(getTemplate(id)?.kind, `${pack.regime} ${kind}`).toBe(kind)
       }
     }
+  })
+
+  it('names a complaint template and a regulator template the app carries', () => {
+    for (const pack of registry.rules) {
+      if (pack.complaint_template) {
+        expect(getComplaintTemplate(pack.complaint_template), `${pack.regime} complaint`).not.toBeNull()
+      }
+      if (pack.regulator_complaint) {
+        expect(getRegulatorTemplate(pack.regulator_complaint.template), `${pack.regime} regulator`).not.toBeNull()
+      }
+    }
+    expect(registry.rules[0].complaint_template).toBe('au-complaint')
+    expect(registry.rules[0].regulator_complaint?.template).toBe('au-oaic-complaint')
   })
 
   it('gives every broker a content hash that changes with its content', () => {
