@@ -1,0 +1,154 @@
+/**
+ * The vault's public API for pages and server actions.
+ *
+ * Typical use in a data page (server component):
+ *
+ *   const vault = await requireUnlocked()          // redirects if not unlocked
+ *   const row = getDb().get<...>('SELECT id, sealed FROM profiles WHERE id = ?', id)
+ *   const data = await vault.open<ProfileData>('profiles', row.id, row.sealed)
+ *
+ * and in a server action:
+ *
+ *   const guard = await requireUnlockedForAction()
+ *   if (!guard.ok) return { error: guard.error }
+ *   const sealed = await guard.vault.seal('profiles', id, data)
+ *
+ * Rules:
+ * - Call one of the two guards in every data page and every server action.
+ *   Layouts are not re-run on client-side navigation, so the layout's own
+ *   check is not enough.
+ * - Seal and open only through the handle a guard returns. The row ID must
+ *   exist before sealing (use `crypto.randomUUID()`), because the sealed
+ *   value is bound to `table:rowId:keyVersion`.
+ * - Nothing here ever logs or returns a secret except `setUpVault`, which
+ *   returns the recovery key exactly once.
+ */
+import 'server-only'
+import { cookies } from 'next/headers'
+import { redirect } from 'next/navigation'
+import {
+  createVault,
+  lockVault,
+  openSealed,
+  seal,
+  unlockVault,
+  vaultStatus,
+  type SealedTable,
+  type VaultStatus,
+} from './core'
+
+export {
+  PASSPHRASE_MAX_LENGTH,
+  PASSPHRASE_MIN_LENGTH,
+  VaultExistsError,
+  VaultLockedError,
+  WeakPassphraseError,
+  lockVault,
+  vaultExists,
+} from './core'
+export type { SealedTable, VaultStatus } from './core'
+
+export const SESSION_COOKIE = 'rm_session'
+
+/** Sealing access, handed out only to requests that passed a guard. */
+export interface UnlockedVault {
+  /** Seals a JSON value for the `sealed` column of row `rowId` in `table`. */
+  seal(table: SealedTable, rowId: string, value: unknown): Promise<string>
+  /** Opens a sealed value read from row `rowId` in `table`. Throws if it does not belong there. */
+  open<T = unknown>(table: SealedTable, rowId: string, sealed: string): Promise<T>
+}
+
+export type ActionGuard =
+  | { ok: true; vault: UnlockedVault }
+  | { ok: false; reason: 'uninitialised' | 'locked'; error: string }
+
+const handle: UnlockedVault = Object.freeze({
+  seal,
+  open: openSealed,
+})
+
+async function readSessionToken(): Promise<string | undefined> {
+  return (await cookies()).get(SESSION_COOKIE)?.value
+}
+
+async function writeSessionCookie(token: string): Promise<void> {
+  // A session cookie (no expiry): it goes when the browser closes. `secure`
+  // is off because the app is served over plain http on localhost.
+  ;(await cookies()).set(SESSION_COOKIE, token, {
+    httpOnly: true,
+    sameSite: 'strict',
+    path: '/',
+    secure: false,
+  })
+}
+
+/**
+ * The vault's state for the current request: `uninitialised` (no vault
+ * yet), `locked` or `unlocked`. Applies the idle auto-lock, and counts as
+ * activity when the request carries the session cookie.
+ */
+export async function getVaultStatus(): Promise<VaultStatus> {
+  return vaultStatus(await readSessionToken())
+}
+
+/**
+ * Guard for pages and layouts. Redirects to `/setup` when there is no vault
+ * and to `/unlock` when it is locked for this request; otherwise returns the
+ * sealing handle.
+ */
+export async function requireUnlocked(): Promise<UnlockedVault> {
+  const status = await getVaultStatus()
+  if (status === 'uninitialised') redirect('/setup')
+  if (status === 'locked') redirect('/unlock')
+  return handle
+}
+
+/**
+ * Guard for server actions. Never redirects: returns `{ ok: false, error }`
+ * for the action to pass back to its caller.
+ */
+export async function requireUnlockedForAction(): Promise<ActionGuard> {
+  const status = await getVaultStatus()
+  if (status === 'unlocked') return { ok: true, vault: handle }
+  return {
+    ok: false,
+    reason: status,
+    error:
+      status === 'locked'
+        ? 'The vault is locked. Unlock it and try again.'
+        : 'The vault has not been set up yet.',
+  }
+}
+
+/**
+ * Creates the vault, unlocks it and sets the session cookie. Call from a
+ * server action only (it writes a cookie).
+ *
+ * @returns the recovery key. This is the only time it is available.
+ * @throws WeakPassphraseError, VaultExistsError
+ */
+export async function setUpVault(passphrase: string): Promise<{ recoveryKey: string }> {
+  const { recoveryKey, sessionToken } = await createVault(passphrase)
+  await writeSessionCookie(sessionToken)
+  return { recoveryKey }
+}
+
+/**
+ * Tries to unlock with the passphrase or the recovery key. On success sets
+ * a new session cookie (ending any earlier session) and returns `true`.
+ * Call from a server action only.
+ */
+export async function unlock(
+  secret: { passphrase: string } | { recoveryKey: string }
+): Promise<boolean> {
+  const result = await unlockVault(secret)
+  if (!result) return false
+  await writeSessionCookie(result.sessionToken)
+  return true
+}
+
+/** Clears the key from memory and removes the session cookie. Call from a server action only. */
+export async function lock(): Promise<void> {
+  lockVault()
+  ;(await cookies()).delete(SESSION_COOKIE)
+}

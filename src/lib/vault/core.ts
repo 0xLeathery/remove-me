@@ -1,0 +1,374 @@
+/**
+ * The vault: setup, unlock, lock, session checking and sealing.
+ *
+ * This module has no dependency on Next.js, so it can be unit-tested.
+ * App code should import from `@/lib/vault` (index.ts), which adds the
+ * session cookie and the `requireUnlocked()` guards on top of this.
+ *
+ * How it works:
+ * - A random 32-byte data key (DEK) seals every row. It is stored only in
+ *   wrapped form: once under a key derived from the passphrase (scrypt) and
+ *   once under a key derived from the recovery key. Opening the wrapper is
+ *   the passphrase check; no other verifier is stored.
+ * - While unlocked, the DEK lives in server memory as a non-extractable
+ *   `CryptoKey` on `globalThis`, next to a hash of the session token and the
+ *   time of the last request from that session.
+ */
+import 'server-only'
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
+import { decryptBytes, encryptBytes } from '@/lib/crypto/encryption'
+import { importAesKey } from '@/lib/crypto/keys'
+import type { EncryptedData } from '@/lib/crypto/types'
+import { dbFileExists, getDb } from '@/lib/db'
+import {
+  DEFAULT_SCRYPT_PARAMS,
+  KDF_NAME,
+  SALT_BYTES,
+  derivePassphraseKek,
+  deriveRecoveryKek,
+  normalisePassphrase,
+  validateScryptParams,
+  type ScryptParams,
+} from './kdf'
+import { generateRecoveryKey, parseRecoveryKey } from './recovery-key'
+
+export const PASSPHRASE_MIN_LENGTH = 12
+/** Generous, but stops a huge input being fed to the key derivation. */
+export const PASSPHRASE_MAX_LENGTH = 1024
+export const IDLE_LOCK_DEFAULT_SECONDS = 15 * 60
+
+const KEY_VERSION = 1
+const DEK_BYTES = 32
+const SEALED_PREFIX = 's1'
+
+export type VaultStatus = 'uninitialised' | 'locked' | 'unlocked'
+
+/** Tables that have a `sealed` column. */
+export type SealedTable = 'profiles' | 'identifiers' | 'requests' | 'request_events' | 'settings'
+
+export class VaultLockedError extends Error {
+  constructor() {
+    super('The vault is locked')
+    this.name = 'VaultLockedError'
+  }
+}
+
+export class VaultExistsError extends Error {
+  constructor() {
+    super('A vault already exists')
+    this.name = 'VaultExistsError'
+  }
+}
+
+export class WeakPassphraseError extends Error {
+  constructor() {
+    super(`The passphrase must be ${PASSPHRASE_MIN_LENGTH} to ${PASSPHRASE_MAX_LENGTH} characters`)
+    this.name = 'WeakPassphraseError'
+  }
+}
+
+interface UnlockedState {
+  dek: CryptoKey
+  keyVersion: number
+  /** SHA-256 of the session token. The token itself is only in the cookie. */
+  sessionTokenHash: Buffer
+  /** Time of the last request that presented the session token (ms). */
+  lastActivity: number
+}
+
+const SLOT = Symbol.for('remove-me.vault')
+const store = globalThis as { [SLOT]?: UnlockedState }
+
+interface VaultMetaRow {
+  kdf: string
+  kdf_params: string
+  salt: string
+  wrapped_dek: string
+  recovery_wrapped_dek: string
+  key_version: number
+}
+
+function readMeta(): VaultMetaRow | undefined {
+  if (!dbFileExists()) return undefined
+  return getDb().get<VaultMetaRow>(
+    'SELECT kdf, kdf_params, salt, wrapped_dek, recovery_wrapped_dek, key_version FROM vault_meta WHERE id = 1'
+  )
+}
+
+/**
+ * Whether a vault has been set up. Does not create the database file when
+ * there is none.
+ */
+export function vaultExists(): boolean {
+  return readMeta() !== undefined
+}
+
+/** Idle time before auto-lock: `REMOVE_ME_IDLE_LOCK_SECONDS`, default 15 minutes. */
+export function idleLimitMs(): number {
+  const configured = Number(process.env.REMOVE_ME_IDLE_LOCK_SECONDS)
+  const seconds =
+    Number.isFinite(configured) && configured > 0 ? configured : IDLE_LOCK_DEFAULT_SECONDS
+  return seconds * 1000
+}
+
+function hashToken(token: string): Buffer {
+  return createHash('sha256').update(token, 'utf8').digest()
+}
+
+function wrapContext(column: 'wrapped_dek' | 'recovery_wrapped_dek', keyVersion: number): string {
+  return `vault_meta:${column}:${keyVersion}`
+}
+
+function passphraseIsAcceptable(passphrase: string): boolean {
+  const length = Array.from(normalisePassphrase(passphrase)).length
+  return length >= PASSPHRASE_MIN_LENGTH && length <= PASSPHRASE_MAX_LENGTH
+}
+
+/** Starts a session on an unlocked key, replacing any earlier session. */
+function startSession(dek: CryptoKey, keyVersion: number): string {
+  const sessionToken = randomBytes(32).toString('base64url')
+  store[SLOT] = {
+    dek,
+    keyVersion,
+    sessionTokenHash: hashToken(sessionToken),
+    lastActivity: Date.now(),
+  }
+  return sessionToken
+}
+
+/**
+ * Creates the vault and leaves it unlocked.
+ *
+ * @returns the recovery key (show it once; it is not stored) and the session
+ *   token to put in the session cookie.
+ * @throws WeakPassphraseError when the passphrase is too short or too long
+ * @throws VaultExistsError when a vault already exists (it is left untouched)
+ */
+export async function createVault(
+  passphrase: string,
+  options: { kdfParams?: ScryptParams } = {}
+): Promise<{ recoveryKey: string; sessionToken: string }> {
+  if (!passphraseIsAcceptable(passphrase)) throw new WeakPassphraseError()
+  if (vaultExists()) throw new VaultExistsError()
+
+  const params = validateScryptParams(options.kdfParams ?? DEFAULT_SCRYPT_PARAMS)
+  if (!params) throw new Error('Unusable key-derivation parameters')
+
+  const salt = new Uint8Array(randomBytes(SALT_BYTES))
+  const rawDek = new Uint8Array(randomBytes(DEK_BYTES))
+  const recovery = generateRecoveryKey()
+
+  try {
+    const passphraseKek = await derivePassphraseKek(passphrase, salt, params)
+    const recoveryKek = await deriveRecoveryKek(recovery.bytes, salt)
+    const wrapped = await encryptBytes(
+      rawDek,
+      passphraseKek,
+      wrapContext('wrapped_dek', KEY_VERSION)
+    )
+    const recoveryWrapped = await encryptBytes(
+      rawDek,
+      recoveryKek,
+      wrapContext('recovery_wrapped_dek', KEY_VERSION)
+    )
+    const dek = await importAesKey(rawDek)
+
+    // The key derivation above yields to other requests. The single-row
+    // rule on vault_meta makes sure only one setup can ever be stored.
+    if (vaultExists()) throw new VaultExistsError()
+    getDb().run(
+      `INSERT INTO vault_meta
+         (id, kdf, kdf_params, salt, wrapped_dek, recovery_wrapped_dek, key_version, created_at)
+       VALUES (1, ?, ?, ?, ?, ?, ?, ?)`,
+      KDF_NAME,
+      JSON.stringify(params),
+      Buffer.from(salt).toString('base64'),
+      JSON.stringify(wrapped),
+      JSON.stringify(recoveryWrapped),
+      KEY_VERSION,
+      new Date().toISOString()
+    )
+
+    return { recoveryKey: recovery.text, sessionToken: startSession(dek, KEY_VERSION) }
+  } finally {
+    rawDek.fill(0)
+    recovery.bytes.fill(0)
+  }
+}
+
+function parseWrapped(json: string): EncryptedData | null {
+  try {
+    const value = JSON.parse(json) as Partial<EncryptedData>
+    if (typeof value.ciphertext === 'string' && typeof value.iv === 'string') {
+      return { ciphertext: value.ciphertext, iv: value.iv }
+    }
+  } catch {}
+  return null
+}
+
+async function unwrapDek(
+  wrappedJson: string,
+  kek: CryptoKey,
+  context: string
+): Promise<CryptoKey | null> {
+  const wrapped = parseWrapped(wrappedJson)
+  if (!wrapped) return null
+  let rawDek: Uint8Array
+  try {
+    rawDek = await decryptBytes(wrapped, kek, context)
+  } catch {
+    // Wrong passphrase or recovery key, or a damaged file.
+    return null
+  }
+  try {
+    return await importAesKey(rawDek)
+  } catch {
+    return null
+  } finally {
+    rawDek.fill(0)
+  }
+}
+
+/**
+ * Unlocks the vault with the passphrase or the recovery key.
+ *
+ * @returns the new session token, or `null` when the secret is wrong (or
+ *   there is no vault). A failed attempt does not affect a current session;
+ *   a successful one replaces it.
+ */
+export async function unlockVault(
+  secret: { passphrase: string } | { recoveryKey: string }
+): Promise<{ sessionToken: string } | null> {
+  const meta = readMeta()
+  if (!meta || meta.kdf !== KDF_NAME) return null
+
+  const salt = new Uint8Array(Buffer.from(meta.salt, 'base64'))
+  let dek: CryptoKey | null = null
+
+  if ('passphrase' in secret) {
+    let params: ScryptParams | null = null
+    try {
+      params = validateScryptParams(JSON.parse(meta.kdf_params))
+    } catch {}
+    if (!params) return null
+    if (Array.from(secret.passphrase).length > PASSPHRASE_MAX_LENGTH) return null
+    const kek = await derivePassphraseKek(secret.passphrase, salt, params)
+    dek = await unwrapDek(meta.wrapped_dek, kek, wrapContext('wrapped_dek', meta.key_version))
+  } else {
+    const recoveryBytes = parseRecoveryKey(secret.recoveryKey)
+    if (!recoveryBytes) return null
+    try {
+      const kek = await deriveRecoveryKek(recoveryBytes, salt)
+      dek = await unwrapDek(
+        meta.recovery_wrapped_dek,
+        kek,
+        wrapContext('recovery_wrapped_dek', meta.key_version)
+      )
+    } finally {
+      recoveryBytes.fill(0)
+    }
+  }
+
+  if (!dek) return null
+  return { sessionToken: startSession(dek, meta.key_version) }
+}
+
+/** Forgets the key and the session. Safe to call when already locked. */
+export function lockVault(): void {
+  delete store[SLOT]
+}
+
+/**
+ * The vault's state as seen by a request carrying `sessionToken` (the value
+ * of the session cookie, if any).
+ *
+ * - Applies the idle auto-lock first.
+ * - A request without the matching token sees `locked`, even while the key
+ *   is in memory for someone else's session.
+ * - A matching request counts as activity and restarts the idle timer.
+ */
+export function vaultStatus(sessionToken: string | undefined, now: number = Date.now()): VaultStatus {
+  if (!vaultExists()) {
+    lockVault()
+    return 'uninitialised'
+  }
+
+  const state = store[SLOT]
+  if (!state) return 'locked'
+
+  if (now - state.lastActivity >= idleLimitMs()) {
+    lockVault()
+    return 'locked'
+  }
+
+  if (!sessionToken) return 'locked'
+  if (!timingSafeEqual(hashToken(sessionToken), state.sessionTokenHash)) return 'locked'
+
+  state.lastActivity = now
+  return 'unlocked'
+}
+
+function sealContext(table: SealedTable, rowId: string, keyVersion: number): string {
+  if (typeof rowId !== 'string' || rowId.length === 0) {
+    throw new Error('A row ID is required to seal or open a value')
+  }
+  return `${table}:${rowId}:${keyVersion}`
+}
+
+/**
+ * Seals a JSON value for the `sealed` column of one row.
+ *
+ * The result can only be opened for the same table and row ID: copying it
+ * to another row, or another table, makes it fail to open.
+ *
+ * Callers must have passed `requireUnlocked()` first; app code reaches this
+ * through the handle that returns.
+ *
+ * @throws VaultLockedError when the vault is locked
+ */
+export async function seal(table: SealedTable, rowId: string, value: unknown): Promise<string> {
+  const state = store[SLOT]
+  if (!state) throw new VaultLockedError()
+  const context = sealContext(table, rowId, state.keyVersion)
+
+  const json = JSON.stringify(value)
+  if (json === undefined) throw new Error('Only JSON values can be sealed')
+
+  const { iv, ciphertext } = await encryptBytes(
+    new TextEncoder().encode(json),
+    state.dek,
+    context
+  )
+  return `${SEALED_PREFIX}.${iv}.${ciphertext}`
+}
+
+/**
+ * Opens a value produced by `seal` for the same table and row ID.
+ *
+ * @throws VaultLockedError when the vault is locked
+ * @throws Error when the value is malformed, was tampered with, or belongs
+ *   to a different row, table or key version
+ */
+export async function openSealed<T = unknown>(
+  table: SealedTable,
+  rowId: string,
+  sealed: string
+): Promise<T> {
+  const state = store[SLOT]
+  if (!state) throw new VaultLockedError()
+  const context = sealContext(table, rowId, state.keyVersion)
+
+  const parts = typeof sealed === 'string' ? sealed.split('.') : []
+  if (parts.length !== 3 || parts[0] !== SEALED_PREFIX) {
+    throw new Error('Not a sealed value')
+  }
+
+  let bytes: Uint8Array
+  try {
+    bytes = await decryptBytes({ iv: parts[1], ciphertext: parts[2] }, state.dek, context)
+  } catch {
+    // Keep the message free of any detail about the content.
+    throw new Error(`Could not open the sealed value for ${table}`)
+  }
+  return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)) as T
+}
