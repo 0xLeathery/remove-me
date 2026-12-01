@@ -1,0 +1,51 @@
+name: Add a broker
+description: Suggest a company for the registry, with the contact detail its own privacy page gives.
+title: 'Registry: add <company>'
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for suggesting a company.
+
+        **Details come only from the company's own site.** A broker is added only with a contact detail read on the company's own privacy page (or the form that page links to), never from a forum, a list on another site or a guess. Say where on the page it is, so that someone else can read it there too.
+
+        **No personal information belongs in an issue.** Issues are public. Do not write your name, email address, phone number, postal address, or anything the company holds or wrote about you.
+  - type: input
+    id: company
+    attributes:
+      label: The company
+      description: Its name, and its legal name if the privacy page gives one.
+    validations:
+      required: true
+  - type: input
+    id: privacy-page
+    attributes:
+      label: Its own privacy page
+      description: The address of the company's privacy policy or privacy page, on its own site.
+      placeholder: https://
+    validations:
+      required: true
+  - type: textarea
+    id: contact
+    attributes:
+      label: The contact detail, and where on the page it is
+      description: The email address, postal address or web form the page gives for privacy requests, and where it is on the page (for example "under 'Contact us', the paragraph about access and correction").
+    validations:
+      required: true
+  - type: input
+    id: date
+    attributes:
+      label: The date you read it
+      description: In the form YYYY-MM-DD.
+      placeholder: '2026-12-01'
+    validations:
+      required: true
+  - type: checkboxes
+    id: rules
+    attributes:
+      label: Before you send it
+      options:
+        - label: The contact detail comes from the company's own site, on the page above.
+          required: true
+        - label: This issue holds no personal information, mine or anyone else's.
+          required: true
