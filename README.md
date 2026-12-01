@@ -1,115 +1,253 @@
 # remove-me
 
-A self-hosted tool for getting your personal information out of data brokers' hands: it prepares the right written request for each broker, you send it from your own mailbox, and it tracks who has answered.
+remove-me is a self-hosted web app for a household in Australia. It runs on your own machine and keeps each person's details in one encrypted file there. For each data broker it knows, it writes the privacy request that fits that company, and hands it to you to send from your own mailbox or to enter into the company's own form. Then it keeps the record: what you sent and which of your details it disclosed, what the company answered, when a reply is overdue, the complaint to send next, and after that the text for the regulator's complaint form.
 
-> **Status: pre-alpha. A few paths work end to end; it is not ready to rely on.**
-> Today you can start it, choose a passphrase, enter your details (names, addresses, phone numbers, email addresses) in a first-run wizard, and prepare a request to any of thirteen Australian entries in the broker registry: a letter by email or post asking the company to stop direct marketing, to give you access to what it holds or to correct it, or a guided walk through the company's own web form, for whichever of those the company's entry says it honours. You choose which of your details each request discloses, send it yourself and record that you did. After that the app follows the request: you record what the company answered, it tells you when a reply is overdue, writes the complaint to send to the company, and a month after that lays out what the regulator's own complaint form asks for. It sends and lodges nothing itself. One vault can hold up to eight people of a household, each with their own details, brokers, requests and records; the header says whose are on the screen and switches between them, and the dashboard can show everyone's requests together. **One passphrase opens everyone's details, so a household shares one trust boundary:** anyone who can unlock the vault can read and change every person's profile and requests. About half a year after a company says a request is done, the dashboard reminds you to check that company again. You can change your passphrase, replace your recovery key, download a backup of the encrypted database file and restore it on an install that has no vault. The letters' wording has been checked against the regulator's published text but not by a lawyer; above a complaint the app says which published template its wording is based on and that it is not legal advice. Only those thirteen entries have been checked against the companies' own sites; 59 older US entries are listed as unverified names, hold no contact details and cannot be used. **The latest work on this branch (the "household and upkeep" milestone, described in the table below as "M3c": upkeep, several people in one vault, and the reminder to check again) has been checked by an independent verifier and a reviewer. They found one Critical problem (a profile card left open while the header switched person saved one person's details into the other's profile) and five Important ones. The Critical one and three of the Important ones were fixed in a fix round, and one by the project's owner; and the verifier and the reviewer re-checked the fixes and found them fixed, with nothing new above Minor. The fifth Important finding is put off to the next milestone: a large upload that the app refuses still costs the server memory on every address but the restore upload's (see "Local-only access").**
+## What it does not do
 
-## Where it is going
+- **It sends nothing.** The app never contacts a broker or the regulator. Every request, complaint and form leaves from your own mail app, your own letterbox or your own browser. You then tell the app the date.
+- **It does not get your data deleted.** Australian law gives no general right to have a company delete what it holds about you. The requests the app writes are the ones the Australian Privacy Principles (APPs) do give:
+  - stop using and disclosing my details for direct marketing, and tell me where you got them (APP 7);
+  - give me access to what you hold about me (APP 12);
+  - correct what is wrong (APP 13).
+- **It is not legal advice.** See [Not legal advice](#not-legal-advice).
+- **It covers Australia only today.** Only Australia can be chosen as the country a person lives in, and only Australian entries in the broker list can be used.
+- **It stores no identity documents.** If a company asks for proof of identity, you attach it in your own mail app.
+- **It needs no account.** There is no sign-up, no hosted database, no mail service and no AI key.
 
-- **Runs on your own machine.** One install per household, a local database file, no cloud accounts, no sign-up. Everyone in the household is behind the same passphrase.
-- **Really encrypted.** A passphrase you choose protects everything stored. Lose the passphrase and the recovery key, and the data is gone.
-- **You send the requests.** The app writes the letter for the law that applies to you and the broker; it goes out from your own email address so replies come to you.
-- **It keeps track.** Due dates, follow-ups, and what to send the regulator when a broker ignores you.
-- **A broker registry anyone can check.** One data file per broker, each contact detail traced to the broker's own privacy page with the date it was verified.
+## Status
 
-The first country supported will be Australia. Australian law gives no general right to have data deleted, so the requests there ask brokers to stop using and disclosing your data for direct marketing, to name where they got it, and to give you access to or correct what they hold. The app will say plainly what each request can and cannot achieve.
+**Pre-alpha.** Version 0.1.0; no release has been published. Do not rely on it yet.
 
-Milestones are in [.planning/ROADMAP.md](.planning/ROADMAP.md).
+- It was built in milestones. Each one had a written brief with a runtime checklist, was built test-first, and was then checked by a verifier (who ran it) and a reviewer (who read it), with one round of fixes. The findings are in [.planning/reviews/](.planning/reviews/), and the detailed state of every part is in [.planning/STATE.md](.planning/STATE.md).
+- **No real person has used it end to end.** No request written by this app has been sent to a broker. Development never contacts a real company, and the tests use made-up people and made-up brokers.
 
-## What exists today
+What has been checked:
 
-| Part | State |
-|---|---|
-| Local storage | Working and tested: one SQLite file in the data directory, created when you set a passphrase |
-| Passphrase vault | Working and tested: passphrase and one-time recovery key, lock, auto-lock after 15 idle minutes (the key is dropped at the limit even if no request arrives), encrypted rows bound to their place in the database. If the setup page is reloaded before you confirm that you saved the recovery key, it says so and offers to delete the still-empty vault and start again. **Change passphrase** (Settings; tested in the browser, verified and reviewed once) asks for the current passphrase and the new one twice: the old one stops working, the recovery key keeps working, you stay unlocked, and nothing stored is rewritten. If you have forgotten the passphrase and unlocked with the recovery key, it asks for the recovery key again instead, and sets the new passphrase with that (M3c; verified and reviewed). The server remembers which of the two unlocked the session, in memory only. Unlocked with the passphrase, it always needs the current passphrase. Changing the passphrase does not change backups made earlier: one of those still opens with the passphrase it was made under, and Settings says so. **Make a new recovery key** (Settings; same status) asks for the passphrase and shows the new key once; the old key stops working. Until you confirm that a recovery key is saved, every screen says "Your recovery key was not saved", after a lock or a restart too, with a button to make a new one. Typing in the letter editor, the wizard or a profile card counts as activity; an open tab that cannot reach the app hides its content and waits instead of throwing away what you typed |
-| Local-only access | The server listens on 127.0.0.1, refuses requests addressed to any other host name, and refuses state-changing requests from another site, another port or another scheme. Every response carries a content security policy (scripts need a per-response nonce; no framing), `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. Styles still allow inline, because the toast library needs it. The upload of a backup file, which has no session to check, is the one address the server's front check does not cover (so that the upload is not copied into memory); it applies the same refusal of other host names, sites and ports itself, before it reads any of the upload, and sets the same headers (M3c). A page on another site can still make your browser push a large upload at any other address of the app: it is refused, but the server reads it off the connection to throw it away. Measured: over six such uploads of 50 MB the server's memory rose by about 90 to 120 MB and part of it stayed, though it was holding only about 10 MB of that once it had cleaned up (see `.planning/STATE.md`). So the milestone's own check for this (A-R6: a refused 50 MB upload must not make the server's memory grow by more than a few megabytes) **is met for the restore upload only. For every other address it is not met, and that part is put off to the next milestone (M4)** by the owner's decision (finding D1 in `.planning/reviews/M3c-findings.md`): it needs a check in front of the framework. The cost is memory on your own machine, caused by a page you have open; no data is exposed |
-| Profile | Working and tested. A first-run wizard (`/onboarding`) collects first, middle and last name, up to 5 former names, country and state or territory, up to 5 addresses (Australian state and four-digit postcode checked; any other country as free text), up to 3 phone numbers (stored in international form, for example `+61491570156`) and up to 3 email addresses, one of them the mailbox brokers reply to. The first screen's boxes switch on once the page has finished loading, so a name typed in that first instant is not lost; the letter and complaint editors, the form for recording a reply, the outcome box of the regulator's page and the other forms the page's scripts fill in do the same (M3c), and with JavaScript turned off each says that the app needs it. Nothing is stored until "Save profile". `/profile` then edits each section on its own. All of it is stored encrypted, as is every letter. Your country and state, how many of each detail you have, which brokers you wrote to, what kind of request each is and where it stands, the kind and date of each thing recorded about it (sent, acknowledged, refused, complaint sent and so on), the dates and the reference codes are **not** encrypted in the database file. Nor is the fact that you have marked a one-off action as done (see "Other things you can do"), or the moment that record was last changed: which action it was and the day you gave are encrypted, but the record's existence and its timestamp are readable. Letters, complaints, notes, your reasons and the outcome you want are. Only Australia can be chosen as the country you live in |
-| Household | **Several people in one vault** (M3c; verified and reviewed, and what they found is fixed as described here; the fixes were re-checked by both). A vault holds up to 8 people. "Add a person" (Settings) runs the same wizard for one more person, who gets a profile of their own: their own details, the brokers for where they live, their own requests, complaints and one-off actions. One person is active at a time; the header shows their first name and, when there is more than one person, a list to switch. The choice is kept in the server's memory for the session only: it is in no address, no cookie and no browser storage, and after every unlock the person who was added first is active. Every page and every action works on the active person's rows only, and this is enforced on the server in the database queries themselves: another person's request, complaint or regulator page answers "not found" when addressed directly, a form that sends another person's request ID changes nothing, and a tab left open on one person's page reads itself again when someone switches in another tab. **A page can write only for the person it showed** (fixed after the review, which found that it could not be relied on): every page carries a random mark of the person it was made for, every form sends it back, and the server saves nothing when the session has moved on to someone else since. The page then says "You switched to another person in this vault. This page was for someone else, so nothing was saved." and offers to reload. That covers a tab that has not yet noticed a switch (saving a name, marking a one-off action, preparing a request, removing a person) and a form left open across one; and when you switch in the same tab, whatever was open or half typed for the person before is closed, not carried over under the next person's name. The mark is a random value that names nobody and is gone when the vault locks. Choosing the person who is already shown changes nothing. The dashboard has "Everyone" beside the active person: the counts and the attention list across all people, each row with the person's first name and nothing else of them; opening a row switches to that person. **One passphrase opens everyone's details, so a household shares one trust boundary.** There is no separate passphrase for each person, a backup holds everyone's data, and the app says so in Settings and before a person is added. Readable in the database file about the household: how many people it holds, where each says they live, and which rows belong to the same person (by a random ID); names and every detail are encrypted. **Remove this person** (at the foot of a person's Profile page) removes the active person with everything of theirs after their first name is typed (capitals and spaces around it do not matter); the name is compared on the server, the removal is one transaction, nobody else's rows are touched, and the last person in a vault cannot be removed ("Delete everything" is for that). What is removed is overwritten **in the database file**. That is not everywhere a copy can be: while the removal ran, SQLite kept the old rows in a journal file beside the database and then deleted that file without overwriting it, so the disk's free space may still hold them until something else is written there; and **a backup you downloaded earlier still holds that person's rows**, readable with the passphrase it was made under. It tells no broker anything |
-| Broker registry | 72 files in `registry/brokers/`, checked by `npm run registry:check` (schema, file named after its slug, no slug used twice, no domain used twice within one country; also run in CI). One domain may appear in entries for different countries, because a company's contact details differ by country. **Thirteen are verified**, all Australian, each with its source page, the date it was read and how. Between them they give email addresses, postal addresses (some outside Australia) and web forms; six honour a correction request. Eight entries have a web form. For six of them the form's fields are recorded: Experian's list came from an automated fetch of its page, not from a person reading the form; Acxiom's, Apollo.io's, Domain's, LiveRamp's and RocketReach's were read from the forms by the project's owner on 1 December 2026, without typing or submitting anything. Lusha's and ZoomInfo's fields were not read. **59 are unverified**: the companies of the project's original US list, never checked against any company's site. An unverified entry holds a name, a site, a category and a country and nothing else. The schema refuses a channel, a note or any other detail on it, so no unchecked contact detail is in the repository. The Brokers page lists only verified entries for the country your profile says you live in. The unverified ones sit behind "Show unverified entries (59)", each as a name, country, site and category, with no way to prepare anything. A verified entry may also say which details the broker needs and how long it says it takes. **Since M3c the format can also say which kinds of request each channel takes** (`kinds`), carry a separate web form for each kind, a one-line note about a form (`form_note`), and form fields for a middle name, the country and an address in parts; the check refuses a kind the entry does not honour, a kind no channel takes, and two forms that could take the same kind. **Seven shipped entries use some of this**, added by the project's owner from the companies' own forms: Lusha and ZoomInfo each have a separate form for each kind of request, and Apollo.io has one to opt out and one to ask for access (a correction to Apollo.io goes by email), and each says which is which; Acxiom, Apollo.io, Domain, LiveRamp and RocketReach carry a note about their form; Acxiom's and LiveRamp's forms have the new kinds of field. The rest of the format is tested with two made-up brokers in `test-fixtures/` |
-| Requests | Three kinds, each offered only where the broker's entry says it honours it: stop direct marketing and name the source (Australian Privacy Principle 7), access (APP 12) and correction (APP 13). A kind can be prepared by each channel of the entry that takes it: a letter by email or post, or the broker's own web form (offered in that order: email, the form, post). **Not every channel is offered for every kind.** Three entries say which form takes which kind, and the app offers each form only for its own: Apollo.io has one form for stopping marketing and another for access, and a correction goes to it by email; Lusha and ZoomInfo have a form for each of the three kinds, beside their email (and, for ZoomInfo, postal) address. For the other entries no channel says which kinds it takes, so each of their channels is offered for every kind the entry honours: LiveRamp Australia (a form only) takes all three through its form, White Pages Australia (Thryv) takes access and correction by email, and Acxiom Australia takes stop-marketing and access by post or through its form. For those forms the app cannot promise that the company's form has an option for every kind. The prepare screen shows the limits the entry records. Before a request is drafted you choose the kind, the channel and which details it discloses: your first and last name and contact email always, and each address, phone number, other email address and former name only if you tick it. A middle name is in no letter. It is given to a web form only where the form's recorded fields say the form requires one, and the request's record then lists it; no shipped entry's form requires one today. A correction needs your own text of what is wrong: it goes into the letter, or for a web form is kept (encrypted) for you to copy into the form. The request records what was chosen, and a letter is stored with the list of details it carries. If you change your profile after a letter was written and before you send it, the draft says so and shows both sets of details: you can send the letter as it is, or have it written again with your current details (which loses any wording you changed, and says so first). Preparing the same broker and kind again opens the existing draft; a draft can be discarded. Letter wording was checked against the OAIC's published text of APP 7, 12 and 13 on 1 December 2026 and has not been reviewed by a lawyer; once you change a letter's body the app says so instead of repeating that it was checked. Tests that pin wording and behaviour also use two made-up brokers in `test-fixtures/` |
-| Sending | You send it yourself; the app never contacts a broker. For a letter: "Copy letter"; for email also "Download .eml" (an unsent message built in your browser, which mail apps should open as a draft: checked for its headers and content, **not** opened in a real mail app) and "Open in mail app". That button is a `mailto:` link that always carries the broker's address, and the subject unless the subject alone would make the link too long. It carries the letter too only while the whole encoded link is at most 1,800 characters, because mail apps cut longer links short. **The three letters as written are all longer than that**, so for them a line under the button says beforehand that the letter will be copied; pressing it copies the letter to the clipboard and then opens your mail app with the address and subject, for you to paste the letter in. If the copy fails it says so and does not open the mail app. In tests the link is read and a press on it recorded and stopped; it has **not** been followed into a real mail app. For a web form: the app shows the form's link, says in plain words what the request is for (with your correction text and a Copy button when it is a correction) and, beside each field the registry records, the detail you chose for it with a Copy button (the form's email field always gets your contact email; phone numbers are in international form, as in letters); you fill in and submit the form on the broker's site. A letter with nothing to read in it (spaces, or only invisible characters) cannot be saved or recorded as sent. Either way you then record the date, which may not be in the future or more than a year back. The date on a letter and the default sent date come from your browser, so a server in another time zone does not date them a day off |
-| Tracking | Working and tested in the browser; verified and reviewed, with the fixes re-checked. On a request you have sent you record what happened, each with a date and an optional note (stored encrypted): they acknowledged it, they asked you for something (and you dealt with it), they say it is done, they refused, or you close it. The server allows only the moves that make sense (nothing leaves "completed" or "closed"; a draft takes no reply), and the request's page shows every event in order. Dates run forward: nothing can be dated before the latest thing already recorded on the request (the same day is fine). "Correct the sent date" works while nothing later is recorded. A sent request keeps a sealed copy of the details it disclosed, so changing your profile does not change what the request says it gave the company. For a letter that copy is the list of details the letter was written with, so it says what the letter carried even if you changed your profile before sending it. Since M3c it also follows what you take out by hand: when you record the letter as sent, a detail the letter no longer carries is dropped from the record, and so from any later complaint. The rule was changed after the review, which found that it misjudged common edits (the change was re-checked by both). **Your name and contact email always stay on the record**: they say who sent the letter, which is signed by you and sent from that mailbox, however the text spells your name. An address stays when its first line (up to its first comma) and its postcode are both still in the letter (for an address with no postcode, that first part and its suburb or town): taking ", Australia" off the line, adding a comma or wrapping the address over several lines does not drop it; taking the street line out does. A phone number is matched on its digits, in the national or the international spelling; another email address on the address, whatever its capitals; a former name on its words in order, whatever the capitals and the kind of apostrophe or hyphen. Line breaks and capitals never matter. Two limits: a detail you type in yourself is in the kept letter but not on the list; and an address or a former name you took out stays on the record if it is also part of a longer one that is still in the letter (the same first line and postcode, or the same words inside a longer hyphenated name). And a second tab cannot save or send older wording: saving a draft and recording it as sent are refused when the request was changed somewhere else after the page was opened, with a message that says so and offers to reload; for a web form it is your details on the day you recorded the form as submitted (requests sent before this was added say that they show your details as they are now). A draft whose address no longer matches the registry shows both with "Use the current details"; a draft for a company that is no longer a verified entry cannot be recorded as sent. The dashboard counts drafts, waiting, "needs you" and finished, and lists what needs your attention, most urgent first: they asked for something; overdue or refused (prepare a complaint); complaint overdue (prepare the regulator's complaint); drafts; and last, companies to check again. "Overdue" is worked out in your browser with your device's date. **Check again later** (M3c; verified and reviewed): 180 days after the day a company said a request was done, the dashboard shows "Check {company} again", because brokers keep collecting and your details can come back. **The 180 days are this app's own choice, not a period set by any law**, and the app says so. The reminder offers "Prepare a new request", which makes an ordinary draft for the same company, the same kind of request and the same channel, with the details the earlier request really carried (a detail you took out of that letter by hand does not come back), linked to the earlier request and named on both timelines; and "Not needed", which is recorded on the request and puts the reminder away for good. If the company's entry no longer offers that kind of request that way, the app says so and points to the company's prepare form instead of writing anything. The request stays "completed" throughout |
-| Complaints | Working and tested in the browser; verified and reviewed, with the fixes re-checked. For a request that is overdue (30 days) or was refused, "Prepare a complaint to {company}" writes a complaint letter that is kept, encrypted, with the same request. It goes to the same recipient by the same channel as the request; for a request made through a web form it goes to the entry's email address, or else its postal address, and if the entry has neither the app says so and points to the company's privacy policy. Since M3c a complaint that has not been sent is checked against the registry like a draft request: if the entry's address has changed, the page shows both with "Use the current details", and if the company is no longer a verified entry or no longer takes requests that way, the complaint cannot be prepared or recorded as sent. It discloses exactly what the request disclosed, and when you record it as sent it keeps its own list the same way a letter does. It is always signed with your name and asks for the answer at your contact email: both are on every request's record (until the review's fix, a letter in which you had written your name another way lost the name from its record, and the app then refused to write a complaint or a new request for it). If the company has responded (a refusal, or an acknowledgement and then silence) you must say why that does not resolve your request, and the letter carries your words. It has the letter's tools (edit, copy, "Open in mail app", `.eml`) and "I've sent the complaint", which starts a second 30 days; the request's state does not change. The complaint cannot be dated before the request was overdue (or, for a refused request, before the refusal). A complaint that says no response came cannot be recorded as sent once you have recorded a reply, and since M3c neither can a complaint that answers a reply once you have recorded a later one: its page says a reply was recorded after it was written, no longer offers "I've sent the complaint", and offers to discard it and prepare a new one. Above the complaint the app says "This wording is based on the privacy complaint template the OAIC publishes (read on 1 December 2026). It is not legal advice.", with a link to the OAIC's page, and "You have changed the wording" once you edit it. **The complaint's wording is the project brief's. The project's owner read the OAIC's page on 1 December 2026 and wrote the wording from the privacy complaint template that page carries: it is based on that template and is not a copy of it. It has not been checked against the legislation or reviewed by a lawyer.** When the complaint's 30 days have passed, or the company refused it (a refusal dated on or after the complaint), "Prepare your OAIC complaint" opens a page of text under each thing the OAIC says a complaint must include (your name; contact details; the organisation; what happened and when, built from the timeline; your complaint and its response; reference numbers; action taken; the outcome you want, which you can change; the ABN, for you to add), each with a Copy button, plus "Copy everything", a text file made in your browser and a link to the OAIC's own form. The app lodges nothing: you paste and lodge it yourself, then record the date, and the request becomes "escalated". Before then that page does not exist. The OAIC's form and pages have **not** been opened by any test, and nobody has compared the headings with the live form |
-| Other things you can do | A page of one-off actions for the country you live in, from the rule pack, each with its link, the page it was read from and the date. Australia has one: the Do Not Call Register. You can note the day you did it. Which action and which day are stored encrypted; that such a note exists, and when it was last changed, can be read in the database file. The app only links there |
-| Backup and removal | "Download backup" gives a copy of the (encrypted) database file, with every person's data in it; "Delete everything" removes it. One person can be removed without the others: see "Household". **Restore** (tested in the browser; verified and reviewed, with the fix re-checked): the first screen of an install with no vault offers "Restore from a backup file". The file is checked before it becomes the vault (at most 50 MB; a SQLite file of exactly the size its own header gives, so a backup that lost part of its end or had anything added is refused; exactly the tables, indexes and trigger this app makes, at a version this build knows; passing the database's own integrity check; a usable key record) and a file that fails is refused with the reason and nothing is written. A restored vault is locked and opens with the passphrase, or recovery key, it had when the backup was made; changing either later does not change backups you already have. A backup is never restored over an existing vault: use "Delete everything" first. Since M3c the upload is read as it arrives and never held in memory, an upload that breaks off part-way leaves nothing behind, and a file whose header gives no usable size is called "not a vault made by this app" instead of "part of it is missing". The download is sent in pieces without a stated length (the framework removes it), so your browser cannot show how far it has got; a download that is cut off is still reported as failed. Every time the app opens the database file, restored or not, it does so with SQLite's defensive settings, and it refuses to start on a Node.js whose SQLite lacks them. If the stored content of one request cannot be opened (a damaged file), that request's page says so and that the rest of the vault is unaffected. Tried on macOS in Chromium only |
-| Health check | `GET /healthz` answers 200 `{"status":"ok"}` only when the data directory can be written, SQLite can create and read a database there and the registry files load; otherwise 503. It needs no session and says nothing about the vault. The checks run at most once in 30 seconds; requests in between get the last result |
-| Docker image | `Dockerfile` and `compose.yaml`. The CI job builds the image, runs it as a non-root user and checks `/healthz` (so: a writable `/data`, SQLite and the registry inside the container). That job has not run since it was changed to do so, and the full flow has **not** been driven inside a container, so treat Docker as untested for real use |
+- The whole path, from a new vault to the regulator's page, in automated browser tests in Chromium (on macOS, and on Ubuntu in CI). At the end of the last milestone there were 1,531 unit tests and 145 browser tests.
+- The wording of the three request letters, against the regulator's published text of APP 7, 12 and 13, on 1 December 2026. The regulator is the Office of the Australian Information Commissioner (OAIC).
+- The contact details of the thirteen brokers, each read from the company's own site on 1 December 2026.
+- That no detail of the made-up test people can be found in the database file, the server's log, any address or the browser's storage (scanned by the verifier).
+- The Docker image, in CI only: it builds, runs as a non-root user, answers the health check and refuses a request for another host name.
+- Node.js 24.15.0, the stated minimum, in CI only: a job builds the app on exactly that version, runs the unit tests and starts the server.
 
-## Run it
+What has not been checked:
 
-Requires Node.js 24.15 or later (the app uses Node's built-in SQLite). No environment variables or accounts are needed.
+- **Any browser other than Chromium.**
+- **A real mail app.** Nobody has followed the "Open in mail app" link into a mail app, or opened the downloaded `.eml` file in one.
+- **The wording, by a lawyer.** The letters were checked against published text, which is not the same thing. The complaint letter is based on the complaint template the OAIC publishes and is not a copy of it.
+- The OAIC's complaint form. No test opens it, and nobody has compared the app's headings with the live form.
+- The brokers' web forms beyond reading them once. No test opens a company's form.
+- The whole path inside a Docker container. Treat Docker as untested for real use.
+- Windows.
+- The browser tests on Node.js 24.15.0. They ran on 24.23 (on this project's own machine) and on the newest Node.js 24 (in CI).
+
+## Quick start
+
+You need a computer you trust, a current browser and either Node.js or Docker. The app needs JavaScript in the browser.
+
+### With Node.js
+
+Node.js 24.15 or later is required, because the app uses Node's built-in SQLite. On an older version the server refuses to start and says which version it needs.
 
 ```bash
+git clone https://github.com/0xLeathery/remove-me.git
+cd remove-me
 npm install
-npm run dev                       # development server
-npm run build && npm start        # or: the production build
+npm run build
+npm start
 ```
 
-Open http://localhost:3000. The server listens on this machine only (127.0.0.1).
+Then open http://127.0.0.1:3000.
 
-With Docker (untested so far, see the table above):
+- No environment variables and no `.env` file are needed.
+- http://localhost:3000 works too. Use the same one each time: the browser keeps the session for each name separately.
+- The server listens on this machine only (127.0.0.1).
+- Start the built app with `npm start`. It keeps the data folder beside the project, not inside the build folder, which the next build would delete. You can also run `node .next/standalone/server.js` yourself: it listens on 127.0.0.1 too, but you must set `REMOVE_ME_DATA_DIR` to a folder outside the build folder, or it refuses to start.
+- To use another port: `npm start -- --port 3001`.
+- **Your data** is one file, `data/remove-me.db`, in the folder you ran the command from. Set `REMOVE_ME_DATA_DIR` to keep it somewhere else.
+- **To stop:** press Ctrl+C. The key is held in memory only, so the vault is locked the next time you start.
+- **To update:** download a backup first (Settings), then:
 
 ```bash
+git pull
+npm install
+npm run build
+npm start
+```
+
+A vault made by an earlier version is brought up to date when it is opened.
+
+### With Docker
+
+```bash
+git clone https://github.com/0xLeathery/remove-me.git
+cd remove-me
 docker compose up --build
 ```
 
-The container is published on `127.0.0.1:3000` and keeps its data in the volume `remove-me-data`.
+Then open http://127.0.0.1:3000.
 
-Data is kept in `./data` unless `REMOVE_ME_DATA_DIR` names another directory. Start the production build with `npm start`, not with `node .next/standalone/server.js`: the script keeps the data directory outside the build folder, and the server refuses to start if the data directory would sit inside it. There is no way to reset a passphrase: without it or the recovery key, the data cannot be read.
+- The container's port is published on this machine's 127.0.0.1 only, so the app is not offered to your network.
+- **Your data** is in the Docker volume `remove-me-data`, mounted in the container at `/data`.
+- To run it in the background, add `--detach`.
+- **To stop:** press Ctrl+C, or run `docker compose down`. The volume is kept.
+- `docker compose down --volumes` deletes the volume, **and the vault with it**.
+- **To update:** download a backup first, then `git pull` and `docker compose up --build`. The volume is kept.
+- The compose file restarts the container with Docker until you stop it (`restart: unless-stopped`).
 
-| Variable | Purpose | Default |
+### Settings
+
+| Variable | What it does | Default |
 |---|---|---|
-| `REMOVE_ME_DATA_DIR` | Directory for the database file | `./data` |
-| `REMOVE_ME_ALLOWED_HOSTS` | Extra host names the server answers to, comma-separated, each optionally with a port (`nas.home.arpa`, `nas.home.arpa:8443`). An entry that can never match (a URL, a path, a wildcard) is reported when the server starts. Traffic is plain http, so only use this on a network you trust. Behind a reverse proxy that adds TLS, the proxy must send `X-Forwarded-Proto: https`, or saving anything is refused | none (loopback names only) |
-| `REMOVE_ME_IDLE_LOCK_SECONDS` | Idle time before the vault locks itself | `900` |
+| `REMOVE_ME_DATA_DIR` | The folder that holds the database file | `./data` (`/data` in Docker) |
+| `REMOVE_ME_IDLE_LOCK_SECONDS` | Idle time before the vault locks itself | `900` (15 minutes) |
+| `REMOVE_ME_ALLOWED_HOSTS` | Extra host names the server answers to, comma-separated, each with or without a port. Read [SECURITY.md](SECURITY.md) before you set it | none (loopback names only) |
+| `PORT` | The port the server listens on (`npm start -- --port` does the same) | `3000` |
+| `HOSTNAME` | The address the server listens on. Leave it alone outside Docker, and read [SECURITY.md](SECURITY.md) before you change it | `127.0.0.1` (`0.0.0.0` inside the Docker container) |
 
-```bash
-npm run typecheck   # TypeScript
-npm run lint        # ESLint
-npm run registry:check   # every registry file against its schema; no slug used twice, no domain twice in one country
-npm test            # unit tests (Vitest)
-npm run build       # production build
-npm run e2e         # builds, then end-to-end tests in Chromium (first: npx playwright install chromium)
-```
+### If it does not start
 
-## Layout
+- "No production build found. Run `npm run build` first." means what it says. `npm run build` itself fails if it cannot put the project's own server in place, so a half-finished build is never started.
+- On a Node.js older than 24.15 the server refuses to start and names the version it needs.
+- The server refuses to start when the data folder would be inside the build folder. Use `npm start`, or set `REMOVE_ME_DATA_DIR` to a folder outside it.
+- The server refuses to start on a Node.js whose built-in SQLite lacks the defensive settings the app needs.
+- `GET /healthz` answers 200 with `{"status":"ok"}` when the data folder can be written, SQLite works there and the broker files load, and 503 otherwise. It needs no passphrase and says nothing about the vault.
 
-```
-src/app/            pages (Next.js App Router)
-src/components/     UI components (shadcn/ui, onboarding wizard, profile cards, vault watch, brokers)
-src/proxy.ts        Host and Origin check on every request, and the security headers on every response
-                    (all but the restore upload, which applies both itself)
-src/instrumentation.ts   checks made once when the server starts
-src/lib/db/         SQLite adapter, schema migrations, repositories, backup and restore
-src/lib/vault/      passphrase vault: setup, unlock, lock, sessions, sealing, changing the passphrase and the recovery key
-src/lib/crypto/     AES-256-GCM encryption, with tests
-src/lib/security/   the Host and Origin rules and the response headers used by the proxy
-src/lib/profile/    the shapes of a person's details, phone and address formatting; the active person of a session,
-                    the handle that limits every read and write to that person's rows, the mark that ties a page
-                    to the person it showed, and removing a person
-src/lib/validation/ the rules for those details, shared by the forms and the server
-src/lib/registry/   loads and checks the registry files and serves brokers from them; keeps a copy of their names in the database
-src/lib/requests/   letter and complaint templates, reference codes, preparing a request, mail hand-offs, due dates,
-                    replies and the rules for what can follow what, the complaint to the organisation, the regulator's form,
-                    and the reminder to check a broker again
-registry/           one file per broker, one rule pack per legal regime
-test-fixtures/      made-up brokers for tests only (not real companies, never shipped)
-scripts/            build and start helpers, and the registry check
-Dockerfile, compose.yaml   container packaging (not yet verified)
-e2e/                end-to-end tests (Playwright)
-extras/             parked modules, outside the build (see extras/README.md)
-.planning/          project brief, roadmap and current state
-```
+Use over a network is not supported in this version. The app is served over plain http and is meant to be opened on the machine it runs on.
 
-## History
+## How it works
 
-The first version was designed as a multi-user cloud app (Supabase, Inngest, Resend, headless form filling). It was never run end to end, its submission paths could not work, and its encryption key was derived from data stored next to the ciphertext. That design is preserved at the git tag `pre-local-first`.
+This is the path a person takes.
 
-## Not legal advice
+1. **Set a passphrase and save the recovery key.** The first screen asks for a passphrase of at least 12 characters. It then shows a recovery key once. Write it down: there is no way to reset a passphrase, and without the passphrase or the recovery key the data cannot be read by anyone, you included.
+2. **Add yourself.** A short wizard asks for your name, any former names, your state or territory, your addresses, phone numbers and email addresses, and which mailbox brokers should reply to. Nothing is stored until you press "Save profile".
+3. **Add the others in your household.** Settings has "Add a person", for up to eight people in one vault. Each person has their own details, requests and records. The header says whose are on the screen and switches between them.
+4. **Pick a broker.** The Brokers page lists the checked companies for where you live. Each entry shows how the company takes requests, what you can ask it for, any limits, the date its details were read and a link to the page they were read from.
+5. **Prepare a request and choose what to disclose.** You choose the kind of request, the channel where there is a choice, and which of your details the company is given. Your first and last name and your contact email are always given. Every address, phone number, other email and former name is given only if you tick it. A correction needs your own words for what is wrong.
+6. **Send it yourself.** How depends on the channel:
+   - *A letter by email:* "Copy letter", "Open in mail app" or "Download .eml" (an unsent message that a mail app should open as a draft). The letters are too long for a mail link to carry, so "Open in mail app" copies the letter to the clipboard and opens your mail app with the address and subject filled in, for you to paste the letter.
+   - *A letter by post:* copy the letter, print it and post it.
+   - *The broker's own web form:* a guided page shows the form's link, what to ask for, and each field the form has with the detail you chose for it and a Copy button. You fill in and submit the form on the company's site.
 
-Nothing in this project is legal advice. The request wording follows the regulator's published text and guidance but has not been reviewed by a lawyer, and it may not fit your situation.
+   Then you press "I've sent it" or "I've submitted it" and give the date.
+7. **Record replies.** On a sent request you record what happened, each with a date and an optional note: they acknowledged it, they asked you for something, they say it is done, they refused, or you close it. The dashboard lists what needs your attention, most urgent first.
+8. **After 30 days, a complaint to the company.** A request that is still open 30 days after you sent it is overdue. For an overdue or refused request the app writes a complaint letter to the company, which you send the same way. The OAIC expects you to complain to the company first and to give it 30 days.
+9. **After 30 more, the regulator's form.** When the complaint's 30 days have passed, or the company refused it, the app lays out what the OAIC's complaint form asks for, filled in from your record, each part with a Copy button. You paste it into the OAIC's own form and lodge it yourself, then record the date.
+10. **A reminder 180 days after a request is done.** Brokers keep collecting, so your details can come back. 180 days after a company said a request was done, the dashboard suggests checking that company again. The 180 days are this app's own choice, not a period set by any law.
+
+There is also a page of one-off actions for your country. Australia has one: the Do Not Call Register. The app only links to it and lets you note the day you did it.
+
+## The brokers it knows
+
+Thirteen Australian entries are verified. Each was read from the company's own site on 1 December 2026, and each entry in [registry/brokers/](registry/brokers/) names the page it was read from. "Stop marketing" means the APP 7 request: stop using my details for direct marketing and name your source.
+
+| Broker | How it takes requests | What you can ask for |
+|---|---|---|
+| Acxiom Australia | Web form; post (to the United States) | Stop marketing, access |
+| Apollo.io | Email; one web form to stop marketing, another for access | Stop marketing, access, correction (correction by email only) |
+| ContactOut | Email | Stop marketing |
+| Cotality Australia (formerly CoreLogic) | Email | Stop marketing |
+| Domain and Allhomes (CoStar Group) | Email; web form | Access, correction |
+| Equifax Australia Marketing Services | Email; post | Stop marketing, access |
+| Experian Australia | Web form | Stop marketing |
+| LiveRamp Australia | Web form | Stop marketing, access, correction |
+| Lusha | Email; a web form for each kind of request | Stop marketing, access, correction |
+| Quantium | Email | Stop marketing, access |
+| RocketReach | Email; web form; post (to the United States) | Stop marketing |
+| White Pages Australia (Thryv) | Email | Access, correction |
+| ZoomInfo | A web form for each kind of request; email; post (to the United States) | Stop marketing, access, correction |
+
+Things to know about these entries:
+
+- Equifax's and Experian's entries cover marketing data only. Credit reporting information is outside them.
+- Lusha, Quantium and ZoomInfo are written to at an address the company gives as a general privacy contact, not as its stated address for requests. Lusha and ZoomInfo may answer a letter by pointing you to their form.
+- Five of these companies (Apollo.io, ContactOut, Lusha, RocketReach and ZoomInfo) describe no process specific to Australia in their privacy policies. Whether the Privacy Act 1988 applies to them depends on whether they carry on business in Australia, so they may answer under their own policy. Each entry says so.
+- The fields of the web forms are recorded for six of the eight companies that have one. Lusha's and ZoomInfo's were not read; for those the guided page lists your chosen details to copy. Experian's field list came from an automated fetch of its page, not from a person reading the form.
+
+The registry also holds 59 unverified names from the project's original US list: each is a name, a site, a category and a country, holds no contact details, sits behind "Show unverified entries (59)" and cannot be used to prepare anything.
+
+## Your data
+
+Everything is in one SQLite file, `remove-me.db`, in the data folder. The file is created readable by your user only.
+
+**Encrypted in the file:**
+
+- every person's names and former names;
+- every address, phone number and email address;
+- every letter and complaint, with the list of details it disclosed;
+- your correction text, your notes on replies, your reasons in a complaint and the outcome you want from the regulator;
+- which one-off action you marked as done, and the day you gave.
+
+**Not encrypted in the file** (anyone who can read the file can read these without the passphrase):
+
+- how many people the vault holds, and the country and state each says they live in;
+- which rows belong to the same person, by a random ID;
+- how many addresses, phone numbers, email addresses and former names each person has, and which email is the contact mailbox (not the address itself);
+- which brokers each person prepared a request for; the kind of each request, its channel, its state and its reference code;
+- the dates: when a request was sent and is due, when a complaint was sent and is due, and when rows were made and changed;
+- the kind and date of each thing recorded on a request (sent, acknowledged, refused, complaint sent, lodged with the regulator, a reminder answered), though not your note;
+- that one request was prepared from an earlier one;
+- that a person has a record of one-off actions, and when it was last changed;
+- whether a recovery key is still waiting to be confirmed as saved.
+
+**Locking.** The vault locks when you press Lock, after 15 minutes with no activity, and whenever the server stops. Typing in a letter, the wizard or a profile card counts as activity.
+
+**Passphrase and recovery key.** Settings has "Change passphrase" and "Make a new recovery key". Changing the passphrase asks for the current one; the old one stops working and the recovery key keeps working. If you forgot the passphrase, unlock with the recovery key ("Use your recovery key instead") and set a new passphrase with it. A new recovery key is shown once, and the old key stops working. Until you confirm that you saved a recovery key, every screen says it was not saved.
+
+**Backups.** Settings has "Download backup". It gives you a copy of the same encrypted file, named `remove-me-backup-` and the date, with every person's data in it. A backup opens with the passphrase, or the recovery key, that the vault had when the backup was made. Changing either later does not change backups you already have.
+
+**Restore.** An install with no vault offers "Restore from a backup file" on its first screen. The file is checked before it becomes the vault (at most 50 MB, whole, and exactly the shape this app makes), and a file that fails is refused with the reason. A backup is never restored over an existing vault: use "Delete everything" first.
+
+**Removing a person.** "Remove this person", at the foot of that person's Profile page, removes them with all their details, requests and records after you type their first name and the vault's passphrase (or the recovery key, if you unlocked with it). Nobody else's rows are touched, and the last person in a vault cannot be removed. What it leaves behind:
+
+- The removed rows are overwritten in the database file. While the removal ran, SQLite kept the old rows in a journal file beside the database and then deleted that file without overwriting it, so the disk's free space may still hold them for a while.
+- A backup you downloaded earlier still holds that person's data.
+- It tells no broker anything.
+
+**Delete everything.** Settings has "Delete everything". After you type the words "delete everything", it forgets the key, deletes the database file and takes you back to the first screen. Backups you downloaded are not touched.
+
+## Security in brief
+
+The full threat model is in [SECURITY.md](SECURITY.md). The short version:
+
+- **The file is encrypted with a key that only your passphrase or your recovery key can open.** The key is in the server's memory only while the vault is unlocked, and is dropped after 15 idle minutes or when the server stops.
+- **One passphrase opens everyone's details.** A household shares one trust boundary: anyone who can unlock the vault can read, change, add and remove every person in it.
+- **It listens on this machine only**, and refuses requests addressed to any other host name.
+- **A web page open in the same browser cannot read the app's pages, post its forms or put it in a frame.** The app refuses requests that change anything unless they come from its own pages, and the session cookie is not sent with requests from other sites.
+- **Requests are checked before the app reads them.** A request for another host name, a post from another site and any upload over 1 MB (50 MB for a backup being restored) are refused unread. This holds for `npm start` and Docker; `npm run dev` has only the checks inside the app.
+- **It does not protect you from your own machine.** Someone at your unlocked browser, another program running as you, or a browser extension can read what you can read.
+- **Not everything in the file is encrypted.** See the list above.
+- **The hand-offs leave the vault.** A letter you copy is on the clipboard until you copy something else, and a downloaded `.eml` or text file is an ordinary file.
+
+## Limits and known gaps
+
+- **Australia only**, and thirteen brokers.
+- **The app cannot promise that a company's form has an option for every kind of request.** Three entries (Apollo.io, Lusha, ZoomInfo) record which form takes which kind. For the others, each channel is offered for every kind the entry lists.
+- **The record of what a letter disclosed follows the letter, with limits.** A detail you take out of the letter by hand is dropped from the record. A detail you type in yourself is in the kept letter but not on the list, and a detail you change by even one character is dropped, not replaced. Your name and contact email always stay on the record, whatever you do to the text. An address counts as given when its first line, as you entered it on your profile, and its postcode are both in the letter; written another way ("3/7 Wattle Lane" for "Unit 3, 7 Wattle Lane") it counts as taken out. An address or former name you took out stays on the record if it is also part of a longer one that is still in the letter.
+- **For a web form, the record is what the guided page showed.** If your details changed after the page was opened, "I've submitted it" records nothing and asks you to reload the page.
+- **What is recorded cannot be undone.** A recorded reply cannot be changed or taken back, only followed by another. A sent request cannot be discarded, and a completed or closed one cannot be reopened.
+- **One complaint per request.** Once it is sent there is no second one, and its sent date cannot be corrected.
+- **A complaint is dated the day it is prepared.** If you send it days later, edit the date in the letter or prepare it again.
+- **A middle name is in no letter.** It is given to a web form only where the form requires one.
+- **"Overdue" uses your device's date.**
+- **Two people with the same first name look the same** in the person list, Settings and "Everyone". Open the profile to tell them apart.
+- **No limit on wrong passphrases** beyond the time each try takes.
+- **A tab left open on one person's page reloads itself** when another tab switches person, and loses what was typed there and not saved.
+- **The backup download has no stated length**, so your browser cannot show how far it has got. A download that is cut off is still reported as failed, and a cut file is refused on restore.
+- **Back and Forward do not ask** before you lose unsaved typing. Links, reloads, closing the tab and the Lock button do.
+- **Postal addresses for three companies are in the United States.**
+- **Not tried:** browsers other than Chromium, Windows, a real mail app, a screen reader.
+
+The roadmap is in [.planning/ROADMAP.md](.planning/ROADMAP.md). The first version of this project was designed as a cloud app and never ran; that design is kept at the git tag `pre-local-first`.
+
+## Contributing
+
+The most useful contribution is a broker entry read from the company's own site, or a report that a company changed its process. The rules and the file format are in [CONTRIBUTING.md](CONTRIBUTING.md). To report a security problem, see [SECURITY.md](SECURITY.md).
 
 ## Licence
 
 [MIT](LICENSE).
+
+## Not legal advice
+
+Nothing in this project is legal advice. The request letters were checked against the regulator's published text and the complaint is based on the regulator's published template, but no lawyer has reviewed any of the wording, and it may not fit your situation.
