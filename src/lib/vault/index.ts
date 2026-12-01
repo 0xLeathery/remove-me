@@ -31,15 +31,18 @@ import 'server-only'
 import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
 import {
+  chooseSessionPerson,
   createVault,
   lockVault,
   openSealed,
   seal,
+  sessionPerson,
   sessionTimeLeftMs,
   sessionUnlockedWith,
   unlockVault,
   vaultStatus,
   type SealedTable,
+  type SessionPerson,
   type UnlockMethod,
   type VaultStatus,
 } from './core'
@@ -61,7 +64,7 @@ export {
   replaceRecoveryKey,
   vaultExists,
 } from './core'
-export type { PassphraseProblem, RekeyFailure, SealedTable, UnlockMethod, VaultStatus } from './core'
+export type { PassphraseProblem, RekeyFailure, SealedTable, SessionPerson, UnlockMethod, VaultStatus } from './core'
 
 export const SESSION_COOKIE = 'rm_session'
 
@@ -124,6 +127,30 @@ export async function getSessionTimeLeftMs(): Promise<number | null> {
  */
 export async function getUnlockMethod(): Promise<UnlockMethod | null> {
   return sessionUnlockedWith(await readSessionToken())
+}
+
+/**
+ * Whose profile this browser's session works on (a profile's ID, or `null`
+ * for the first profile created) and the mark of that choice, or `null`
+ * when the vault is not unlocked for this request. The server keeps it in
+ * memory with the key; it is in no cookie, no URL and no file. Does not
+ * count as activity: call it after a guard.
+ *
+ * Pages and actions do not call this: they ask `src/lib/profile/guard.ts`
+ * for the active profile, which also checks that the profile exists.
+ */
+export async function getSessionPerson(): Promise<SessionPerson | null> {
+  return sessionPerson(await readSessionToken())
+}
+
+/**
+ * Chooses whose profile this browser's session works on from now. Call
+ * from a server action only, after checking that the profile exists.
+ *
+ * @returns false when the vault is not unlocked for this request
+ */
+export async function chooseProfile(profileId: string | null): Promise<boolean> {
+  return chooseSessionPerson(await readSessionToken(), profileId)
 }
 
 /**

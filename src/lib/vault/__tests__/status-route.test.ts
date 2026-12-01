@@ -31,7 +31,7 @@ vi.mock('next/navigation', () => ({
 }))
 
 import { GET } from '@/app/vault/status/route'
-import { getVaultStatus, lock, setUpVault } from '../index'
+import { chooseProfile, getVaultStatus, lock, setUpVault } from '../index'
 import { idleLimitMs, lockVault } from '../core'
 
 const PASSPHRASE = 'correct horse battery staple'
@@ -77,10 +77,24 @@ describe('GET /vault/status', () => {
     expect(cacheControl).toBe('no-store')
 
     const parsed = JSON.parse(body)
-    expect(Object.keys(parsed).sort()).toEqual(['idleRemainingMs', 'state'])
+    expect(Object.keys(parsed).sort()).toEqual(['idleRemainingMs', 'person', 'state'])
     expect(parsed.state).toBe('unlocked')
     expect(parsed.idleRemainingMs).toBeGreaterThan(idleLimitMs() - 5000)
     expect(parsed.idleRemainingMs).toBeLessThanOrEqual(idleLimitMs())
+  })
+
+  it('carries the mark of the choice of person, which changes with a switch and is not the profile', async () => {
+    await setUpVault(PASSPHRASE)
+    const before = JSON.parse((await answer()).body).person
+    expect(before).toMatch(/^[A-Za-z0-9_-]{16,}$/)
+    // Asking again changes nothing.
+    expect(JSON.parse((await answer()).body).person).toBe(before)
+
+    const profileId = '5b0d9a52-7f43-4d0e-8a5e-0a4be0a4f2a1'
+    expect(await chooseProfile(profileId)).toBe(true)
+    const after = (await answer()).body
+    expect(JSON.parse(after).person).not.toBe(before)
+    expect(after).not.toContain(profileId)
   })
 
   it('gives a caller without the session the same answer in every state', async () => {

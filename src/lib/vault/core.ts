@@ -119,6 +119,13 @@ interface UnlockedState {
   keyVersion: number
   /** How this session was unlocked. In memory only, gone with the lock. */
   unlockedWith: UnlockMethod
+  /**
+   * Whose profile this session works on: a profile's ID, or `null` for the
+   * first profile created. In memory only, gone with the lock.
+   */
+  activeProfileId: string | null
+  /** Changes with every choice of person. Says nothing about who was chosen. */
+  personMark: string
   /** SHA-256 of the session token. The token itself is only in the cookie. */
   sessionTokenHash: Buffer
   /** Time of the last request that presented the session token (ms). */
@@ -211,6 +218,11 @@ function scheduleIdleLock(state: UnlockedState, delayMs: number = idleLimitMs())
   state.idleTimer.unref()
 }
 
+/** A fresh, random mark for the session's choice of person. */
+function newPersonMark(): string {
+  return randomBytes(16).toString('base64url')
+}
+
 /** Starts a session on an unlocked key, replacing any earlier session. */
 function startSession(dek: CryptoKey, keyVersion: number, unlockedWith: UnlockMethod): string {
   const sessionToken = randomBytes(32).toString('base64url')
@@ -219,6 +231,9 @@ function startSession(dek: CryptoKey, keyVersion: number, unlockedWith: UnlockMe
     dek,
     keyVersion,
     unlockedWith,
+    // Every unlock starts from the first profile created.
+    activeProfileId: null,
+    personMark: newPersonMark(),
     sessionTokenHash: hashToken(sessionToken),
     lastActivity: Date.now(),
   }
@@ -425,6 +440,54 @@ export async function unlockVault(
 export function sessionUnlockedWith(sessionToken: string | undefined): UnlockMethod | null {
   if (sessionTimeLeftMs(sessionToken) === null) return null
   return store[SLOT]?.unlockedWith ?? null
+}
+
+/** Whose profile a session works on, and the mark of that choice. */
+export interface SessionPerson {
+  /** The profile chosen, or `null` when none was: the first profile created is then used. */
+  profileId: string | null
+  /**
+   * A random value that is made again with every choice (and every
+   * unlock). A page carries the mark it was rendered under; when the
+   * session's mark is another, the page shows someone the session no
+   * longer works on and must be read again. It is not derived from the
+   * profile and names nobody.
+   */
+  mark: string
+}
+
+/**
+ * Whose profile the session behind `sessionToken` works on, or `null` when
+ * the vault is not unlocked for that token.
+ *
+ * A household keeps several profiles in one vault and works on one at a
+ * time. Which one is kept here, in server memory beside the key, and
+ * nowhere else: not in the database, not in a cookie, not in a URL. Like
+ * `sessionTimeLeftMs` it does not count as activity, and a caller without
+ * the matching token learns nothing.
+ */
+export function sessionPerson(sessionToken: string | undefined): SessionPerson | null {
+  if (sessionTimeLeftMs(sessionToken) === null) return null
+  const state = store[SLOT]
+  return state ? { profileId: state.activeProfileId, mark: state.personMark } : null
+}
+
+/**
+ * Chooses whose profile the session works on from now (`null`: the first
+ * profile created) and gives the choice a new mark, also when the same
+ * person is chosen again. Whether there is such a profile is the caller's
+ * to check; a choice that names none falls back to the first profile
+ * (`src/lib/profile/active.ts`).
+ *
+ * @returns false, and nothing is changed, when the vault is not unlocked for that token
+ */
+export function chooseSessionPerson(sessionToken: string | undefined, profileId: string | null): boolean {
+  if (sessionTimeLeftMs(sessionToken) === null) return false
+  const state = store[SLOT]
+  if (!state) return false
+  state.activeProfileId = profileId
+  state.personMark = newPersonMark()
+  return true
 }
 
 /** Why a passphrase change or a new recovery key did not happen. Nothing was changed. */
