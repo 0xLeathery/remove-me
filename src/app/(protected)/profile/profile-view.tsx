@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect } from 'react'
 import { Loader2 } from 'lucide-react'
 import Link from 'next/link'
 import { Button } from '@/components/ui/button'
@@ -20,31 +20,42 @@ export function ProfileView() {
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
-  const fetchProfile = useCallback(async () => {
-    setIsLoading(true)
-    setError(null)
-
-    try {
-      const result = await loadProfile()
-      if (result.error) {
-        setError(result.error)
-      } else {
-        setProfile(result.profile)
-      }
-    } catch {
-      setError('Failed to load profile')
-    } finally {
-      setIsLoading(false)
-    }
-  }, [])
+  const [reloadKey, setReloadKey] = useState(0)
 
   useEffect(() => {
-    fetchProfile()
-  }, [fetchProfile])
+    let active = true
+
+    loadProfile()
+      .then((result) => {
+        if (!active) return
+        if (result.error) {
+          setError(result.error)
+        } else {
+          setError(null)
+          setProfile(result.profile)
+        }
+      })
+      .catch(() => {
+        if (active) setError('Failed to load profile')
+      })
+      .finally(() => {
+        if (active) setIsLoading(false)
+      })
+
+    return () => {
+      active = false
+    }
+  }, [reloadKey])
+
+  const handleRetry = () => {
+    setIsLoading(true)
+    setError(null)
+    setReloadKey((key) => key + 1)
+  }
 
   const handleUpdate = () => {
     // Refresh profile data after any edit
-    fetchProfile()
+    setReloadKey((key) => key + 1)
   }
 
   if (isLoading) {
@@ -63,7 +74,7 @@ export function ProfileView() {
       <div className="flex items-center justify-center min-h-[400px]">
         <div className="text-center">
           <p className="text-destructive">{error}</p>
-          <Button variant="outline" onClick={fetchProfile} className="mt-4">
+          <Button variant="outline" onClick={handleRetry} className="mt-4">
             Try Again
           </Button>
         </div>
