@@ -3,6 +3,7 @@
 import { useState, useTransition } from 'react'
 import { Loader2, Pencil } from 'lucide-react'
 import { createProfileAction } from '@/app/(app)/onboarding/actions'
+import { addPersonAction } from '@/app/(app)/people/actions'
 import {
   AddressList,
   EmailList,
@@ -50,7 +51,14 @@ function Section({
  * The last step: everything entered, and the one button that stores it.
  * Nothing has been saved before this point.
  */
-export function ReviewStep({ countries }: { countries: readonly CountryOption[] }) {
+export function ReviewStep({
+  countries,
+  adding,
+}: {
+  countries: readonly CountryOption[]
+  /** For "Add a person": how many people the vault held when the page was opened. */
+  adding?: { held: number }
+}) {
   const { entries, setStep, reset } = useWizardStore()
   const [saving, startTransition] = useTransition()
   const [problems, setProblems] = useState<string[]>([])
@@ -58,7 +66,8 @@ export function ReviewStep({ countries }: { countries: readonly CountryOption[] 
   const save = () => {
     setProblems([])
     startTransition(async () => {
-      const result = await createProfileAction(entries)
+      // The first profile of the vault, or one more person beside those it holds.
+      const result = adding ? await addPersonAction(entries, adding.held) : await createProfileAction(entries)
       if (result.ok) {
         // Saved: leave without the "unsaved entries" prompt, by a full page
         // load so that nothing typed into the wizard stays in the tab's memory.
@@ -77,7 +86,9 @@ export function ReviewStep({ countries }: { countries: readonly CountryOption[] 
       <div>
         <h2 className="text-lg font-semibold">Review and save</h2>
         <p className="text-muted-foreground text-sm">
-          Nothing has been saved yet. Check your details, then save them into the vault.
+          {adding
+            ? 'Nothing has been saved yet. Check these details, then save them into the vault as this person’s profile.'
+            : 'Nothing has been saved yet. Check your details, then save them into the vault.'}
         </p>
       </div>
 

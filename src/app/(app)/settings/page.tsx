@@ -1,5 +1,9 @@
-import { Download } from 'lucide-react'
+import Link from 'next/link'
+import { Download, UserPlus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { listProfiles } from '@/lib/db/repositories/profiles'
+import { getActiveProfile } from '@/lib/profile/guard'
+import { MAX_PROFILES } from '@/lib/profile/types'
 import { PASSPHRASE_MIN_LENGTH, getUnlockMethod, recoveryKeyPending, requireUnlocked } from '@/lib/vault'
 import { ChangePassphrase } from './change-passphrase'
 import { DeleteEverything } from './delete-everything'
@@ -8,7 +12,10 @@ import { NewRecoveryKey } from './new-recovery-key'
 export const metadata = { title: 'Settings | remove-me' }
 
 export default async function SettingsPage() {
-  await requireUnlocked()
+  const vault = await requireUnlocked()
+  // Everyone in the vault, by first name: the one screen besides the header and the dashboard that lists them.
+  const people = await listProfiles(vault)
+  const active = await getActiveProfile(vault)
   const keyNotSaved = recoveryKeyPending()
   // Someone who got in with the recovery key is asked for it again, not for a passphrase they may have forgotten.
   const withRecoveryKey = (await getUnlockMethod()) === 'recovery_key'
@@ -18,6 +25,49 @@ export default async function SettingsPage() {
       <h1 id="page-heading" className="text-2xl font-bold tracking-tight">
         Settings
       </h1>
+
+      {people.length > 0 && (
+        <section aria-labelledby="people-heading" className="mt-8 max-w-2xl rounded-xl border p-6">
+          <h2 id="people-heading" className="text-lg font-semibold">
+            People in this vault
+          </h2>
+          <p className="text-muted-foreground mt-2 text-sm">
+            A vault can hold up to {MAX_PROFILES} people of one household. Each has their own profile,
+            their own list of brokers for where they live, and their own requests and records. The
+            header shows whose are on the screen and switches between them.
+          </p>
+          <p data-testid="shared-vault-note" className="text-muted-foreground mt-2 text-sm">
+            <strong>One passphrase opens everyone’s details.</strong> There is no separate passphrase
+            for each person: anyone who can unlock this vault can read and change every person’s
+            profile and requests, and a backup holds everyone’s.
+          </p>
+          <ul data-testid="people-list" className="mt-4 space-y-1 text-sm">
+            {people.map((person) => (
+              <li key={person.id} data-testid="people-row">
+                <span className="font-medium">{person.firstName}</span>
+                {person.id === active?.id && <span className="text-muted-foreground"> (shown now)</span>}
+              </li>
+            ))}
+          </ul>
+          <p data-testid="people-count" className="text-muted-foreground mt-2 text-sm">
+            {people.length} of {MAX_PROFILES}.
+          </p>
+          {people.length < MAX_PROFILES ? (
+            <Button asChild variant="outline" className="mt-4">
+              <Link href="/people/new" prefetch={false}>
+                <UserPlus aria-hidden="true" />
+                Add a person
+              </Link>
+            </Button>
+          ) : (
+            <p className="mt-4 text-sm">The vault is full. Remove a person before adding another.</p>
+          )}
+          <p className="text-muted-foreground mt-4 text-sm">
+            To remove a person, switch to them in the header and use “Remove this person” at the foot
+            of their Profile page.
+          </p>
+        </section>
+      )}
 
       <section aria-labelledby="passphrase-heading" className="mt-8 max-w-2xl rounded-xl border p-6">
         <h2 id="passphrase-heading" className="text-lg font-semibold">
