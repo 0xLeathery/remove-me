@@ -24,11 +24,22 @@ export type RequestKind = z.infer<typeof requestKindSchema>
 /** Which of the person's details goes into a field of a broker's web form. */
 export const formFieldValueSchema = z.enum([
   'first_name',
+  /** Given only where the form requires it: a middle name is in no letter and no other request. */
+  'middle_name',
   'last_name',
   'full_name',
   'email',
   'phone',
+  /** A chosen address on one line. */
   'address',
+  /** The same address in the pieces some forms ask for one by one. */
+  'address_line1',
+  'address_line2',
+  'locality',
+  'region',
+  'postcode',
+  /** The name of the country the person lives in (the profile's, not an address's). */
+  'country',
   /** Nothing from the profile fits (a comments box, for example). */
   'none',
 ])
@@ -47,6 +58,29 @@ export type FormField = z.infer<typeof formFieldSchema>
 export const identifierNeedSchema = z.enum(['name', 'email', 'phone', 'address', 'date_of_birth'])
 export type IdentifierNeed = z.infer<typeof identifierNeedSchema>
 
+/**
+ * The kinds of request one channel takes: a subset of the entry's
+ * `honours`. Absent means every kind the entry honours. Some companies
+ * take each kind another way (one form to opt out, another to ask for
+ * access, an email address for corrections); an entry says so here, so
+ * that the app offers a channel only for the kinds it takes.
+ */
+const channelKinds = z
+  .array(requestKindSchema)
+  .min(1)
+  .refine((kinds) => new Set(kinds).size === kinds.length, 'List each kind once')
+  .optional()
+
+/**
+ * One sentence about a web form that the guided page shows beside its
+ * link (for example that the form asks which right is being exercised).
+ * Plain text: one line, no link, no markup.
+ */
+const formNote = text
+  .max(300, 'Keep the note to one sentence (300 characters at most)')
+  .refine((note) => !/[\r\n]/.test(note), 'The note is one line')
+  .refine((note) => !/https?:\/\/|www\.|[<>]|\]\(/i.test(note), 'The note is plain text: no link and no markup')
+
 export const channelSchema = z.discriminatedUnion('type', [
   z.strictObject({
     type: z.literal('web_form'),
@@ -57,18 +91,27 @@ export const channelSchema = z.discriminatedUnion('type', [
      * guided page says the fields are not recorded.
      */
     form_fields: z.array(formFieldSchema).min(1).optional(),
+    form_note: formNote.optional(),
+    kinds: channelKinds,
   }),
   z.strictObject({
     type: z.literal('post'),
     /** The postal address, one line per line, in any country. */
     address: text,
+    kinds: channelKinds,
   }),
   z.strictObject({
     type: z.literal('email'),
     address: z.email(),
+    kinds: channelKinds,
   }),
 ])
 export type Channel = z.infer<typeof channelSchema>
+
+/** Whether a channel takes a kind of request: it names the kind, or names none (and so takes every honoured kind). */
+export function channelTakes(channel: Pick<Channel, 'kinds'>, kind: string): boolean {
+  return channel.kinds === undefined || (channel.kinds as readonly string[]).includes(kind)
+}
 
 export const verificationSchema = z.discriminatedUnion('status', [
   z.strictObject({
@@ -153,6 +196,46 @@ const brokerFields = z
   .refine((entry) => entry.verification.status !== 'verified' || entry.honours.length > 0, {
     path: ['honours'],
     message: 'A verified entry must list at least one kind of request the broker honours',
+  })
+  // Which channel takes which kind (`kinds`). An entry with no channel has
+  // already been refused above, or is unverified and has none to check.
+  .superRefine((entry, context) => {
+    if (entry.channels.length === 0) return
+
+    // 1. A channel takes only kinds the entry honours.
+    entry.channels.forEach((channel, index) => {
+      for (const kind of channel.kinds ?? []) {
+        if (entry.honours.includes(kind)) continue
+        context.addIssue({
+          code: 'custom',
+          path: ['channels', index, 'kinds'],
+          message: `This channel takes \`${kind}\`, which the entry's \`honours\` does not list`,
+        })
+      }
+    })
+
+    for (const kind of entry.honours) {
+      const takers = entry.channels.map((channel, index) => ({ channel, index })).filter(({ channel }) => channelTakes(channel, kind))
+
+      // 2. Every kind the entry honours can go somewhere.
+      if (takers.length === 0) {
+        context.addIssue({
+          code: 'custom',
+          path: ['channels'],
+          message: `The entry honours \`${kind}\`, and no channel takes it: add it to a channel's \`kinds\`, or take it out of \`honours\``,
+        })
+      }
+
+      // 3. At most one web form for a kind, so the form offered is never the app's guess.
+      const forms = takers.filter(({ channel }) => channel.type === 'web_form')
+      for (const { index } of forms.slice(1)) {
+        context.addIssue({
+          code: 'custom',
+          path: ['channels', index],
+          message: `More than one web form could take \`${kind}\`: give each web form the \`kinds\` it takes, with no kind on two of them`,
+        })
+      }
+    }
   })
 
 /**

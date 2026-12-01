@@ -17,6 +17,9 @@
  * - `disclosedDetails` reads the chosen identifiers back with the values
  *   the profile has now: for a web-form draft, to put the person's details
  *   beside the form's fields.
+ * - `webFormDisclosure` is that plus what the form's own recorded fields
+ *   add (a required middle name, the country): what a web-form request
+ *   discloses, shown on its draft and sealed when it is submitted.
  * - `checkLetterDetails` tells a draft letter whose details the profile no
  *   longer gives, so the page can say so and offer to write it again.
  * - `disclosedRecord` is what a page shows.
@@ -29,10 +32,12 @@ import {
   type EmailIdentifier,
   type Identifier,
 } from '@/lib/db/repositories/identifiers'
+import { countryName } from '@/lib/countries'
 import { getProfileById, type Profile } from '@/lib/db/repositories/profiles'
 import type { DisclosedDetail, RequestRecord } from '@/lib/db/repositories/requests'
+import { splitJurisdiction } from '@/lib/jurisdictions'
 import { formatPhone } from '@/lib/profile/phone'
-import type { FormFieldValue } from '@/lib/registry'
+import { getBroker, webFormChannel, type FormField, type FormFieldValue } from '@/lib/registry'
 import type { UnlockedVault } from '@/lib/vault'
 import { requestName } from './name'
 
@@ -96,20 +101,93 @@ export async function disclosedDetails(
  * - A phone number is written in international form (`+61 491 570 156`),
  *   as letters write it: a broker's form may be run from another country,
  *   where a number written the local way would be read as one of theirs.
+ * - A chosen address is given whole (`address`) and in the pieces some
+ *   forms ask for one by one. With several addresses chosen, each piece
+ *   lists one value for each address that has it, in the same order.
+ * - `country` is the name of the country the person lives in (the
+ *   profile's own, which is also the law the request is made under).
+ * - `middle_name` is the profile's, when it has one. Whether it is shown
+ *   is the page's decision (`formExtras`): only where the form requires it.
  */
 export function formFieldValues(disclosed: Disclosed): Record<FormFieldValue, string[]> {
   const { profile, identifiers, contactEmail } = disclosed
+  const addresses = identifiers.filter((identifier) => identifier.kind === 'address')
+  const part = (pick: (address: (typeof addresses)[number]['address']) => string | undefined): string[] =>
+    addresses.map((identifier) => pick(identifier.address)?.trim() ?? '').filter((value) => value.length > 0)
+  const country = profile ? splitJurisdiction(profile.jurisdiction)?.country : undefined
+
   return {
     first_name: profile ? [profile.firstName] : [],
+    middle_name: profile?.middleName ? [profile.middleName] : [],
     last_name: profile ? [profile.lastName] : [],
     full_name: profile ? [requestName(profile)] : [],
     email: contactEmail ? [contactEmail] : [],
     phone: identifiers
       .filter((identifier) => identifier.kind === 'phone')
       .map((identifier) => formatPhone(identifier.value)),
-    address: identifiers.filter((identifier) => identifier.kind === 'address').map((identifier) => identifier.value),
+    address: addresses.map((identifier) => identifier.value),
+    address_line1: part((address) => address.line1),
+    address_line2: part((address) => address.line2),
+    locality: part((address) => address.locality),
+    region: part((address) => address.region),
+    postcode: part((address) => address.postcode),
+    country: country ? [countryName(country)] : [],
     none: [],
   }
+}
+
+/**
+ * What a form's own fields add to what a request discloses, beyond what
+ * was chosen for it:
+ *
+ * - `Middle name`: only when a field of the form asks for one **and
+ *   requires it**, and the profile has one. A middle name is in no letter
+ *   and no other request, so a form that merely offers a box for it does
+ *   not get it.
+ * - `Country`: when a field of the form asks for the country.
+ *
+ * Nothing for a form whose fields have not been recorded.
+ */
+export function formExtras(
+  disclosed: Pick<Disclosed, 'profile'>,
+  fields: readonly FormField[] | undefined
+): { middleName: string | null; country: string | null } {
+  const { profile } = disclosed
+  const asks = (value: FormFieldValue, mustBeRequired = false) =>
+    (fields ?? []).some((field) => field.value === value && (!mustBeRequired || field.required))
+  const country = profile ? splitJurisdiction(profile.jurisdiction)?.country : undefined
+  return {
+    middleName: asks('middle_name', true) && profile?.middleName ? profile.middleName : null,
+    country: asks('country') && country ? countryName(country) : null,
+  }
+}
+
+/**
+ * What a web-form request discloses, with the values the profile has now:
+ * the details chosen for it (`disclosedDetails`) and what the fields of
+ * the form for this kind of request add (`formExtras`), as the registry
+ * records that form today. This is the list a draft's page shows, and the
+ * list sealed with the request when the form is recorded as submitted.
+ *
+ * The form is the one for the request's kind (`webFormChannel`): an entry
+ * may have a form for each kind, with other fields.
+ */
+export async function webFormDisclosure(
+  vault: UnlockedVault,
+  request: Pick<RequestRecord, 'profileId' | 'letter' | 'brokerSlug' | 'kind'>
+): Promise<Disclosed> {
+  const disclosed = await disclosedDetails(vault, request)
+  const broker = getBroker(request.brokerSlug)
+  const form = broker ? webFormChannel(broker, request.kind) : null
+  const extras = formExtras(disclosed, form?.form_fields)
+
+  const list = [...disclosed.list]
+  if (extras.middleName) {
+    const afterName = list.findIndex((detail) => detail.label === 'Name') + 1
+    list.splice(afterName, 0, { label: 'Middle name', value: extras.middleName })
+  }
+  if (extras.country) list.push({ label: 'Country', value: extras.country })
+  return { ...disclosed, list }
 }
 
 /** What a letter gives the broker: the list the template is given, and the two values it also uses in its text. */
@@ -241,9 +319,11 @@ export interface DisclosedRecord {
 /** What a request's page says the request discloses (or disclosed). */
 export async function disclosedRecord(
   vault: UnlockedVault,
-  request: Pick<RequestRecord, 'profileId' | 'letter'>
+  request: Pick<RequestRecord, 'profileId' | 'letter' | 'channel' | 'brokerSlug' | 'kind'>
 ): Promise<DisclosedRecord> {
   if (request.letter.disclosed) return { list: request.letter.disclosed, sealed: true, missing: 0 }
-  const now = await disclosedDetails(vault, request)
+  // A web form: with what its recorded fields add. A letter with no sealed list: the chosen details.
+  const now =
+    request.channel === 'web_form' ? await webFormDisclosure(vault, request) : await disclosedDetails(vault, request)
   return { list: now.list, sealed: false, missing: now.missing }
 }

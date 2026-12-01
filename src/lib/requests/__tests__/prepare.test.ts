@@ -20,7 +20,7 @@ import { createProfile, updateProfileName, type Profile } from '@/lib/db/reposit
 import { changeRequest, getRequest, listRequestSummaries } from '@/lib/db/repositories/requests'
 import { getBroker, getRegistry, getRulePack, isVerified } from '@/lib/registry'
 import { loadRegistry } from '@/lib/registry/load'
-import { FIXTURE_BROKER, useFixtureRegistry, type FixtureRegistry } from '@/test-support/registry'
+import { FIXTURE_BROKER, FIXTURE_FORMS, useFixtureRegistry, type FixtureRegistry } from '@/test-support/registry'
 import { markSent, prepareRequest, requestOptions, rewriteLetter, saveDraft, type PrepareInput } from '../prepare'
 import { REF_PATTERN } from '../ref'
 import { auApp12 } from '../templates/au-app12'
@@ -126,6 +126,24 @@ describe('requestOptions', () => {
     expect(requestOptions(honoursOne, rules())).toEqual([
       { kind: 'access', legalBasis: 'APP 12', channels: ['email', 'web_form', 'post'] },
     ])
+  })
+
+  it('offers a channel only for the kinds it takes: a form that takes stop-marketing alone is never offered for access', () => {
+    expect(requestOptions(getBroker(FIXTURE_FORMS.slug)!, rules())).toEqual([
+      // Only through its opt-out form.
+      { kind: 'stop_marketing', legalBasis: 'APP 7', channels: ['web_form'] },
+      // By email or post, and never through a form.
+      { kind: 'access', legalBasis: 'APP 12', channels: ['email', 'post'] },
+      // By email, or through its second form.
+      { kind: 'correction', legalBasis: 'APP 13', channels: ['email', 'web_form'] },
+    ])
+  })
+
+  it('does not offer a kind that no channel takes', () => {
+    const entry = getRegistry().brokers.find((broker) => broker.slug === FIXTURE_FORMS.slug)!
+    // As an edited file would have it: nothing takes access any more.
+    entry.channels = entry.channels.filter((channel) => channel.type === 'web_form')
+    expect(requestOptions(entry, rules()).map((option) => option.kind)).toEqual(['stop_marketing', 'correction'])
   })
 
   it('offers nothing for an entry nobody has checked', () => {
@@ -518,6 +536,47 @@ describe('prepareRequest', () => {
     expect(second.result).toMatchObject({ reopened: false })
     expect(second.result.id).not.toBe(first.result.id)
     expect(second.request.refToken).not.toBe(first.request.refToken)
+  })
+
+  it('prepares a kind only by a channel that takes it, whatever the form sends', async () => {
+    await fullProfile()
+    const forms = (overrides: Partial<PrepareInput>) => prepareRequest(vault, input({ brokerSlug: FIXTURE_FORMS.slug, ...overrides }))
+
+    // Access: never through a form, though the entry has two.
+    expect(await forms({ kind: 'access', channel: 'web_form' })).toEqual({ ok: false, reason: 'channel_not_offered' })
+    expect(await forms({ kind: 'access', channel: undefined })).toEqual({ ok: false, reason: 'channel_required' })
+    // Stop marketing: not by email or post, which take other kinds only.
+    expect(await forms({ kind: 'stop_marketing', channel: 'email' })).toEqual({ ok: false, reason: 'channel_not_offered' })
+    expect(await forms({ kind: 'stop_marketing', channel: 'post' })).toEqual({ ok: false, reason: 'channel_not_offered' })
+    // Correction: not by post.
+    expect(await forms({ kind: 'correction', channel: 'post', correction: CORRECTION })).toEqual({
+      ok: false,
+      reason: 'channel_not_offered',
+    })
+    expect(listRequestSummaries()).toEqual([])
+  })
+
+  it('takes each kind to the form that is for it, when an entry has more than one form', async () => {
+    await fullProfile()
+    // The one way stop-marketing goes: no channel needs to be named.
+    const optOut = await prepared({ brokerSlug: FIXTURE_FORMS.slug, kind: 'stop_marketing', channel: undefined })
+    expect(optOut.request).toMatchObject({ channel: 'web_form', kind: 'stop_marketing' })
+    expect(optOut.request.letter.recipient).toEqual({ name: FIXTURE_FORMS.name, formUrl: FIXTURE_FORMS.optOutUrl })
+
+    const correction = await prepared({
+      brokerSlug: FIXTURE_FORMS.slug,
+      kind: 'correction',
+      channel: 'web_form',
+      correction: CORRECTION,
+    })
+    expect(correction.request.letter.recipient).toEqual({ name: FIXTURE_FORMS.name, formUrl: FIXTURE_FORMS.correctUrl })
+
+    const access = await prepared({ brokerSlug: FIXTURE_FORMS.slug, kind: 'access', channel: 'post' })
+    expect(access.request.letter.recipient).toEqual({
+      name: FIXTURE_FORMS.legalName,
+      postalAddress: FIXTURE_FORMS.postalAddress,
+    })
+    expect(access.request.letter.body).toContain('PO Box 99\nSydney NSW 2000\n\nDear Privacy Officer,')
   })
 
   it('refuses an unknown broker', async () => {

@@ -30,7 +30,7 @@ import {
 } from '@/lib/registry'
 import type { UnlockedVault } from '@/lib/vault'
 import { stillDisclosed } from './as-sent'
-import { checkLetterDetails, currentLetterDisclosure, disclosedDetails, letterDisclosure } from './disclosed'
+import { checkLetterDetails, currentLetterDisclosure, letterDisclosure, webFormDisclosure } from './disclosed'
 import { dueDate } from './due'
 import { hasVisibleText } from './letter-text'
 import { CORRECTION_MAX_LENGTH } from './limits'
@@ -77,18 +77,16 @@ function isOfferedKind(kind: string): kind is OfferedKind {
  * honours that the app has a letter for, with the channels it can go by.
  * Empty for an entry nobody has checked.
  *
- * Every channel of the entry takes every kind the entry honours: a letter
- * by email or post, and the broker's own web form where it has one. So each
- * kind the Brokers page lists can be prepared by at least one channel.
- * Channels are listed in `CHANNEL_ORDER`.
+ * A kind is offered by the channels that take it: a letter by email or
+ * post, and the broker's own web form for that kind. A channel of the
+ * entry that names the kinds it takes (`kinds`) is offered for those kinds
+ * only; one that names none takes every kind the entry honours. The
+ * registry check makes sure every honoured kind is taken by some channel,
+ * so each kind the Brokers page lists can be prepared. Channels are listed
+ * in `CHANNEL_ORDER`.
  */
 export function requestOptions(broker: BrokerEntry, rules: RulePack): KindOption[] {
   if (!isVerified(broker)) return []
-
-  const offered = new Set<RequestChannel>(letterChannels(broker).map((channel) => channel.type))
-  if (webFormChannel(broker)) offered.add('web_form')
-  // The first one listed is what the prepare form has selected to begin with.
-  const channels = CHANNEL_ORDER.filter((channel) => offered.has(channel))
 
   const options: KindOption[] = []
   for (const kind of OFFERED_KINDS) {
@@ -97,7 +95,11 @@ export function requestOptions(broker: BrokerEntry, rules: RulePack): KindOption
     const template = templateId ? getTemplate(templateId) : null
     if (!template) continue
 
-    if (channels.length > 0) options.push({ kind, legalBasis: template.legalBasis, channels: [...channels] })
+    const offered = new Set<RequestChannel>(letterChannels(broker, kind).map((channel) => channel.type))
+    if (webFormChannel(broker, kind)) offered.add('web_form')
+    // The first one listed is what the prepare form has selected to begin with.
+    const channels = CHANNEL_ORDER.filter((channel) => offered.has(channel))
+    if (channels.length > 0) options.push({ kind, legalBasis: template.legalBasis, channels })
   }
   return options
 }
@@ -210,7 +212,8 @@ export async function prepareRequest(vault: UnlockedVault, input: PrepareInput):
   const common = { profileId: profile.id, brokerSlug: broker.slug, kind, refToken: ref }
 
   if (channelType === 'web_form') {
-    const form = webFormChannel(broker)
+    // The form for this kind of request: an entry may have one for each.
+    const form = webFormChannel(broker, kind)
     if (!form) return { ok: false, reason: 'channel_not_offered' }
     const letter: RequestLetter = {
       recipient: { name: broker.name, formUrl: form.url },
@@ -231,7 +234,7 @@ export async function prepareRequest(vault: UnlockedVault, input: PrepareInput):
     return { ok: true, id: draft.id, reopened: !draft.created }
   }
 
-  const channel = letterChannels(broker).find((candidate) => candidate.type === channelType)
+  const channel = letterChannels(broker, kind).find((candidate) => candidate.type === channelType)
   const templateId = rules.templates[kind]
   const template = templateId ? getTemplate(templateId) : null
   if (!channel || !template) return { ok: false, reason: 'channel_not_offered' }
@@ -390,7 +393,7 @@ export async function markSent(
   // written with. A web form: the values the person copies today.
   const disclosed = hasLetter
     ? request.letter.disclosed && stillDisclosed(`${subject}\n${body}`, request.letter.disclosed)
-    : (await disclosedDetails(vault, request)).list
+    : (await webFormDisclosure(vault, request)).list
 
   const done = await markRequestSent(vault, request, {
     sentAt: input.sentDate,

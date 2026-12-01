@@ -9,7 +9,14 @@ import {
 } from '@/lib/db/repositories/identifiers'
 import { createProfile, updateProfileName } from '@/lib/db/repositories/profiles'
 import { changeRequest, getRequest, type RequestRecord } from '@/lib/db/repositories/requests'
-import { checkLetterDetails, disclosedDetails, disclosedRecord, formFieldValues } from '../disclosed'
+import { useFixtureRegistry, FIXTURE_FORMS } from '@/test-support/registry'
+import {
+  checkLetterDetails,
+  disclosedDetails,
+  disclosedRecord,
+  formFieldValues,
+  webFormDisclosure,
+} from '../disclosed'
 import { markSent, prepareRequest } from '../prepare'
 
 let test: TestVault
@@ -331,8 +338,37 @@ describe('formFieldValues', () => {
       // In international form, as letters write it: a form may be run from another country.
       phone: ['+61 491 570 156'],
       address: ['12 Banksia Street, Paddington QLD 4064, Australia'],
+      // The same address in the pieces some forms ask for one by one.
+      address_line1: ['12 Banksia Street'],
+      address_line2: [],
+      locality: ['Paddington'],
+      region: ['QLD'],
+      postcode: ['4064'],
+      // The persona has no middle name. The country is the one they live in.
+      middle_name: [],
+      country: ['Australia'],
       none: [],
     })
+  })
+
+  it('gives a middle name when the profile has one, and each chosen address its own parts', async () => {
+    await updateProfileName(vault, profileId, { firstName: 'Zebediah', middleName: 'Ignatius', lastName: 'Quartermaine' })
+    await replaceAddresses(vault, profileId, [
+      { ...PERSONA.address, id: details.addresses[0].id },
+      { line1: 'Unit 3', line2: '7 Wattle Lane', locality: 'Newtown', region: 'NSW', postcode: '2042', country: 'AU', label: 'previous' },
+    ])
+    const addresses = (await listProfileDetails(vault, profileId)).addresses
+    const made = await request('experian-au', addresses.map((address) => address.id))
+
+    const values = formFieldValues(await disclosedDetails(vault, made))
+    expect(values.middle_name).toEqual(['Ignatius'])
+    expect(values.address_line1).toEqual(['12 Banksia Street', 'Unit 3'])
+    expect(values.address_line2).toEqual(['7 Wattle Lane'])
+    expect(values.locality).toEqual(['Paddington', 'Newtown'])
+    expect(values.region).toEqual(['QLD', 'NSW'])
+    expect(values.postcode).toEqual(['4064', '2042'])
+    // Still never part of the name a request gives.
+    expect(values.full_name).toEqual(['Zebediah Quartermaine'])
   })
 
   it('has nothing for a phone or an address that was not ticked', async () => {
@@ -349,5 +385,90 @@ describe('formFieldValues', () => {
 
     const values = formFieldValues(await disclosedDetails(vault, made))
     expect(values.email).toEqual([NEW_CONTACT])
+  })
+})
+
+describe('webFormDisclosure: what a form with recorded fields is given', () => {
+  let fixture: ReturnType<typeof useFixtureRegistry>
+
+  beforeEach(() => {
+    fixture = useFixtureRegistry()
+  })
+
+  afterEach(() => {
+    fixture.cleanup()
+  })
+
+  async function optOut(identifierIds: string[] = []): Promise<RequestRecord> {
+    const result = await prepareRequest(vault, {
+      brokerSlug: FIXTURE_FORMS.slug,
+      kind: 'stop_marketing',
+      identifierIds,
+      today: '2026-12-01',
+    })
+    if (!result.ok) throw new Error(result.reason)
+    return (await getRequest(vault, result.id))!
+  }
+
+  it('adds the country a form asks for, and nothing for a middle name the profile does not have', async () => {
+    const disclosed = await webFormDisclosure(vault, await optOut())
+    expect(disclosed.list).toEqual([
+      { label: 'Name', value: 'Zebediah Quartermaine' },
+      { label: 'Email', value: PERSONA.email },
+      { label: 'Country', value: 'Australia' },
+    ])
+  })
+
+  it('adds the middle name only because this form requires one', async () => {
+    await updateProfileName(vault, profileId, { firstName: 'Zebediah', middleName: 'Ignatius', lastName: 'Quartermaine' })
+    const request = await optOut([details.addresses[0].id])
+    expect((await webFormDisclosure(vault, request)).list).toEqual([
+      { label: 'Name', value: 'Zebediah Quartermaine' },
+      { label: 'Middle name', value: 'Ignatius' },
+      { label: 'Email', value: PERSONA.email },
+      { label: 'Address', value: '12 Banksia Street, Paddington QLD 4064, Australia' },
+      { label: 'Country', value: 'Australia' },
+    ])
+
+    // Not required: the middle name stays out, of the page and of the record.
+    const entry = (await import('@/lib/registry')).getRegistry().brokers.find((broker) => broker.slug === FIXTURE_FORMS.slug)!
+    for (const channel of entry.channels) {
+      if (channel.type !== 'web_form') continue
+      channel.form_fields = channel.form_fields?.map((field) => (field.value === 'middle_name' ? { ...field, required: false } : field))
+    }
+    expect((await webFormDisclosure(vault, request)).list.map((detail) => detail.label)).toEqual(['Name', 'Email', 'Address', 'Country'])
+  })
+
+  it('is what the record holds once the form is recorded as submitted', async () => {
+    await updateProfileName(vault, profileId, { firstName: 'Zebediah', middleName: 'Ignatius', lastName: 'Quartermaine' })
+    const request = await optOut()
+    // The draft's page shows the same list before it is submitted.
+    expect((await disclosedRecord(vault, request)).list.map((detail) => detail.label)).toEqual(['Name', 'Middle name', 'Email', 'Country'])
+
+    await markSent(vault, request.id, { sentDate: '2026-12-01' }, { today: '2026-12-01', serverToday: '2026-12-01' })
+    expect((await getRequest(vault, request.id))?.letter.disclosed).toEqual([
+      { label: 'Name', value: 'Zebediah Quartermaine' },
+      { label: 'Middle name', value: 'Ignatius' },
+      { label: 'Email', value: PERSONA.email },
+      { label: 'Country', value: 'Australia' },
+    ])
+  })
+
+  it('adds nothing for a form whose fields are not recorded, or that asks for neither', async () => {
+    await updateProfileName(vault, profileId, { firstName: 'Zebediah', middleName: 'Ignatius', lastName: 'Quartermaine' })
+    // Experian's recorded fields ask for no middle name and no country.
+    const experian = await request('experian-au', [])
+    expect((await webFormDisclosure(vault, experian)).list.map((detail) => detail.label)).toEqual(['Name', 'Email'])
+    // The correction form of the made-up broker has no recorded fields.
+    const result = await prepareRequest(vault, {
+      brokerSlug: FIXTURE_FORMS.slug,
+      kind: 'correction',
+      channel: 'web_form',
+      correction: 'The street number should be 12.',
+      today: '2026-12-01',
+    })
+    if (!result.ok) throw new Error(result.reason)
+    const correction = (await getRequest(vault, result.id))!
+    expect((await webFormDisclosure(vault, correction)).list.map((detail) => detail.label)).toEqual(['Name', 'Email'])
   })
 })

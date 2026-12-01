@@ -113,6 +113,33 @@ describe('web-form fields', () => {
     expect(channel.form_fields?.every((field) => field.required === false)).toBe(true)
   })
 
+  it('knows the parts a form may ask for one by one: a middle name, the country, and the address in pieces', () => {
+    const form_fields = [
+      { label: 'Middle name', value: 'middle_name' },
+      { label: 'Country', value: 'country', required: true },
+      { label: 'Street address', value: 'address_line1', required: true },
+      { label: 'Apartment or unit', value: 'address_line2' },
+      { label: 'Suburb', value: 'locality', required: true },
+      { label: 'State', value: 'region' },
+      { label: 'Postcode', value: 'postcode' },
+      { label: 'Whole address', value: 'address' },
+    ]
+    const parsed = brokerSchema.safeParse({
+      ...broker,
+      channels: [{ type: 'web_form', url: 'https://example.test/opt-out', form_fields }],
+    })
+    expect(parsed.success).toBe(true)
+    for (const value of ['date_of_birth', 'street', 'state', 'zip']) {
+      expect(
+        brokerSchema.safeParse({
+          ...broker,
+          channels: [{ type: 'web_form', url: 'https://example.test/opt-out', form_fields: [{ label: 'X', value }] }],
+        }).success,
+        value
+      ).toBe(false)
+    }
+  })
+
   it('lets a web form be listed before its fields have been read', () => {
     const parsed = brokerSchema.parse(form())
     const channel = parsed.channels[0]
@@ -126,6 +153,119 @@ describe('web-form fields', () => {
     expect(brokerSchema.safeParse(form([{ label: 'Tax file number', value: 'tfn' }])).success).toBe(false)
     expect(brokerSchema.safeParse(form([{ label: 'Email', value: 'email', prefill: 'x' }])).success).toBe(false)
     expect(brokerSchema.safeParse(form([{ label: 'Email', value: 'email', required: 'yes' }])).success).toBe(false)
+  })
+})
+
+describe('which kinds of request a channel takes', () => {
+  const honours = ['stop_marketing', 'access', 'correction']
+  const optOut = { type: 'web_form', url: 'https://example.test/opt-out', kinds: ['stop_marketing'] }
+  const email = { type: 'email', address: 'privacy@example.test', kinds: ['access', 'correction'] }
+  const post = { type: 'post', address: 'PO Box 1', kinds: ['access'] }
+  const parse = (channels: unknown[], kinds: string[] = honours) => brokerSchema.safeParse({ ...broker, honours: kinds, channels })
+  const messages = (channels: unknown[], kinds: string[] = honours) => {
+    const result = parse(channels, kinds)
+    return result.success ? [] : result.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`)
+  }
+
+  it('lets any channel say which of the kinds the entry honours it takes', () => {
+    const parsed = parse([optOut, email, post])
+    expect(parsed.success).toBe(true)
+    expect(parsed.data?.channels.map((channel) => channel.kinds)).toEqual([['stop_marketing'], ['access', 'correction'], ['access']])
+  })
+
+  it('takes a channel that names none to take every kind the entry honours, as before', () => {
+    const parsed = parse([{ type: 'email', address: 'privacy@example.test' }])
+    expect(parsed.success).toBe(true)
+    expect(parsed.data?.channels[0].kinds).toBeUndefined()
+  })
+
+  it('refuses a kind the entry does not honour, a kind it does not know, an empty list and the same kind twice', () => {
+    expect(messages([optOut, { ...email, kinds: ['access'] }], ['stop_marketing'])).toEqual([
+      expect.stringMatching(/^channels\.1\.kinds: .*access.*honours/),
+    ])
+    expect(parse([{ ...optOut, kinds: ['deletion'] }, email]).success).toBe(false)
+    expect(parse([{ ...optOut, kinds: [] }, email]).success).toBe(false)
+    expect(parse([{ ...optOut, kinds: ['stop_marketing', 'stop_marketing'] }, email]).success).toBe(false)
+  })
+
+  it('refuses an entry where a kind it honours is taken by no channel', () => {
+    // Nothing takes a correction.
+    expect(messages([optOut, post])).toEqual([expect.stringMatching(/^channels: .*correction.*no channel/)])
+    // `source` counts too when the entry lists it.
+    expect(messages([{ ...optOut, kinds: ['stop_marketing'] }], ['stop_marketing', 'source'])).toEqual([
+      expect.stringMatching(/^channels: .*source.*no channel/),
+    ])
+    expect(parse([{ ...optOut, kinds: ['stop_marketing', 'source'] }], ['stop_marketing', 'source']).success).toBe(true)
+  })
+
+  it('lets an entry carry several web forms when each kind has one form at most', () => {
+    const access = { type: 'web_form', url: 'https://example.test/access', kinds: ['access'] }
+    const correct = { type: 'web_form', url: 'https://example.test/correct', kinds: ['correction'] }
+    expect(parse([optOut, access, correct]).success).toBe(true)
+    // One form for two kinds, another for the third.
+    expect(parse([{ ...optOut, kinds: ['stop_marketing', 'access'] }, correct]).success).toBe(true)
+  })
+
+  it('refuses two web forms that could both take the same kind: the choice must never be the app\'s', () => {
+    const other = { type: 'web_form', url: 'https://example.test/other' }
+    // Two that name no kinds both take everything.
+    expect(messages([{ type: 'web_form', url: 'https://example.test/opt-out' }, other])).toEqual(
+      expect.arrayContaining([expect.stringMatching(/^channels\.1: .*web form.*stop_marketing/)])
+    )
+    // One that names none beside one that names some.
+    expect(parse([optOut, other]).success).toBe(false)
+    // Two lists that overlap.
+    expect(
+      parse([{ ...optOut, kinds: ['stop_marketing', 'access'] }, { ...other, kinds: ['access', 'correction'] }]).success
+    ).toBe(false)
+  })
+
+  it('checks none of this on an entry nobody has checked: it may not carry a channel at all', () => {
+    const unverified = {
+      slug: 'example-broker',
+      name: 'Example Broker',
+      domains: ['example.test'],
+      category: 'marketing',
+      jurisdictions: ['US'],
+      verification: { status: 'unverified', origin: 'An old list.' },
+    }
+    expect(brokerSchema.safeParse(unverified).success).toBe(true)
+    expect(brokerSchema.safeParse({ ...unverified, channels: [optOut] }).success).toBe(false)
+  })
+})
+
+describe('a note about a web form', () => {
+  const form = { type: 'web_form', url: 'https://example.test/opt-out' }
+  const parse = (form_note: unknown, channel: Record<string, unknown> = form) =>
+    brokerSchema.safeParse({ ...broker, channels: [{ ...channel, form_note }] })
+
+  it('is one sentence of plain text on a web form', () => {
+    const note = 'The form asks which right you are exercising: choose “Opt out of marketing”.'
+    const parsed = parse(note)
+    expect(parsed.success).toBe(true)
+    expect(parsed.data?.channels[0]).toMatchObject({ form_note: note })
+  })
+
+  it('carries no link, no markup and no second line, and is not long', () => {
+    for (const note of [
+      'See https://example.test/help for how to fill it in.',
+      'See http://example.test/help.',
+      'See www.example.test for help.',
+      'Choose <b>Opt out</b>.',
+      'Choose [Opt out](https://example.test).',
+      'Line one.\nLine two.',
+      '',
+      '   ',
+      'x'.repeat(301),
+      42,
+    ]) {
+      expect(parse(note).success, JSON.stringify(note)).toBe(false)
+    }
+  })
+
+  it('belongs to a web form only', () => {
+    expect(parse('A note.', { type: 'email', address: 'privacy@example.test' }).success).toBe(false)
+    expect(parse('A note.', { type: 'post', address: 'PO Box 1' }).success).toBe(false)
   })
 })
 

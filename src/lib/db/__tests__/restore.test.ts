@@ -213,7 +213,10 @@ describe('restoreBackup: a good backup', () => {
         jurisdiction: 'AU-QLD',
       })
       const details = await listProfileDetails(handle, profile.id)
-      const values = (list: { id: string; value: string }[]) => list.map(({ id, value }) => ({ id, value }))
+      // By ID: the first version kept no order among a person's details, so
+      // a file of that version has none to bring along.
+      const values = (list: { id: string; value: string }[]) =>
+        list.map(({ id, value }) => ({ id, value })).sort((a, b) => a.id.localeCompare(b.id))
       for (const group of ['formerNames', 'addresses', 'phones', 'emails'] as const) {
         expect(values(details[group]), `version ${version} ${group}`).toEqual(values(before.details[group]))
       }

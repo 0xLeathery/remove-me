@@ -27,12 +27,23 @@ export const metadata = { title: 'Brokers | remove-me' }
 const externalLink = 'underline underline-offset-4 break-all'
 const term = 'text-muted-foreground text-xs tracking-wide uppercase'
 
+/** Which kinds of request a channel takes, when its entry says (otherwise it takes all the entry honours). */
+function ChannelKinds({ channel }: { channel: Channel }) {
+  if (!channel.kinds) return null
+  return (
+    <p data-testid="channel-kinds" className="text-muted-foreground mt-1">
+      Only for: {listInWords(channel.kinds.map((kind) => KIND_LABELS[kind].toLowerCase()))}.
+    </p>
+  )
+}
+
 function ChannelDetails({ channel }: { channel: Channel }) {
   if (channel.type === 'post') {
     return (
       <div>
         <p className="font-medium">{CHANNEL_LABELS.post}</p>
         <address className="text-muted-foreground mt-1 whitespace-pre-line not-italic">{channel.address}</address>
+        <ChannelKinds channel={channel} />
       </div>
     )
   }
@@ -41,6 +52,7 @@ function ChannelDetails({ channel }: { channel: Channel }) {
       <div>
         <p className="font-medium">{CHANNEL_LABELS.email}</p>
         <p className="text-muted-foreground mt-1 break-all">{channel.address}</p>
+        <ChannelKinds channel={channel} />
       </div>
     )
   }
@@ -60,6 +72,8 @@ function ChannelDetails({ channel }: { channel: Channel }) {
       ) : (
         <p className="text-muted-foreground mt-1">The fields of this form have not been recorded.</p>
       )}
+      <ChannelKinds channel={channel} />
+      {channel.form_note && <p className="text-muted-foreground mt-1">{channel.form_note}</p>}
     </div>
   )
 }

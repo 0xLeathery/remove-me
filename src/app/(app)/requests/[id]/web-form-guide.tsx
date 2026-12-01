@@ -25,6 +25,12 @@ export interface GuideField {
   takes: string
   /** The person's matching details chosen for this request. Often one, sometimes none. */
   values: string[]
+  /**
+   * With no values: what to say in place of "You did not choose ... for
+   * this request", for a field that is empty for another reason (a middle
+   * name the form does not require, an address with no second line).
+   */
+  note?: string
 }
 
 export interface GuideDetail {
@@ -54,6 +60,8 @@ interface WebFormGuideProps {
   correction?: string
   /** The broker's form. `null` when the registry no longer has it. */
   formUrl: string | null
+  /** One sentence the registry records about this form (plain text), or `null`. */
+  formNote: string | null
   /** The form's fields in the form's order, or `null` when they have not been recorded. */
   fields: GuideField[] | null
   /** Details chosen for this request that no recorded field takes (all of them when `fields` is `null`). */
@@ -77,6 +85,7 @@ export function WebFormGuide({
   asks,
   correction,
   formUrl,
+  formNote,
   fields,
   details,
   serverToday,
@@ -114,6 +123,11 @@ export function WebFormGuide({
           </p>
         ) : (
           <p className="mt-1">The registry no longer lists a form for this broker.</p>
+        )}
+        {formUrl && formNote && (
+          <p role="note" data-testid="form-note" className="mt-2 rounded-lg border p-3">
+            <span className="font-medium">About this form:</span> {formNote}
+          </p>
         )}
       </div>
 
@@ -158,6 +172,8 @@ export function WebFormGuide({
                   <p className="text-muted-foreground mt-1">
                     Nothing from your profile goes here. Leave it empty, or write your own.
                   </p>
+                ) : field.values.length === 0 && field.note ? (
+                  <p className="text-muted-foreground mt-1">{field.note}</p>
                 ) : field.values.length === 0 ? (
                   <p className="text-muted-foreground mt-1">
                     You did not choose {withArticle(field.takes)} for this request.

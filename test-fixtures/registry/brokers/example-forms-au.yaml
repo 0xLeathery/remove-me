@@ -1,0 +1,71 @@
+# test-fixtures/registry/brokers/example-forms-au.yaml
+#
+# NOT A REAL COMPANY. A fixture for tests only. It is never shipped: the app
+# reads registry/, and this folder is not part of it. Every name and address
+# here is reserved for examples (example.test, RFC 6761), so nothing typed
+# into a test can reach anyone.
+#
+# It exists so that tests have one entry that takes each kind of request
+# another way, which no shipped entry records yet:
+#
+# - stop marketing: only through its opt-out form, which has a note and
+#   whose fields ask for a middle name, the country and the address in parts;
+# - access: by email or by post, and never through a form;
+# - correction: by email, or through a second form of its own.
+slug: example-forms-au
+name: Example Forms Co
+legal_name: Example Forms Pty Ltd
+domains: [forms.example.test]
+category: marketing
+jurisdictions: [AU]
+channels:
+  - type: web_form
+    url: https://forms.example.test/opt-out
+    kinds: [stop_marketing]
+    form_note: The form asks which right you are exercising. Choose the one about marketing.
+    form_fields:
+      - label: First name
+        value: first_name
+        required: true
+      - label: Middle name
+        value: middle_name
+        required: true
+      - label: Last name
+        value: last_name
+        required: true
+      - label: Email
+        value: email
+        required: true
+      - label: Country of residence
+        value: country
+        required: true
+      - label: Street address
+        value: address_line1
+      - label: Apartment or unit
+        value: address_line2
+      - label: Suburb
+        value: locality
+      - label: State
+        value: region
+      - label: Postcode
+        value: postcode
+      - label: Anything else
+        value: none
+  - type: web_form
+    url: https://forms.example.test/correct-my-details
+    kinds: [correction]
+  - type: email
+    address: privacy@forms.example.test
+    kinds: [access, correction]
+  - type: post
+    address: |
+      Example Forms Pty Ltd
+      PO Box 99
+      Sydney NSW 2000
+    kinds: [access]
+honours: [stop_marketing, access, correction]
+verification:
+  status: verified
+  last_verified: 2026-12-01
+  source_url: https://forms.example.test/privacy
+  method: Not read anywhere. A test fixture, not a real company.

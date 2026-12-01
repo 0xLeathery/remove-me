@@ -96,6 +96,24 @@ export const FIXTURE_BROKER = {
 } as const
 
 /**
+ * The second made-up broker of `test-fixtures/registry/`: each kind of
+ * request goes another way (`kinds` in its file). Stop marketing only
+ * through its opt-out form, which has a note and recorded fields; access
+ * by email or post and never through a form; correction by email or
+ * through a form of its own. Served with `fixtureBrokers: true`, like
+ * `FIXTURE_BROKER`.
+ */
+export const FIXTURE_FORMS = {
+  slug: 'example-forms-au',
+  name: 'Example Forms Co',
+  legalName: 'Example Forms Pty Ltd',
+  email: 'privacy@forms.example.test',
+  optOutUrl: 'https://forms.example.test/opt-out',
+  correctUrl: 'https://forms.example.test/correct-my-details',
+  note: 'The form asks which right you are exercising. Choose the one about marketing.',
+} as const
+
+/**
  * A stand-in for the project folder whose registry also holds the made-up
  * brokers, in the system's temporary directory. Nothing is written into the
  * build itself, so a run that is killed leaves no test broker for a later

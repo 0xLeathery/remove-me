@@ -11,6 +11,8 @@ import {
   isVerified,
   regimeOf,
   webFormChannel,
+  webFormChannels,
+  type FormField,
   type FormFieldValue,
   type RulePack,
 } from '@/lib/registry'
@@ -23,9 +25,10 @@ import {
 } from '@/lib/requests/complaint'
 import {
   checkLetterDetails,
-  disclosedDetails,
   disclosedRecord,
+  formExtras,
   formFieldValues,
+  webFormDisclosure,
   type Disclosed,
 } from '@/lib/requests/disclosed'
 import { STATUS_LABELS, channelLabel, kindAsks, kindLabel } from '@/lib/requests/labels'
@@ -58,12 +61,47 @@ export const metadata = { title: 'Request | remove-me' }
 /** What the broker's form takes in each kind of field, in words. */
 const FIELD_TAKES: Record<FormFieldValue, string> = {
   first_name: 'first name',
+  middle_name: 'middle name',
   last_name: 'last name',
   full_name: 'name',
   email: 'email address',
   phone: 'phone number',
   address: 'address',
+  address_line1: 'address',
+  address_line2: 'address',
+  locality: 'address',
+  region: 'address',
+  postcode: 'address',
+  country: 'country',
   none: '',
+}
+
+/** The fields that take a chosen address, whole or in parts. */
+const ADDRESS_FIELDS: readonly FormFieldValue[] = ['address', 'address_line1', 'address_line2', 'locality', 'region', 'postcode']
+
+/**
+ * What a field of the form is given, and what to say when it is given
+ * nothing for a reason of its own (the page's usual sentence is "You did
+ * not choose ... for this request", which is wrong for these).
+ */
+function fieldValues(
+  field: FormField,
+  values: Record<FormFieldValue, string[]>,
+  extras: ReturnType<typeof formExtras>
+): { values: string[]; note?: string } {
+  if (field.value === 'middle_name') {
+    if (extras.middleName) return { values: [extras.middleName] }
+    return {
+      values: [],
+      note: field.required
+        ? 'Your profile has no middle name. Leave it empty, or type what the form will accept.'
+        : 'This app gives a middle name only where a form requires one. Leave it empty unless you want the broker to have it.',
+    }
+  }
+  if (field.value === 'address_line2' && values.address_line2.length === 0 && values.address_line1.length > 0) {
+    return { values: [], note: 'The address you chose has no second line. Leave it empty.' }
+  }
+  return { values: values[field.value] }
 }
 
 /**
@@ -85,13 +123,21 @@ function WebFormSection({
   today: string
 }) {
   const broker = getBroker(request.brokerSlug)
-  const form = broker ? webFormChannel(broker) : null
+  const recorded = request.letter.recipient.formUrl
+  // A draft follows the registry: the form for this kind of request (an
+  // entry may have a form for each kind). A request that was submitted
+  // went through the form whose link it recorded, when the entry still
+  // has that form.
+  const form = !broker
+    ? null
+    : request.status === 'draft'
+      ? webFormChannel(broker, request.kind)
+      : (webFormChannels(broker).find((channel) => channel.url === recorded) ?? webFormChannel(broker, request.kind))
   // Whether the form is the broker's only channel for this kind of request.
   const channels =
     broker && rules ? requestOptions(broker, rules).find((option) => option.kind === request.kind)?.channels : undefined
   const onlyChannel = channels?.length === 1 && channels[0] === 'web_form'
   const correction = request.kind === 'correction' ? request.letter.correction : undefined
-  const recorded = request.letter.recipient.formUrl
   const formUrl = form?.url ?? (recorded?.startsWith('https://') ? recorded : null)
   const name = broker?.name ?? brokerName(request.brokerSlug) ?? request.brokerSlug
 
@@ -124,25 +170,27 @@ function WebFormSection({
   }
 
   const values = formFieldValues(disclosed)
+  const extras = formExtras(disclosed, form?.form_fields)
   const fields: GuideField[] | null =
     form?.form_fields?.map((field) => ({
       label: field.label,
       required: field.required,
       mapped: field.value !== 'none',
       takes: FIELD_TAKES[field.value],
-      values: values[field.value],
+      ...fieldValues(field, values, extras),
     })) ?? null
 
   // With the fields recorded: the chosen details no field takes. Without:
   // everything chosen, with the name also split the way forms usually ask.
   const taken = new Set(form?.form_fields?.map((field) => field.value) ?? [])
+  const takesAddress = ADDRESS_FIELDS.some((value) => taken.has(value))
   const details: GuideDetail[] = fields
     ? disclosed.list.filter(
         (detail) =>
           detail.label === 'Former name' ||
           detail.label === 'Other email' ||
           (detail.label === 'Phone' && !taken.has('phone')) ||
-          (detail.label === 'Address' && !taken.has('address'))
+          (detail.label === 'Address' && !takesAddress)
       )
     : [
         ...values.first_name.map((value) => ({ label: 'First name', value })),
@@ -160,6 +208,7 @@ function WebFormSection({
       asks={kindAsks(request.kind)}
       correction={correction}
       formUrl={formUrl}
+      formNote={form?.form_note ?? null}
       fields={fields}
       details={details}
       serverToday={today}
@@ -280,7 +329,7 @@ async function requestPage(vault: UnlockedVault, id: string) {
       {recipient.state === 'unavailable' ? null : viaForm ? (
         <WebFormSection
           request={request}
-          disclosed={isDraft ? await disclosedDetails(vault, request) : null}
+          disclosed={isDraft ? await webFormDisclosure(vault, request) : null}
           rules={rules}
           today={today}
         />

@@ -3,7 +3,7 @@ import { MINIMAL_PROFILE, createTestVault, vault, type TestVault } from '@/lib/d
 import { createProfile } from '@/lib/db/repositories/profiles'
 import { getRequest, type RequestRecord } from '@/lib/db/repositories/requests'
 import { getBroker, getRegistry, type BrokerEntry } from '@/lib/registry'
-import { FIXTURE_BROKER, useFixtureRegistry, type FixtureRegistry } from '@/test-support/registry'
+import { FIXTURE_BROKER, FIXTURE_FORMS, useFixtureRegistry, type FixtureRegistry } from '@/test-support/registry'
 import { markSent, prepareRequest } from '../prepare'
 import { checkRecipient, updateRecipient } from '../recipient'
 
@@ -112,6 +112,79 @@ describe('checkRecipient', () => {
       state: 'unavailable',
       reason: 'channel_gone',
     })
+  })
+})
+
+describe('checkRecipient for an entry whose channels each take some kinds', () => {
+  const forms = () => getRegistry().brokers.find((broker) => broker.slug === FIXTURE_FORMS.slug)!
+  const check = (request: RequestRecord) => checkRecipient(request, getBroker(FIXTURE_FORMS.slug))
+
+  async function prepared(kind: string, channel: string): Promise<RequestRecord> {
+    const result = await prepareRequest(vault, {
+      brokerSlug: FIXTURE_FORMS.slug,
+      kind,
+      channel,
+      correction: kind === 'correction' ? 'The street number should be 12.' : undefined,
+      today: TODAY,
+    })
+    if (!result.ok) throw new Error(result.reason)
+    return (await getRequest(vault, result.id))!
+  }
+
+  it('finds nothing to say about a draft that goes to the form for its kind, whichever of the entry\'s forms that is', async () => {
+    const optOut = await prepared('stop_marketing', 'web_form')
+    expect(optOut.letter.recipient.formUrl).toBe(FIXTURE_FORMS.optOutUrl)
+    expect(check(optOut)).toEqual({ state: 'current' })
+
+    // The second form of the entry: stored with its own link, and still current.
+    const correction = await prepared('correction', 'web_form')
+    expect(correction.letter.recipient.formUrl).toBe(FIXTURE_FORMS.correctUrl)
+    expect(check(correction)).toEqual({ state: 'current' })
+  })
+
+  it('compares a draft with the form for its own kind, not with the entry\'s first form', async () => {
+    const correction = await prepared('correction', 'web_form')
+    forms().channels = forms().channels.map((channel) =>
+      channel.type === 'web_form' && channel.url === FIXTURE_FORMS.correctUrl
+        ? { ...channel, url: 'https://forms.example.test/corrections-2027' }
+        : channel
+    )
+    expect(check(correction)).toEqual({
+      state: 'changed',
+      what: 'form link',
+      stored: FIXTURE_FORMS.correctUrl,
+      current: 'https://forms.example.test/corrections-2027',
+    })
+    expect(await updateRecipient(vault, correction.id)).toEqual({ ok: true, letterUpdated: true })
+    expect((await getRequest(vault, correction.id))?.letter.recipient.formUrl).toBe('https://forms.example.test/corrections-2027')
+  })
+
+  it('says a form draft cannot go once no form takes its kind, even though the link is still one of the entry\'s forms', async () => {
+    const optOut = await prepared('stop_marketing', 'web_form')
+    // The entry is corrected: that form takes access, not stop-marketing.
+    forms().channels = forms().channels.map((channel) =>
+      channel.type === 'web_form' && channel.url === FIXTURE_FORMS.optOutUrl ? { ...channel, kinds: ['access'] } : channel
+    )
+    expect(check(optOut)).toEqual({ state: 'unavailable', reason: 'channel_gone' })
+    expect(await markSent(vault, optOut.id, { sentDate: TODAY }, { today: TODAY, serverToday: TODAY })).toEqual({
+      ok: false,
+      reason: 'channel_gone',
+    })
+  })
+
+  it('holds a letter to the channels that take its kind too', async () => {
+    const byEmail = await prepared('access', 'email')
+    expect(check(byEmail)).toEqual({ state: 'current' })
+    // The email address is now for corrections only: access goes by post.
+    forms().channels = forms().channels.map((channel) =>
+      channel.type === 'email' ? { ...channel, kinds: ['correction'] } : channel
+    )
+    expect(check(byEmail)).toEqual({ state: 'unavailable', reason: 'channel_gone' })
+  })
+
+  it('takes a draft on an entry that names no kinds exactly as before', async () => {
+    const form = await draft('web_form')
+    expect(checkRecipient(form, getBroker(FIXTURE_BROKER.slug))).toEqual({ state: 'current' })
   })
 })
 

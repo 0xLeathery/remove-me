@@ -135,7 +135,7 @@ describe('reading brokers', () => {
     for (const entry of unverified) {
       expect(entry.verification.status).toBe('unverified')
       expect(letterChannels(entry)).toEqual([])
-      expect(webFormChannel(entry)).toBeNull()
+      expect(webFormChannel(entry, 'stop_marketing')).toBeNull()
     }
   })
 
@@ -149,11 +149,15 @@ describe('reading brokers', () => {
   it('offers a letter by email first, then by post, and knows a web form', () => {
     const equifax = getBroker('equifax-marketing-au')!
     expect(letterChannels(equifax).map((channel) => channel.type)).toEqual(['email', 'post'])
-    expect(webFormChannel(equifax)).toBeNull()
+    expect(webFormChannel(equifax, 'stop_marketing')).toBeNull()
 
     const experian = getBroker('experian-au')!
     expect(letterChannels(experian)).toEqual([])
-    expect(webFormChannel(experian)?.url).toBe('https://www.experian.com.au/data-and-marketing/consumer-opt-out')
+    expect(webFormChannel(experian, 'stop_marketing')?.url).toBe(
+      'https://www.experian.com.au/data-and-marketing/consumer-opt-out'
+    )
+    // A form is the form for a kind: Experian honours stop-marketing only, and its form takes that.
+    expect(experian.honours).toEqual(['stop_marketing'])
   })
 
   // The table is plaintext: whoever can write the file can change it. Where

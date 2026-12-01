@@ -62,12 +62,13 @@ const RESPONSES: readonly string[] = ['acknowledged', 'action_required', 'refuse
  *   has one, else to its postal address. The form itself takes no letter.
  */
 export function complaintRecipient(
-  request: Pick<RequestRecord, 'channel' | 'letter'>,
+  request: Pick<RequestRecord, 'channel' | 'kind' | 'letter'>,
   broker: BrokerEntry | null
 ): Pick<RequestComplaint, 'channel' | 'recipient'> | null {
   const { recipient } = request.letter
   if (request.channel === 'email' || request.channel === 'post') {
-    if (checkRecipient(request, broker).state === 'unavailable') return null
+    // Any channel of that type will do for a complaint, whatever kinds it takes.
+    if (checkRecipient({ channel: request.channel, letter: request.letter }, broker).state === 'unavailable') return null
     if (request.channel === 'email' && recipient.email) {
       return { channel: 'email', recipient: { name: recipient.name, email: recipient.email } }
     }
@@ -79,7 +80,9 @@ export function complaintRecipient(
   if (request.channel !== 'web_form' || !broker) return null
 
   // Email first, then post; none for an entry that is no longer verified.
-  const channel = letterChannels(broker)[0]
+  // An address that takes this kind of request before one that takes other
+  // kinds only: a complaint is not a request of a kind, so either will do.
+  const channel = letterChannels(broker, request.kind)[0] ?? letterChannels(broker)[0]
   if (!channel) return null
   const name = broker.legal_name ?? broker.name
   return channel.type === 'email'

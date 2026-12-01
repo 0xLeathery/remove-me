@@ -139,8 +139,8 @@ export function PrepareForm({
                 </div>
               ) : (
                 <>
-                  {/* One channel in the list means the broker's entry gives one way only:
-                      every channel of an entry is offered for every kind it honours. */}
+                  {/* One channel in the list means the broker's entry gives one way for this kind:
+                      a channel is offered only for the kinds its entry says it takes. */}
                   <input type="hidden" name="channel" value={channel} />
                   <p className="text-sm">{CHANNEL_CHOICES[channel]}. This broker takes this request no other way.</p>
                 </>

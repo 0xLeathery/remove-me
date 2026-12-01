@@ -10,7 +10,7 @@
  */
 import 'server-only'
 import { changeRequest, getRequest, type RequestLetter } from '@/lib/db/repositories/requests'
-import { getBroker, isVerified, offeredChannels, type BrokerEntry } from '@/lib/registry'
+import { channelTakes, getBroker, isVerified, offeredChannels, type BrokerEntry } from '@/lib/registry'
 import type { UnlockedVault } from '@/lib/vault'
 import { recipientBlock } from './templates/layout'
 
@@ -45,6 +45,13 @@ function tidy(address: string): string {
 /** What is checked: a draft request, or a complaint that has not been sent, with its channel and recipient. */
 export interface Addressed {
   channel: string
+  /**
+   * The kind of request, for a request: it is held to the channels of the
+   * entry that take that kind (`kinds`), and a form draft to the one form
+   * for that kind. Left out for a complaint, which is not a request of a
+   * kind: any channel of its type counts.
+   */
+  kind?: string
   letter: { recipient: RequestLetter['recipient'] }
 }
 
@@ -53,7 +60,9 @@ export function checkRecipient(request: Addressed, broker: BrokerEntry | null): 
   if (!isVerified(broker)) return { state: 'unavailable', reason: 'unverified' }
 
   const { recipient } = request.letter
-  const channels = offeredChannels(broker)
+  const { kind } = request
+  // A channel that no longer takes this kind of request is as good as gone for it.
+  const channels = offeredChannels(broker).filter((channel) => kind === undefined || channelTakes(channel, kind))
 
   if (request.channel === 'email') {
     const offered = channels.filter((channel) => channel.type === 'email').map((channel) => channel.address)
