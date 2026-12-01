@@ -19,7 +19,7 @@ channels:
 honours: [stop_marketing, access]
 limits:
   - The postal address is in the United States, so a letter takes longer and costs more to send than one within Australia.
-notes: The company's Australian privacy notice names three routes for opting out of its Australian marketing products and for access requests, which are its online Consumer International Rights Portal (the form linked here), this postal address, and a telephone hotline (1-877-774-2094, a United States number). The notice gives no email address for requests. The portal's fields have not been recorded.
+notes: The company's Australian privacy notice names three routes for opting out of its Australian marketing products and for access requests, which are its online Consumer International Rights Portal (the form linked here), this postal address, and a telephone hotline (1-877-774-2094). The notice gives no email address for requests. The portal's fields have not been recorded.
 verification:
   status: verified
   last_verified: 2026-12-01

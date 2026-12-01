@@ -17,8 +17,8 @@ channels:
       UNITED STATES OF AMERICA
 honours: [stop_marketing]
 limits:
-  - This is a United States company and its privacy page describes no Australia-specific process. Whether the Privacy Act 1988 applies to it depends on whether it carries on business in Australia, so it may answer under its own policy instead.
-notes: The company holds business-contact profiles of people worldwide. Its privacy policy gives this email address and postal address for privacy requests, and links a page for removing a profile (the form linked here). This registry has not read which other kinds of request the policy covers. The form's fields have not been recorded.
+  - The company's address is in the United States and its privacy policy describes no process specific to Australia. Whether the Privacy Act 1988 applies to it depends on whether it carries on business in Australia, so it may answer under its own policy instead.
+notes: The company holds business-contact profiles. Its privacy policy gives this email address and postal address for privacy requests, and links a page for removing a profile (the form linked here). This registry has not read which other kinds of request the policy covers. The form's fields have not been recorded.
 verification:
   status: verified
   last_verified: 2026-12-01

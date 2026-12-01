@@ -69,6 +69,7 @@ export const VERIFIED_EMAILS = [
   'privacy@quantium.com.au',
   'privacy@rocketreach.co',
   'ThryvPrivacy_au@thryv.com',
+  'privacy@zoominfo.com',
 ]
 
 /**

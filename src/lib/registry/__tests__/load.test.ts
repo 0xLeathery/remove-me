@@ -132,6 +132,7 @@ describe('the registry shipped with the app', () => {
       'quantium-au privacy@quantium.com.au',
       'rocketreach-au privacy@rocketreach.co',
       'thryv-au ThryvPrivacy_au@thryv.com',
+      'zoominfo-au privacy@zoominfo.com',
     ])
     // The only other address in a verified file is one a note mentions.
     const everywhere = JSON.stringify(verified).match(/[\w.+-]+@[\w-]+\.[\w.-]+/g) ?? []
@@ -160,6 +161,7 @@ describe('the registry shipped with the app', () => {
       'acxiom-au: Acxiom LLC\nConsumer Care Advocate CWY0301-026\nAttention: Australia – Privacy Rights Requests\nP.O. Box 2000\nConway, AR 72033\nUNITED STATES OF AMERICA',
       'equifax-marketing-au: Equifax Australia Marketing Services Pty Limited\nGPO Box 13294\nBRISBANE QLD 4001',
       'rocketreach-au: RocketReach\n144 N 7th St, PO #421\nBrooklyn, NY 11211\nUNITED STATES OF AMERICA',
+      'zoominfo-au: ZoomInfo\nAttn: Privacy\n330 W Columbia Way, Floor 8\nVancouver, WA 98660\nUNITED STATES OF AMERICA',
     ])
   })
 

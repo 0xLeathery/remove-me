@@ -7,10 +7,19 @@ jurisdictions: [AU]
 channels:
   - type: web_form
     url: https://www.zoominfo.com/trust-center/your-privacy
+  - type: email
+    address: privacy@zoominfo.com
+  - type: post
+    address: |
+      ZoomInfo
+      Attn: Privacy
+      330 W Columbia Way, Floor 8
+      Vancouver, WA 98660
+      UNITED STATES OF AMERICA
 honours: [stop_marketing, access, correction]
 limits:
-  - This is a United States company and its privacy page describes no Australia-specific process. Whether the Privacy Act 1988 applies to it depends on whether it carries on business in Australia, so it may answer under its own policy instead.
-notes: The company holds business-contact profiles of people worldwide. Its privacy page says requests for access to, correction of or removal of a profile are made from this page. The email address in its privacy policy is for reports about children only and is not a route for requests. The form's fields have not been recorded.
+  - The company's address is in the United States and its privacy policy describes no process specific to Australia. Whether the Privacy Act 1988 applies to it depends on whether it carries on business in Australia, so it may answer under its own policy instead.
+notes: The company holds business-contact profiles. Its privacy page says requests for access to, correction of or removal of a profile are made from that page (the form linked here). Its privacy policy gives this email address and postal address for questions or concerns about its privacy practices. The form's fields have not been recorded.
 verification:
   status: verified
   last_verified: 2026-12-01
