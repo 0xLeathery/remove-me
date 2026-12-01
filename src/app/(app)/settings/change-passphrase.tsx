@@ -11,23 +11,55 @@ const initialState: PassphraseState = {}
 /**
  * "Change passphrase": the current one, and the new one twice. The boxes
  * are emptied after every attempt, so no passphrase stays on the page.
+ *
+ * In a session that was unlocked with the recovery key (`withRecoveryKey`,
+ * decided by the server from its own memory of the session) the person has
+ * most likely forgotten the passphrase: the form then asks for the
+ * recovery key again in place of the current passphrase. The server makes
+ * the same choice itself when the form arrives.
+ *
+ * The browser holds these boxes, not a script, so they need no
+ * `ScriptFields`.
  */
-export function ChangePassphrase({ minLength }: { minLength: number }) {
+export function ChangePassphrase({ minLength, withRecoveryKey }: { minLength: number; withRecoveryKey: boolean }) {
   const [state, formAction, pending] = useActionState(changePassphraseAction, initialState)
 
   return (
-    <form action={formAction} className="mt-4 max-w-md space-y-4">
-      <div className="space-y-2">
-        <Label htmlFor="current-passphrase">Current passphrase</Label>
-        <Input
-          id="current-passphrase"
-          name="current"
-          type="password"
-          autoComplete="current-password"
-          required
-          aria-invalid={state.error ? true : undefined}
-        />
-      </div>
+    <form action={formAction} method="post" className="mt-4 max-w-md space-y-4">
+      {withRecoveryKey ? (
+        <div className="space-y-2">
+          <Label htmlFor="change-recovery-key">Recovery key</Label>
+          <Input
+            id="change-recovery-key"
+            name="recoveryKey"
+            type="text"
+            autoComplete="off"
+            autoCapitalize="characters"
+            autoCorrect="off"
+            spellCheck={false}
+            required
+            className="font-mono"
+            aria-describedby="change-recovery-key-hint"
+            aria-invalid={state.error ? true : undefined}
+          />
+          <p id="change-recovery-key-hint" data-testid="recovery-key-asked" className="text-muted-foreground text-xs">
+            You unlocked with your recovery key, so the current passphrase is not asked for. Enter the
+            recovery key again to set a new passphrase. The recovery key itself stays the same.
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-2">
+          <Label htmlFor="current-passphrase">Current passphrase</Label>
+          <Input
+            id="current-passphrase"
+            name="current"
+            type="password"
+            autoComplete="current-password"
+            required
+            aria-invalid={state.error ? true : undefined}
+          />
+        </div>
+      )}
 
       <div className="space-y-2">
         <Label htmlFor="new-passphrase">New passphrase</Label>

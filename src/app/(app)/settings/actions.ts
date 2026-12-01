@@ -5,6 +5,8 @@ import { deleteDatabaseFiles } from '@/lib/db'
 import {
   WeakPassphraseError,
   changePassphrase,
+  changePassphraseWithRecoveryKey,
+  getUnlockMethod,
   lock,
   lockVault,
   passphraseProblem,
@@ -27,21 +29,33 @@ export interface PassphraseState {
 }
 
 /**
- * "Change passphrase": checks the current passphrase, then wraps the data
- * key again under the new one. Nothing else in the vault changes: the
+ * "Change passphrase": checks a secret, then wraps the data key again
+ * under the new passphrase. Nothing else in the vault changes: the
  * recovery key still works and this browser stays unlocked. The old
  * passphrase stops working at once.
  *
- * Form fields: `current`, `passphrase`, `confirmation`.
+ * Which secret is asked for follows how this session was unlocked, which
+ * the server remembers (`getUnlockMethod`); the form does not choose.
+ *
+ * - Unlocked with the passphrase (or just set up): the current passphrase.
+ *   A recovery key sent instead is not looked at.
+ * - Unlocked with the recovery key (the passphrase is forgotten): the
+ *   recovery key, typed again now. Being unlocked is not enough, and the
+ *   key is not kept from the unlock.
+ *
+ * Form fields: `current` or `recoveryKey`, and `passphrase`, `confirmation`.
  */
 export async function changePassphraseAction(_previous: PassphraseState, formData: FormData): Promise<PassphraseState> {
   const guard = await requireUnlockedForAction()
   if (!guard.ok) return { error: guard.error }
+  const withRecoveryKey = (await getUnlockMethod()) === 'recovery_key'
 
-  const current = formData.get('current')
+  const proof = formData.get(withRecoveryKey ? 'recoveryKey' : 'current')
   const passphrase = formData.get('passphrase')
   const confirmation = formData.get('confirmation')
-  if (typeof current !== 'string' || current.length === 0) return { error: 'Enter your current passphrase.' }
+  if (typeof proof !== 'string' || proof.length === 0) {
+    return { error: withRecoveryKey ? 'Enter your recovery key.' : 'Enter your current passphrase.' }
+  }
   if (typeof passphrase !== 'string' || typeof confirmation !== 'string') {
     return { error: 'Enter the new passphrase and type it again.' }
   }
@@ -52,7 +66,18 @@ export async function changePassphraseAction(_previous: PassphraseState, formDat
   if (passphrase !== confirmation) return { error: 'The two passphrases do not match.' }
 
   try {
-    const result = await changePassphrase(current, passphrase)
+    if (withRecoveryKey) {
+      const result = await changePassphraseWithRecoveryKey(proof, passphrase)
+      if (result.ok) return { done: true }
+      return {
+        error:
+          result.reason === 'wrong_recovery_key'
+            ? 'That recovery key is not right. Nothing was changed.'
+            : REKEY_MESSAGES[result.reason],
+      }
+    }
+
+    const result = await changePassphrase(proof, passphrase)
     if (result.ok) return { done: true }
     if (result.reason === 'unchanged') return { error: 'The new passphrase is the same as the current one.' }
     return {

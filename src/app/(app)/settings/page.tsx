@@ -1,6 +1,6 @@
 import { Download } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { PASSPHRASE_MIN_LENGTH, recoveryKeyPending, requireUnlocked } from '@/lib/vault'
+import { PASSPHRASE_MIN_LENGTH, getUnlockMethod, recoveryKeyPending, requireUnlocked } from '@/lib/vault'
 import { ChangePassphrase } from './change-passphrase'
 import { DeleteEverything } from './delete-everything'
 import { NewRecoveryKey } from './new-recovery-key'
@@ -10,6 +10,8 @@ export const metadata = { title: 'Settings | remove-me' }
 export default async function SettingsPage() {
   await requireUnlocked()
   const keyNotSaved = recoveryKeyPending()
+  // Someone who got in with the recovery key is asked for it again, not for a passphrase they may have forgotten.
+  const withRecoveryKey = (await getUnlockMethod()) === 'recovery_key'
 
   return (
     <section aria-labelledby="page-heading">
@@ -23,10 +25,16 @@ export default async function SettingsPage() {
         </h2>
         <p className="text-muted-foreground mt-2 text-sm">
           The new passphrase opens the vault from now on and the old one stops working. Nothing
-          stored is rewritten, your recovery key stays the same, and you stay unlocked here. A
-          backup you downloaded earlier still opens with the passphrase it was made under.
+          stored is rewritten, your recovery key stays the same, and you stay unlocked here.
         </p>
-        <ChangePassphrase minLength={PASSPHRASE_MIN_LENGTH} />
+        <p data-testid="old-backups-note" className="text-muted-foreground mt-2 text-sm">
+          <strong>Changing the passphrase does not change old backups.</strong> A backup you
+          downloaded earlier still opens with the passphrase it was made under. Someone who has
+          such a backup and that passphrase can read what is in it, and could also read a later
+          copy of this vault’s file, because the key that seals the vault stays the same. If the
+          old passphrase may be known to someone else, delete the backups made under it.
+        </p>
+        <ChangePassphrase minLength={PASSPHRASE_MIN_LENGTH} withRecoveryKey={withRecoveryKey} />
       </section>
 
       <section id="recovery-key" aria-labelledby="recovery-heading" className="mt-8 max-w-2xl rounded-xl border p-6">

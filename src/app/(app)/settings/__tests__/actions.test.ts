@@ -23,7 +23,7 @@ vi.mock('@/lib/db', async (importOriginal) => {
 })
 
 import { closeDb, getDb, getDbPath } from '@/lib/db'
-import { SESSION_COOKIE, getVaultStatus } from '@/lib/vault'
+import { SESSION_COOKIE, getUnlockMethod, getVaultStatus } from '@/lib/vault'
 import { confirmRecoveryKey, createVault, lockVault, recoveryKeyPending, unlockVault } from '@/lib/vault/core'
 import { form, jar, useTestDataDir, type TestDataDir } from '@/test-support/next-mocks'
 import { changePassphraseAction, deleteEverythingAction, replaceRecoveryKeyAction } from '../actions'
@@ -147,6 +147,73 @@ describe('changePassphraseAction', () => {
       expect(answer).not.toContain(PASSPHRASE)
       expect(answer).not.toContain(NEW_PASSPHRASE)
     }
+  })
+})
+
+describe('changePassphraseAction in a session that was unlocked with the recovery key', () => {
+  const change = (fields: Record<string, string>) => changePassphraseAction({}, form(fields))
+  const fresh = { passphrase: NEW_PASSPHRASE, confirmation: NEW_PASSPHRASE }
+
+  beforeEach(async () => {
+    // The person has forgotten the passphrase and got in with the recovery key.
+    lockVault()
+    const unlocked = await unlockVault({ recoveryKey })
+    jar.set(SESSION_COOKIE, unlocked!.sessionToken)
+    expect(await getUnlockMethod()).toBe('recovery_key')
+  })
+
+  it('sets a new passphrase with the recovery key and no current passphrase', async () => {
+    expect(await change({ ...fresh, recoveryKey })).toEqual({ done: true })
+    expect(await getVaultStatus()).toBe('unlocked')
+
+    expect(await opens({ passphrase: PASSPHRASE })).toBe(false)
+    expect(await opens({ passphrase: NEW_PASSPHRASE })).toBe(true)
+    expect(await opens({ recoveryKey })).toBe(true)
+  })
+
+  it('asks for the recovery key again: being unlocked is not enough', async () => {
+    const before = wraps()
+    expect((await change(fresh)).error).toBe('Enter your recovery key.')
+    expect((await change({ ...fresh, recoveryKey: '' })).error).toBe('Enter your recovery key.')
+    const wrong = await change({ ...fresh, recoveryKey: 'AAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AAAA' })
+    expect(wrong.done).toBeUndefined()
+    expect(wrong.error).toMatch(/recovery key is not right/i)
+    expect(wraps()).toEqual(before)
+    expect(await getVaultStatus()).toBe('unlocked')
+  })
+
+  it('applies the rules of setup to the new passphrase', async () => {
+    const before = wraps()
+    expect((await change({ recoveryKey, passphrase: 'elevenchars', confirmation: 'elevenchars' })).error).toBe(
+      'Use at least 12 characters.'
+    )
+    expect((await change({ ...fresh, recoveryKey, confirmation: `${NEW_PASSPHRASE}!` })).error).toBe(
+      'The two passphrases do not match.'
+    )
+    expect(wraps()).toEqual(before)
+  })
+
+  it('never puts the recovery key or a passphrase in its answer', async () => {
+    for (const fields of [{ ...fresh, recoveryKey }, { ...fresh, recoveryKey: 'not a key' }]) {
+      const answer = JSON.stringify(await change(fields))
+      expect(answer).not.toContain(recoveryKey)
+      expect(answer).not.toContain(NEW_PASSPHRASE)
+    }
+  })
+})
+
+describe('changePassphraseAction in a session that was unlocked with the passphrase', () => {
+  it('still needs the current passphrase: the recovery key does not stand in for it', async () => {
+    expect(await getUnlockMethod()).toBe('passphrase')
+    const before = wraps()
+    const result = await changePassphraseAction(
+      {},
+      form({ recoveryKey, passphrase: NEW_PASSPHRASE, confirmation: NEW_PASSPHRASE })
+    )
+    expect(result.done).toBeUndefined()
+    expect(result.error).toBe('Enter your current passphrase.')
+    expect(wraps()).toEqual(before)
+    expect(await opens({ passphrase: PASSPHRASE })).toBe(true)
   })
 })
 

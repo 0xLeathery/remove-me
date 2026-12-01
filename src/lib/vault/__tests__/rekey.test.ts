@@ -30,6 +30,7 @@ import { closeDb, getDb, getDbPath } from '@/lib/db'
 import {
   WeakPassphraseError,
   changePassphrase,
+  changePassphraseWithRecoveryKey,
   confirmRecoveryKey,
   createVault,
   lockVault,
@@ -37,6 +38,7 @@ import {
   recoveryKeyPending,
   replaceRecoveryKey,
   seal,
+  sessionUnlockedWith,
   unlockVault,
   vaultStatus,
 } from '../core'
@@ -207,6 +209,177 @@ describe('changePassphrase', () => {
     restart()
     rmSync(getDbPath(), { force: true })
     expect(await changePassphrase(OLD, NEW)).toEqual({ ok: false, reason: 'no_vault' })
+  })
+})
+
+describe('how the session was unlocked', () => {
+  it('is recorded in memory only: the passphrase at setup and at unlock, or the recovery key', async () => {
+    expect(sessionUnlockedWith(sessionToken)).toBe('passphrase')
+
+    restart()
+    const withKey = await unlockVault({ recoveryKey })
+    expect(sessionUnlockedWith(withKey!.sessionToken)).toBe('recovery_key')
+    // Not on disk: nothing in the file says how anyone got in.
+    closeDb()
+    expect(readFileSync(getDbPath()).toString('latin1')).not.toMatch(/recovery_key"|unlockedWith/)
+
+    const withPassphrase = await unlockVault({ passphrase: OLD })
+    expect(sessionUnlockedWith(withPassphrase!.sessionToken)).toBe('passphrase')
+  })
+
+  it('is told only to the browser that holds the session, and is gone with the lock', async () => {
+    const { sessionToken: token } = (await unlockVault({ recoveryKey }))!
+    expect(sessionUnlockedWith(undefined)).toBeNull()
+    expect(sessionUnlockedWith('not-the-session-token')).toBeNull()
+    expect(sessionUnlockedWith(sessionToken)).toBeNull() // the earlier session, replaced
+    lockVault()
+    expect(sessionUnlockedWith(token)).toBeNull()
+  })
+})
+
+describe('changePassphraseWithRecoveryKey', () => {
+  it('sets a new passphrase from the recovery key alone: the old one fails, the new one and the recovery key unlock', async () => {
+    expect(await changePassphraseWithRecoveryKey(recoveryKey, NEW)).toEqual({ ok: true })
+
+    expect(await opens({ passphrase: OLD })).toBe(false)
+    expect(await opens({ passphrase: NEW })).toBe(true)
+    expect(await openSealed('profiles', 'p1', sealed)).toEqual(PERSONA)
+    expect(await opens({ recoveryKey })).toBe(true)
+    expect(await openSealed('profiles', 'p1', sealed)).toEqual(PERSONA)
+  })
+
+  it('reads the recovery key as a person types it', async () => {
+    const typed = recoveryKey.toLowerCase().replaceAll('-', ' ')
+    expect(await changePassphraseWithRecoveryKey(`  ${typed} `, NEW)).toEqual({ ok: true })
+    expect(await opens({ passphrase: NEW })).toBe(true)
+  })
+
+  it('leaves the recovery key\'s copy, the salt and every row untouched, and the session unlocked', async () => {
+    const before = meta()
+    const row = getDb().get<{ sealed: string }>("SELECT 'x' AS sealed")
+    await changePassphraseWithRecoveryKey(recoveryKey, NEW)
+    const after = meta()
+
+    expect(after.wrapped_dek).not.toBe(before.wrapped_dek)
+    expect(after.recovery_wrapped_dek).toBe(before.recovery_wrapped_dek)
+    expect(after.salt).toBe(before.salt)
+    expect(after.key_version).toBe(before.key_version)
+    expect(row).toBeDefined()
+    expect(vaultStatus(sessionToken)).toBe('unlocked')
+    expect(await openSealed('profiles', 'p1', sealed)).toEqual(PERSONA)
+    expect(recoveryKeyPending()).toBe(false)
+  })
+
+  it('refuses a wrong or malformed recovery key and changes nothing', async () => {
+    const before = meta()
+    const other = recoveryKey.startsWith('A') ? `B${recoveryKey.slice(1)}` : `A${recoveryKey.slice(1)}`
+    for (const wrong of [other, 'not a recovery key', '', OLD, recoveryKey.slice(0, -5)]) {
+      expect(await changePassphraseWithRecoveryKey(wrong, NEW), wrong).toEqual({ ok: false, reason: 'wrong_recovery_key' })
+    }
+    expect(meta()).toEqual(before)
+    expect(await opens({ passphrase: NEW })).toBe(false)
+    expect(await opens({ passphrase: OLD })).toBe(true)
+  })
+
+  it('does not take the passphrase in place of the recovery key, and the passphrase path still needs the current passphrase', async () => {
+    const before = meta()
+    expect(await changePassphraseWithRecoveryKey(OLD, NEW)).toEqual({ ok: false, reason: 'wrong_recovery_key' })
+    // The other way round: the recovery key is not a current passphrase.
+    expect(await changePassphrase(recoveryKey, NEW)).toEqual({ ok: false, reason: 'wrong_passphrase' })
+    expect(await changePassphrase('', NEW)).toEqual({ ok: false, reason: 'wrong_passphrase' })
+    expect(meta()).toEqual(before)
+  })
+
+  it('refuses a new passphrase setup would refuse, before deriving anything', async () => {
+    const before = meta()
+    for (const weak of ['elevenchars', ' '.repeat(20), 'x'.repeat(1025)]) {
+      await expect(changePassphraseWithRecoveryKey(recoveryKey, weak)).rejects.toBeInstanceOf(WeakPassphraseError)
+    }
+    expect(meta()).toEqual(before)
+  })
+
+  it('commits nothing when the new wrap does not open: both secrets still work', async () => {
+    const before = meta()
+    fault.damageNextWrap = true
+    await expect(changePassphraseWithRecoveryKey(recoveryKey, NEW)).rejects.toThrow(/does not open/)
+    expect(meta()).toEqual(before)
+    expect(await opens({ passphrase: OLD })).toBe(true)
+    expect(await opens({ recoveryKey })).toBe(true)
+  })
+
+  it('stores nothing that reveals the new passphrase or the recovery key', async () => {
+    await changePassphraseWithRecoveryKey(recoveryKey, NEW)
+    restart()
+    const file = readFileSync(getDbPath()).toString('latin1')
+    expect(file).not.toContain(NEW)
+    expect(file).not.toContain(recoveryKey)
+    expect(file).not.toContain(recoveryKey.replaceAll('-', ''))
+  })
+
+  it('stops working with a recovery key that has been replaced', async () => {
+    const replaced = await replaceRecoveryKey(OLD)
+    if (!replaced.ok) throw new Error(replaced.reason)
+    expect(await changePassphraseWithRecoveryKey(recoveryKey, NEW)).toEqual({ ok: false, reason: 'wrong_recovery_key' })
+    expect(await changePassphraseWithRecoveryKey(replaced.recoveryKey, NEW)).toEqual({ ok: true })
+  })
+
+  it('answers "no vault" before setup', async () => {
+    restart()
+    rmSync(getDbPath(), { force: true })
+    expect(await changePassphraseWithRecoveryKey(recoveryKey, NEW)).toEqual({ ok: false, reason: 'no_vault' })
+  })
+})
+
+describe('a passphrase change racing a new recovery key', () => {
+  it('lets one win and refuses the other, and both secrets that are left open the vault', async () => {
+    const [changed, replaced] = await Promise.all([changePassphrase(OLD, NEW), replaceRecoveryKey(OLD)])
+
+    // Each replaces one copy only while the row holds both copies as it read them: one of the two is refused.
+    expect([changed.ok, replaced.ok].filter(Boolean)).toHaveLength(1)
+    const loser = changed.ok ? replaced : changed
+    expect(loser).toEqual({ ok: false, reason: 'changed_meanwhile' })
+
+    if (changed.ok) {
+      // The passphrase changed; the recovery key is the one from setup.
+      expect(await opens({ passphrase: OLD })).toBe(false)
+      expect(await opens({ passphrase: NEW })).toBe(true)
+      expect(await opens({ recoveryKey })).toBe(true)
+      expect(recoveryKeyPending()).toBe(false)
+    } else if (replaced.ok) {
+      // The recovery key changed; the passphrase is the one from setup.
+      expect(await opens({ passphrase: NEW })).toBe(false)
+      expect(await opens({ recoveryKey })).toBe(false)
+      expect(await opens({ passphrase: OLD })).toBe(true)
+      expect(await opens({ recoveryKey: replaced.recoveryKey })).toBe(true)
+      expect(recoveryKeyPending()).toBe(true)
+    }
+    expect(await openSealed('profiles', 'p1', sealed)).toEqual(PERSONA)
+  })
+
+  it('does the same for a change made with the recovery key racing a new recovery key', async () => {
+    const [changed, replaced] = await Promise.all([
+      changePassphraseWithRecoveryKey(recoveryKey, NEW),
+      replaceRecoveryKey(OLD),
+    ])
+    expect([changed.ok, replaced.ok].filter(Boolean)).toHaveLength(1)
+    expect(changed.ok ? replaced : changed).toEqual({ ok: false, reason: 'changed_meanwhile' })
+
+    // Whatever won, a passphrase and a recovery key that were each seen to open are left.
+    const passphrase = changed.ok ? NEW : OLD
+    const key = replaced.ok ? replaced.recoveryKey : recoveryKey
+    expect(await opens({ passphrase })).toBe(true)
+    expect(await opens({ recoveryKey: key })).toBe(true)
+  })
+
+  it('then lets the refused one go through when it is tried again', async () => {
+    const [changed, replaced] = await Promise.all([changePassphrase(OLD, NEW), replaceRecoveryKey(OLD)])
+    if (changed.ok) {
+      expect((await replaceRecoveryKey(NEW)).ok).toBe(true)
+    } else {
+      expect(replaced.ok).toBe(true)
+      expect(await changePassphrase(OLD, NEW)).toEqual({ ok: true })
+    }
+    expect(await opens({ passphrase: NEW })).toBe(true)
   })
 })
 

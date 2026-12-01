@@ -13,8 +13,9 @@
  *   passphrase, or making a new recovery key, replaces one wrapped copy and
  *   leaves the other and every row as they were.
  * - While unlocked, the DEK lives in server memory as a non-extractable
- *   `CryptoKey` on `globalThis`, next to a hash of the session token and the
- *   time of the last request from that session.
+ *   `CryptoKey` on `globalThis`, next to a hash of the session token, the
+ *   time of the last request from that session, and which of the two
+ *   secrets opened it. None of that is ever written to disk.
  * - The key is dropped after the idle limit: by the next request that looks
  *   (`vaultStatus`, `sessionTimeLeftMs`), or by a timer when none comes.
  */
@@ -88,9 +89,14 @@ export class WeakPassphraseError extends Error {
   }
 }
 
+/** Which secret opened the session. Setting up a vault counts as the passphrase: it was just typed. */
+export type UnlockMethod = 'passphrase' | 'recovery_key'
+
 interface UnlockedState {
   dek: CryptoKey
   keyVersion: number
+  /** How this session was unlocked. In memory only, gone with the lock. */
+  unlockedWith: UnlockMethod
   /** SHA-256 of the session token. The token itself is only in the cookie. */
   sessionTokenHash: Buffer
   /** Time of the last request that presented the session token (ms). */
@@ -184,12 +190,13 @@ function scheduleIdleLock(state: UnlockedState, delayMs: number = idleLimitMs())
 }
 
 /** Starts a session on an unlocked key, replacing any earlier session. */
-function startSession(dek: CryptoKey, keyVersion: number): string {
+function startSession(dek: CryptoKey, keyVersion: number, unlockedWith: UnlockMethod): string {
   const sessionToken = randomBytes(32).toString('base64url')
   clearTimeout(store[SLOT]?.idleTimer)
   const state: UnlockedState = {
     dek,
     keyVersion,
+    unlockedWith,
     sessionTokenHash: hashToken(sessionToken),
     lastActivity: Date.now(),
   }
@@ -265,7 +272,7 @@ export async function createVault(
       )
     })
 
-    return { recoveryKey: recovery.text, sessionToken: startSession(dek, KEY_VERSION) }
+    return { recoveryKey: recovery.text, sessionToken: startSession(dek, KEY_VERSION, 'passphrase') }
   } finally {
     rawDek.fill(0)
     recovery.bytes.fill(0)
@@ -378,7 +385,24 @@ export async function unlockVault(
   }
 
   if (!dek) return null
-  return { sessionToken: startSession(dek, meta.key_version) }
+  return {
+    sessionToken: startSession(dek, meta.key_version, 'passphrase' in secret ? 'passphrase' : 'recovery_key'),
+  }
+}
+
+/**
+ * How the session behind `sessionToken` was unlocked, or `null` when the
+ * vault is not unlocked for that token. "Change passphrase" asks by it:
+ * for the current passphrase, or, for someone who got in with the recovery
+ * key, for the recovery key again.
+ *
+ * Kept in server memory with the key and nowhere else. Like
+ * `sessionTimeLeftMs` it does not count as activity, and a caller without
+ * the matching token learns nothing.
+ */
+export function sessionUnlockedWith(sessionToken: string | undefined): UnlockMethod | null {
+  if (sessionTimeLeftMs(sessionToken) === null) return null
+  return store[SLOT]?.unlockedWith ?? null
 }
 
 /** Why a passphrase change or a new recovery key did not happen. Nothing was changed. */
@@ -510,6 +534,72 @@ export async function changePassphrase(
     const done = replaceWrap(meta, 'wrapped_dek', wrappedJson, () => {
       // The same settings, with the normalisation rule written out (a vault
       // made before it was recorded has none).
+      getDb().run('UPDATE vault_meta SET kdf_params = ? WHERE id = 1', JSON.stringify(params))
+    })
+    return done ? { ok: true } : { ok: false, reason: 'changed_meanwhile' }
+  } finally {
+    rawDek.fill(0)
+  }
+}
+
+/**
+ * Sets a new passphrase with the recovery key in place of the current
+ * passphrase: for someone who has forgotten the passphrase. The recovery
+ * key opens its own copy of the data key, and the data key is wrapped
+ * again under a key derived from the new passphrase, which replaces the
+ * passphrase's copy.
+ *
+ * The same care as `changePassphrase`: the new wrap is opened with a
+ * second, separate derivation before anything is written, and one
+ * transaction replaces `wrapped_dek` only while the row still holds both
+ * copies as they were read, and rolls back unless the row then holds the
+ * new copy beside the recovery key's copy untouched. There is no state in
+ * which neither secret opens the vault. The recovery key keeps working,
+ * and is not marked as unconfirmed: it was just typed.
+ *
+ * The recovery key is the proof here, whoever is unlocked: the caller must
+ * pass what the person typed for this change, not something remembered
+ * from the unlock. `changePassphrase` is unchanged and still needs the
+ * current passphrase.
+ *
+ * @throws WeakPassphraseError when the new passphrase is too short, too long or only whitespace
+ */
+export async function changePassphraseWithRecoveryKey(
+  recoveryKey: string,
+  next: string
+): Promise<{ ok: true } | { ok: false; reason: 'no_vault' | 'wrong_recovery_key' | 'changed_meanwhile' }> {
+  const problem = passphraseProblem(next)
+  if (problem) throw new WeakPassphraseError(problem)
+
+  const meta = readMeta()
+  if (!meta || meta.kdf !== KDF_NAME) return { ok: false, reason: 'no_vault' }
+  const params = readKdfParams(meta)
+  if (!params) return { ok: false, reason: 'no_vault' }
+
+  const recoveryBytes = parseRecoveryKey(recoveryKey)
+  if (!recoveryBytes) return { ok: false, reason: 'wrong_recovery_key' }
+  const salt = new Uint8Array(Buffer.from(meta.salt, 'base64'))
+  let rawDek: Uint8Array | null
+  try {
+    // Opening the recovery key's copy is the check of the recovery key.
+    rawDek = await openWrapped(
+      meta.recovery_wrapped_dek,
+      await deriveRecoveryKek(recoveryBytes, salt),
+      wrapContext('recovery_wrapped_dek', meta.key_version)
+    )
+  } finally {
+    recoveryBytes.fill(0)
+  }
+  if (!rawDek) return { ok: false, reason: 'wrong_recovery_key' }
+
+  try {
+    const form = params.normalisation
+    const context = wrapContext('wrapped_dek', meta.key_version)
+    const kek = await derivePassphraseKek(next, salt, params, form)
+    const wrappedJson = JSON.stringify(await encryptBytes(rawDek, kek, context))
+    await assertOpens(wrappedJson, await derivePassphraseKek(next, salt, params, form), context, rawDek)
+
+    const done = replaceWrap(meta, 'wrapped_dek', wrappedJson, () => {
       getDb().run('UPDATE vault_meta SET kdf_params = ? WHERE id = 1', JSON.stringify(params))
     })
     return done ? { ok: true } : { ok: false, reason: 'changed_meanwhile' }

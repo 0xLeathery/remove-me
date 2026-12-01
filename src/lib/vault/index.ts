@@ -36,9 +36,11 @@ import {
   openSealed,
   seal,
   sessionTimeLeftMs,
+  sessionUnlockedWith,
   unlockVault,
   vaultStatus,
   type SealedTable,
+  type UnlockMethod,
   type VaultStatus,
 } from './core'
 
@@ -49,6 +51,7 @@ export {
   VaultLockedError,
   WeakPassphraseError,
   changePassphrase,
+  changePassphraseWithRecoveryKey,
   confirmRecoveryKey,
   lockVault,
   passphraseProblem,
@@ -56,7 +59,7 @@ export {
   replaceRecoveryKey,
   vaultExists,
 } from './core'
-export type { PassphraseProblem, RekeyFailure, SealedTable, VaultStatus } from './core'
+export type { PassphraseProblem, RekeyFailure, SealedTable, UnlockMethod, VaultStatus } from './core'
 
 export const SESSION_COOKIE = 'rm_session'
 
@@ -108,6 +111,17 @@ export async function getVaultStatus(): Promise<VaultStatus> {
  */
 export async function getSessionTimeLeftMs(): Promise<number | null> {
   return sessionTimeLeftMs(await readSessionToken())
+}
+
+/**
+ * How this browser's session was unlocked (`passphrase`, which includes
+ * setting the vault up, or `recovery_key`), or `null` when the vault is
+ * not unlocked for this request. The server remembers it in memory with
+ * the key; it is in no cookie and no file. Does not count as activity:
+ * call it after a guard.
+ */
+export async function getUnlockMethod(): Promise<UnlockMethod | null> {
+  return sessionUnlockedWith(await readSessionToken())
 }
 
 /**
