@@ -1,8 +1,8 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
-import { Badge } from '@/components/ui/badge'
 import { formatLongDate, todayIso } from '@/lib/dates'
 import { getProfileById } from '@/lib/db/repositories/profiles'
+import { listRequestEvents } from '@/lib/db/repositories/request-events'
 import { getRequest, type RequestRecord } from '@/lib/db/repositories/requests'
 import {
   brokerName,
@@ -14,16 +14,22 @@ import {
   type RulePack,
 } from '@/lib/registry'
 import { disclosedDetails, disclosedRecord, formFieldValues, type Disclosed } from '@/lib/requests/disclosed'
-import { isOverdue } from '@/lib/requests/due'
 import { STATUS_LABELS, channelLabel, kindAsks, kindLabel } from '@/lib/requests/labels'
+import { repliesFor, type Trackable } from '@/lib/requests/lifecycle'
 import { requestOptions } from '@/lib/requests/prepare'
 import { checkRecipient } from '@/lib/requests/recipient'
+import { NOTE_MAX_LENGTH, sentDateCorrectable } from '@/lib/requests/replies'
+import { eventLabel } from '@/lib/requests/timeline'
 import { wordingChanged, wordingChecked } from '@/lib/requests/wording'
 import { requireUnlocked } from '@/lib/vault'
+import { CorrectSentDate } from './correct-sent-date'
 import { DiscardDraft } from './discard-draft'
 import { LetterEditor } from './letter-editor'
+import { OverdueBadge } from './overdue-badge'
 import { RecipientNotice } from './recipient-notice'
+import { ReplyForm } from './reply-form'
 import { SentLetter } from './sent-letter'
+import { Timeline } from './timeline'
 import { WebFormGuide, type GuideDetail, type GuideField } from './web-form-guide'
 import { WordingNotice } from './wording-notice'
 
@@ -158,13 +164,23 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
   // whatever the template says today.
   const checked = wordingChecked(request, rules)
   const checkedOn = rules?.wording_checked_on ? formatLongDate(rules.wording_checked_on) : undefined
-  const overdue = isOverdue(request, today)
   const isDraft = request.status === 'draft'
   const record = await disclosedRecord(vault, request)
   // A draft is checked against the registry as it is now; a sent request went where it went.
   const recipient = isDraft ? checkRecipient(request, getBroker(request.brokerSlug)) : ({ state: 'current' } as const)
   const name = brokerName(request.brokerSlug) ?? request.brokerSlug
   const viaForm = request.channel === 'web_form'
+
+  const events = await listRequestEvents(vault, request.id)
+  const standing: Trackable = {
+    status: request.status,
+    dueAt: request.dueAt,
+    complaintSentAt: request.complaintSentAt,
+    complaintDueAt: request.complaintDueAt,
+    events: events.map((event) => ({ type: event.type, occurredAt: event.occurredAt })),
+  }
+  const replies = repliesFor(standing)
+  const regulator = rules?.regulator_complaint?.short_name
 
   return (
     <section aria-labelledby="page-heading">
@@ -213,7 +229,12 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
             <dt className="text-muted-foreground text-xs tracking-wide uppercase">Reply due</dt>
             <dd className="mt-1">
               <time dateTime={request.dueAt}>{formatLongDate(request.dueAt)}</time>{' '}
-              {overdue && <Badge variant="destructive" className="text-white">Overdue</Badge>}
+              <OverdueBadge
+                status={request.status}
+                dueAt={request.dueAt}
+                complaintSentAt={request.complaintSentAt}
+                serverToday={today}
+              />
             </dd>
           </div>
         )}
@@ -324,7 +345,37 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
         </>
       )}
 
-      {request.status === 'draft' && <DiscardDraft id={request.id} />}
+      {!isDraft && (
+        <section aria-labelledby="history-heading" className="mt-10">
+          <h2 id="history-heading" className="text-lg font-semibold">
+            What has happened
+          </h2>
+          <Timeline
+            entries={events.map((event) => ({
+              id: event.id,
+              type: event.type,
+              occurredAt: event.occurredAt,
+              label: eventLabel(event, { channel: request.channel, regulator }),
+              note: event.note,
+            }))}
+          />
+          {replies.length > 0 && (
+            // A new form after each recorded event: the note box starts empty again.
+            <ReplyForm
+              key={events.length}
+              id={request.id}
+              kinds={replies}
+              noteMaxLength={NOTE_MAX_LENGTH}
+              serverToday={today}
+            />
+          )}
+          {request.sentAt && sentDateCorrectable({ ...standing, hasComplaint: Boolean(request.letter.complaint) }) && (
+            <CorrectSentDate key={request.sentAt} id={request.id} sentAt={request.sentAt} serverToday={today} />
+          )}
+        </section>
+      )}
+
+      {isDraft && <DiscardDraft id={request.id} />}
     </section>
   )
 }

@@ -25,13 +25,13 @@ import * as requestActions from '@/app/(app)/requests/actions'
 import * as settingsActions from '@/app/(app)/settings/actions'
 import * as setupActions from '@/app/setup/actions'
 import * as unlockActions from '@/app/unlock/actions'
-import { todayIso } from '@/lib/dates'
+import { addDays, todayIso } from '@/lib/dates'
 import { closeDb, getDb, getDbPath } from '@/lib/db'
 import { FULL_PROFILE, PERSONA, vault } from '@/lib/db/repositories/__tests__/helpers'
 import { createProfile } from '@/lib/db/repositories/profiles'
 import { changeRequest, getRequest } from '@/lib/db/repositories/requests'
 import { listBrokers } from '@/lib/registry'
-import { prepareRequest } from '@/lib/requests/prepare'
+import { markSent, prepareRequest } from '@/lib/requests/prepare'
 import { SESSION_COOKIE } from '@/lib/vault'
 import { createVault, lockVault, vaultStatus } from '@/lib/vault/core'
 import { form, jar, revalidated, useTestDataDir, type TestDataDir } from '@/test-support/next-mocks'
@@ -40,6 +40,8 @@ let data: TestDataDir
 let sessionToken: string
 let requestId: string
 let formRequestId: string
+/** A request sent 45 days ago: overdue, with nothing recorded since. */
+let sentRequestId: string
 
 const name = { firstName: 'Changed', middleName: '', lastName: 'Name' }
 const address = { ...PERSONA.address, line2: '', line1: '1 Changed Street' }
@@ -79,6 +81,16 @@ const ACTIONS: Record<string, () => Promise<unknown>> = {
   'requests/markSubmittedAction': () =>
     requestActions.markSubmittedAction({}, form({ id: formRequestId, sentDate: todayIso(), today: todayIso() })),
   'requests/discardDraftAction': () => requestActions.discardDraftAction({}, form({ id: requestId })),
+  'requests/recordReplyAction': () =>
+    requestActions.recordReplyAction(
+      {},
+      form({ id: sentRequestId, kind: 'acknowledged', date: todayIso(), note: 'Changed', today: todayIso() })
+    ),
+  'requests/correctSentDateAction': () =>
+    requestActions.correctSentDateAction(
+      {},
+      form({ id: sentRequestId, sentDate: addDays(todayIso(), -40), today: todayIso() })
+    ),
   // The draft's address is changed in `beforeEach`, so a call let through would rewrite it.
   'requests/updateRecipientAction': () => requestActions.updateRecipientAction({}, form({ id: requestId })),
   'settings/deleteEverythingAction': () =>
@@ -113,14 +125,18 @@ beforeEach(async () => {
   ).sessionToken
   await createProfile(vault, FULL_PROFILE)
   listBrokers()
-  const prepare = async (brokerSlug: string, channel: string) => {
-    const prepared = await prepareRequest(vault, { brokerSlug, kind: 'stop_marketing', channel, today: todayIso() })
+  const prepare = async (brokerSlug: string, channel: string, kind = 'stop_marketing') => {
+    const prepared = await prepareRequest(vault, { brokerSlug, kind, channel, today: todayIso() })
     if (!prepared.ok) throw new Error(prepared.reason)
     return prepared.id
   }
   requestId = await prepare('equifax-marketing-au', 'email')
   formRequestId = await prepare('experian-au', 'web_form')
   await staleRecipient(requestId)
+  sentRequestId = await prepare('quantium-au', 'email')
+  const clock = { today: todayIso(), serverToday: todayIso() }
+  const sent = await markSent(vault, sentRequestId, { sentDate: addDays(todayIso(), -45) }, clock)
+  if (!sent.ok) throw new Error(sent.reason)
   revalidated.length = 0
 })
 

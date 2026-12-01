@@ -8,6 +8,7 @@ import { closeDb, getDb } from '@/lib/db'
 import { addDays, todayIso } from '@/lib/dates'
 import { MINIMAL_PROFILE, vault } from '@/lib/db/repositories/__tests__/helpers'
 import { createProfile } from '@/lib/db/repositories/profiles'
+import { listRequestEvents } from '@/lib/db/repositories/request-events'
 import { getRequest, listRequestSummaries } from '@/lib/db/repositories/requests'
 import { prepareRequest } from '@/lib/requests/prepare'
 import { SESSION_COOKIE } from '@/lib/vault'
@@ -16,9 +17,11 @@ import { form, jar, revalidated, useTestDataDir, type TestDataDir } from '@/test
 import { getRegistry } from '@/lib/registry'
 import { useFixtureRegistry, type FixtureRegistry } from '@/test-support/registry'
 import {
+  correctSentDateAction,
   discardDraftAction,
   markSentAction,
   markSubmittedAction,
+  recordReplyAction,
   saveDraftAction,
   updateRecipientAction,
 } from '../actions'
@@ -242,5 +245,96 @@ describe('a draft whose broker is no longer a checked entry', () => {
     const submitted = form({ id: formId, today: TODAY, sentDate: TODAY })
     expect((await markSubmittedAction({}, submitted)).error).toMatch(/no longer gives this way/i)
     expect((await getRequest(vault, formId))?.status).toBe('draft')
+  })
+})
+
+describe('recordReplyAction', () => {
+  const SENT = addDays(TODAY, -10)
+  const reply = (fields: Record<string, string> = {}) =>
+    form({ id: letterId, kind: 'acknowledged', date: TODAY, note: '', today: TODAY, ...fields })
+
+  beforeEach(async () => {
+    await redirectOf(markSentAction({}, wording({ sentDate: SENT })))
+    revalidated.length = 0
+  })
+
+  it('records the reply with its date and note, and shows it on the pages that say where the request stands', async () => {
+    expect(await recordReplyAction({}, reply({ note: 'An auto-reply came.' }))).toEqual({ saved: true })
+    expect((await getRequest(vault, letterId))?.status).toBe('acknowledged')
+    expect((await listRequestEvents(vault, letterId)).at(-1)).toMatchObject({
+      type: 'acknowledged',
+      occurredAt: TODAY,
+      note: 'An auto-reply came.',
+    })
+    expect(revalidated).toEqual(expect.arrayContaining([`/requests/${letterId}`, '/requests', '/dashboard']))
+  })
+
+  it('refuses a reply on a draft', async () => {
+    expect((await recordReplyAction({}, reply({ id: formId }))).error).toMatch(/only be recorded on a request that has been sent/i)
+    expect((await getRequest(vault, formId))?.status).toBe('draft')
+    expect(await listRequestEvents(vault, formId)).toHaveLength(1)
+  })
+
+  it('refuses a reply on a closed request', async () => {
+    expect(await recordReplyAction({}, reply({ kind: 'closed' }))).toEqual({ saved: true })
+    for (const kind of ['acknowledged', 'action_required', 'completed', 'refused', 'closed']) {
+      expect((await recordReplyAction({}, reply({ kind }))).error, kind).toMatch(/cannot be recorded on this request/i)
+    }
+    expect((await getRequest(vault, letterId))?.status).toBe('closed')
+    expect(await listRequestEvents(vault, letterId)).toHaveLength(3)
+  })
+
+  it('refuses a date before the request was sent, a date in the future and no date', async () => {
+    expect((await recordReplyAction({}, reply({ date: addDays(SENT, -1) }))).error).toMatch(/before the request was sent/i)
+    expect((await recordReplyAction({}, reply({ date: addDays(TODAY, 2) }))).error).toMatch(/future/i)
+    expect((await recordReplyAction({}, reply({ date: '' }))).error).toMatch(/enter the date/i)
+    expect((await getRequest(vault, letterId))?.status).toBe('sent')
+  })
+
+  it('wants a choice, a note within the limit and a device date close to the server\'s', async () => {
+    expect((await recordReplyAction({}, reply({ kind: '' }))).error).toMatch(/choose what happened/i)
+    expect((await recordReplyAction({}, reply({ note: 'x'.repeat(2001) }))).error).toMatch(/2,000 characters/)
+    expect((await recordReplyAction({}, reply({ today: addDays(TODAY, 4) }))).error).toMatch(/date on this device/i)
+    expect((await recordReplyAction({}, reply({ kind: 'escalated' }))).error).toMatch(/cannot be recorded/i)
+    expect((await recordReplyAction({}, reply({ id: 'missing' }))).error).toMatch(/no longer exists/i)
+    expect((await getRequest(vault, letterId))?.status).toBe('sent')
+  })
+})
+
+describe('correctSentDateAction', () => {
+  const SENT = addDays(TODAY, -10)
+  const corrected = (fields: Record<string, string> = {}) =>
+    form({ id: letterId, sentDate: addDays(TODAY, -12), today: TODAY, ...fields })
+
+  beforeEach(async () => {
+    await redirectOf(markSentAction({}, wording({ sentDate: SENT })))
+    revalidated.length = 0
+  })
+
+  it('moves the sent date and the due date and adds an event', async () => {
+    expect(await correctSentDateAction({}, corrected())).toEqual({ saved: true })
+    expect(await getRequest(vault, letterId)).toMatchObject({
+      status: 'sent',
+      sentAt: addDays(TODAY, -12),
+      dueAt: addDays(TODAY, 18),
+    })
+    expect((await listRequestEvents(vault, letterId)).map((event) => event.type)).toEqual([
+      'created',
+      'sent',
+      'sent_date_corrected',
+    ])
+    expect(revalidated).toContain('/dashboard')
+  })
+
+  it('is refused after a reply, on a draft, and for a date that breaks the rules', async () => {
+    expect((await correctSentDateAction({}, corrected({ sentDate: addDays(TODAY, 3) }))).error).toMatch(/future/i)
+    expect((await correctSentDateAction({}, corrected({ sentDate: addDays(TODAY, -400) }))).error).toMatch(/more than a year/i)
+    expect((await correctSentDateAction({}, corrected({ sentDate: SENT }))).error).toMatch(/already recorded/i)
+    expect((await correctSentDateAction({}, corrected({ id: formId }))).error).toMatch(/nothing recorded since/i)
+    expect((await correctSentDateAction({}, corrected({ today: '' }))).error).toMatch(/date on this device/i)
+
+    await recordReplyAction({}, form({ id: letterId, kind: 'acknowledged', date: TODAY, today: TODAY }))
+    expect((await correctSentDateAction({}, corrected())).error).toMatch(/nothing recorded since/i)
+    expect((await getRequest(vault, letterId))?.sentAt).toBe(SENT)
   })
 })

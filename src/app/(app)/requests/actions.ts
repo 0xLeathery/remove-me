@@ -8,6 +8,13 @@ import { discardDraft, getRequest, saveDraftLetter } from '@/lib/db/repositories
 import { DEVICE_DATE_MESSAGE } from '@/lib/requests/messages'
 import { markSent, type Clock, type MarkSentFailure } from '@/lib/requests/prepare'
 import { updateRecipient, type UpdateRecipientResult } from '@/lib/requests/recipient'
+import {
+  NOTE_MAX_LENGTH,
+  correctSentDate,
+  recordReply,
+  type CorrectSentDateFailure,
+  type ReplyFailure,
+} from '@/lib/requests/replies'
 import { requireUnlockedForAction } from '@/lib/vault'
 
 export interface LetterState {
@@ -72,6 +79,35 @@ const SENT_MESSAGES: Record<MarkSentFailure, string> = {
     'This broker is no longer a checked entry of the registry, so this draft cannot be recorded as sent. Discard it.',
   channel_gone:
     'The registry no longer gives this way of reaching the broker, so this draft cannot be recorded as sent. Discard it.',
+}
+
+const STALE_PAGE = 'Reload the page to see where this request stands now.'
+
+const REPLY_MESSAGES: Record<ReplyFailure, string> = {
+  not_found: 'That request no longer exists.',
+  draft: 'A reply can only be recorded on a request that has been sent.',
+  not_allowed: `That cannot be recorded on this request as it stands. ${STALE_PAGE}`,
+  invalid_date: 'Enter the date it happened.',
+  future_date: 'The date cannot be in the future.',
+  before_sent: 'The date cannot be before the request was sent.',
+  note_too_long: `Keep the note to ${NOTE_MAX_LENGTH.toLocaleString('en-AU')} characters.`,
+}
+
+const CORRECT_DATE_MESSAGES: Record<CorrectSentDateFailure, string> = {
+  not_found: 'That request no longer exists.',
+  not_allowed: `The sent date can only be corrected on a sent request with nothing recorded since. ${STALE_PAGE}`,
+  has_complaint: 'A complaint has been prepared for this request, and it quotes the sent date. Discard the complaint draft first.',
+  invalid_date: 'Enter the date you sent it.',
+  future_date: 'The sent date cannot be in the future.',
+  too_old: 'The sent date cannot be more than a year ago.',
+  unchanged: 'That is the sent date already recorded.',
+}
+
+/** The pages that show where a request stands. */
+function revalidateRequest(id: string): void {
+  revalidatePath(`/requests/${id}`)
+  revalidatePath('/requests')
+  revalidatePath('/dashboard')
 }
 
 const RECIPIENT_MESSAGES: Record<Extract<UpdateRecipientResult, { ok: false }>['reason'], string> = {
@@ -198,4 +234,59 @@ export async function updateRecipientAction(_previous: LetterState, formData: Fo
       ? {}
       : { note: 'The letter’s own text still has the earlier address. Change it in the letter before you send it.' }),
   }
+}
+
+/**
+ * Records one thing that happened to a sent request: a reply from the
+ * broker, that the person has dealt with what it asked for, or that the
+ * request is closed. Nothing is sent to anyone.
+ *
+ * Form fields: `id`, `kind` (a reply kind), `date`, `note` (optional), and
+ * `today`, the browser's own date.
+ */
+export async function recordReplyAction(_previous: LetterState, formData: FormData): Promise<LetterState> {
+  const guard = await requireUnlockedForAction()
+  if (!guard.ok) return { error: guard.error }
+
+  const id = idSchema.safeParse(formData.get('id'))
+  if (!id.success) return { error: REPLY_MESSAGES.not_found }
+
+  const kind = text(formData.get('kind'))
+  if (kind.length === 0) return { error: 'Choose what happened.' }
+
+  const clock = readClock(formData)
+  if (!clock) return { error: DEVICE_DATE_MESSAGE }
+
+  const result = await recordReply(
+    guard.vault,
+    id.data,
+    { kind: kind.slice(0, 50), date: text(formData.get('date')), note: text(formData.get('note')) },
+    clock
+  )
+  if (!result.ok) return { error: REPLY_MESSAGES[result.reason] }
+
+  revalidateRequest(id.data)
+  return { saved: true }
+}
+
+/**
+ * "Correct the sent date" on a sent request with nothing recorded since.
+ *
+ * Form fields: `id`, `sentDate`, and `today`, the browser's own date.
+ */
+export async function correctSentDateAction(_previous: LetterState, formData: FormData): Promise<LetterState> {
+  const guard = await requireUnlockedForAction()
+  if (!guard.ok) return { error: guard.error }
+
+  const id = idSchema.safeParse(formData.get('id'))
+  if (!id.success) return { error: CORRECT_DATE_MESSAGES.not_found }
+
+  const clock = readClock(formData)
+  if (!clock) return { error: DEVICE_DATE_MESSAGE }
+
+  const result = await correctSentDate(guard.vault, id.data, { sentDate: text(formData.get('sentDate')) }, clock)
+  if (!result.ok) return { error: CORRECT_DATE_MESSAGES[result.reason] }
+
+  revalidateRequest(id.data)
+  return { saved: true }
 }

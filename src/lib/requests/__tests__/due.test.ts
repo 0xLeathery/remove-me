@@ -25,6 +25,14 @@ describe('isOverdue', () => {
     expect(isOverdue({ status: 'sent', dueAt: dueDate('2026-11-01', 30) }, '2026-12-01')).toBe(false)
   })
 
+  it('applies in every state that still waits for the broker', () => {
+    for (const status of ['sent', 'acknowledged', 'action_required'] as const) {
+      expect(isOverdue({ status, dueAt: '2026-11-30' }, '2026-12-01'), status).toBe(true)
+      expect(isOverdue({ status, dueAt: '2026-12-01' }, '2026-12-01'), status).toBe(false)
+    }
+    expect(isOverdue({ status: 'escalated', dueAt: '2026-01-01' }, '2026-12-01')).toBe(false)
+  })
+
   it('never applies to a draft or a finished request', () => {
     for (const status of ['draft', 'completed', 'refused', 'closed'] as const) {
       expect(isOverdue({ status, dueAt: '2026-01-01' }, '2026-12-01'), status).toBe(false)
