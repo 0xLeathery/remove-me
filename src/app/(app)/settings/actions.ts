@@ -10,8 +10,9 @@ export interface DeleteState {
 }
 
 /**
- * "Delete everything": closes the database, deletes its files, forgets the
- * key and clears the session cookie. The install is then as new, and the
+ * "Delete everything": forgets the key, closes the database, deletes its
+ * files and clears the session cookie. The key goes first, so that if
+ * removing a file fails nothing is left unlocked in memory. The install is then as new, and the
  * next page is `/setup`. Only the browser holding the session can do this.
  */
 export async function deleteEverythingAction(_previous: DeleteState, formData: FormData): Promise<DeleteState> {
@@ -23,8 +24,8 @@ export async function deleteEverythingAction(_previous: DeleteState, formData: F
     return { error: `Type “${DELETE_PHRASE}” to confirm.` }
   }
 
-  deleteDatabaseFiles()
   lockVault()
+  deleteDatabaseFiles()
   await lock() // clears the cookie
 
   return { done: true }

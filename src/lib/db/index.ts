@@ -173,7 +173,7 @@ export function closeDb(): void {
 /**
  * Closes the database and deletes its file, with any journal files SQLite
  * left beside it. The data directory itself stays. For "Delete everything":
- * the caller must also clear the vault key (`lockVault()`).
+ * the caller clears the vault key first (`lockVault()`).
  */
 export function deleteDatabaseFiles(): void {
   const path = getDbPath()
