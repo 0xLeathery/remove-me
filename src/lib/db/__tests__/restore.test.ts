@@ -20,6 +20,7 @@ import { forProfile } from '@/lib/profile/scope'
 import { listBrokers } from '@/lib/registry'
 import { markSent, prepareRequest } from '@/lib/requests/prepare'
 import { createVault, lockVault, openSealed, seal, unlockVault, vaultExists } from '@/lib/vault/core'
+import { DEFAULT_SCRYPT_PARAMS } from '@/lib/vault/kdf'
 import { openBackup } from '../backup'
 import { closeDb, deleteDatabaseFiles, getDb, getDbPath } from '../index'
 import { migrate, migrations } from '../migrations'
@@ -411,6 +412,40 @@ describe('restoreBackup: files that are refused, with nothing written', () => {
       const changed = editable(made.backup, (db) => db.exec(sql))
       expect(await restoreBackup(upload(changed)), sql).toEqual({ ok: false, reason: 'not_a_vault' })
       nothingWritten()
+    }
+  })
+
+  it('refuses a key record that asks for more work to unlock than this build’s own key settings', async () => {
+    const made = await backupOfAVault()
+    const withParams = (params: object) =>
+      editable(made.backup, (db) =>
+        db.prepare('UPDATE vault_meta SET kdf_params = ?').run(JSON.stringify({ ...params, normalisation: 'NFKC' }))
+      )
+    // This build's own settings, as a vault made by it records them.
+    expect(DEFAULT_SCRYPT_PARAMS).toEqual({ N: 2 ** 17, r: 8, p: 1 })
+
+    // Each inside the bounds any vault file is held to, and each above this build's own cost:
+    // more memory (a higher N or r), or more passes (a higher p).
+    for (const higher of [
+      { N: 2 ** 18, r: 8, p: 1 },
+      { N: 2 ** 20, r: 16, p: 4 },
+      { N: 2 ** 17, r: 16, p: 1 },
+      { N: 2 ** 17, r: 8, p: 2 },
+      { N: 2 ** 16, r: 16, p: 2 },
+    ]) {
+      expect(await restoreBackup(upload(withParams(higher))), JSON.stringify(higher)).toEqual({
+        ok: false,
+        reason: 'too_costly',
+      })
+      nothingWritten()
+    }
+
+    // This build's own cost, or less, is restored as before (the file then opens with whatever
+    // the backup was made under; these settings are only how much work an unlock may take).
+    for (const allowed of [DEFAULT_SCRYPT_PARAMS, { N: 2 ** 16, r: 16, p: 1 }, { N: 2 ** 14, r: 8, p: 1 }]) {
+      expect(await restoreBackup(upload(withParams(allowed))), JSON.stringify(allowed)).toEqual({ ok: true })
+      closeDb()
+      deleteDatabaseFiles()
     }
   })
 

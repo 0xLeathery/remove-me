@@ -2,6 +2,7 @@ import { RESTORE_MAX_BYTES, restoreBackup, streamChunks, type RestoreProblem } f
 import { forbidden, guardRequest, newSecurityHeaders } from '@/lib/security/guard'
 import { RESTORE_TOO_LARGE } from '@/lib/security/limits'
 import { lockVault } from '@/lib/vault'
+import { DEFAULT_SCRYPT_PARAMS } from '@/lib/vault/kdf'
 
 /**
  * "Restore from a backup file": takes the bytes of a backup and, when there
@@ -36,6 +37,8 @@ import { lockVault } from '@/lib/vault'
 export const dynamic = 'force-dynamic'
 
 const NOTHING = 'Nothing was restored.'
+/** The memory this build's own key settings take for one try of a passphrase (128 × N × r bytes). */
+const OWN_KDF_MB = (128 * DEFAULT_SCRYPT_PARAMS.N * DEFAULT_SCRYPT_PARAMS.r) / 2 ** 20
 
 const PROBLEMS: Record<RestoreProblem, { status: number; error: string }> = {
   vault_exists: {
@@ -61,6 +64,10 @@ const PROBLEMS: Record<RestoreProblem, { status: number; error: string }> = {
   newer_version: {
     status: 400,
     error: `That backup was made by a newer version of remove-me than this one. Update the app, then restore it. ${NOTHING}`,
+  },
+  too_costly: {
+    status: 400,
+    error: `That backup asks for more work to unlock than this version of remove-me allows: its key settings would make every try of the passphrase take more memory or more time than this version’s own (about ${OWN_KDF_MB} MB). This version never writes settings like those, so the file was changed, or made by another version of the app. ${NOTHING}`,
   },
   damaged: {
     status: 400,

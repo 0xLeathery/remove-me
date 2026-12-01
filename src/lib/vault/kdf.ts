@@ -51,6 +51,19 @@ export function validateScryptParams(value: unknown): ScryptParams | null {
   return { N, r, p }
 }
 
+/**
+ * Whether scrypt settings ask for more than this build's own
+ * (`DEFAULT_SCRYPT_PARAMS`): more memory (128 × N × r bytes) or more work
+ * (N × r × p) for each derivation. A vault this build makes never does.
+ * A restored file may not: its key record is the one part of a backup that
+ * says how much every unlock attempt costs, and within the bounds above
+ * that could be about 2 GB and many times the time.
+ */
+export function costsMoreThanOwn(params: ScryptParams): boolean {
+  const own = DEFAULT_SCRYPT_PARAMS
+  return params.N * params.r > own.N * own.r || params.N * params.r * params.p > own.N * own.r * own.p
+}
+
 /** The Unicode normalisation forms a vault may name. */
 export type NormalisationForm = 'NFKC'
 

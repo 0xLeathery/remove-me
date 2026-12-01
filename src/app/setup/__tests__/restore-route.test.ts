@@ -7,7 +7,9 @@
  * applies the Host and Origin guard itself, before it reads a byte of the
  * body, and sets the security headers on everything it answers.
  */
-import { existsSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('next/headers', async () => (await import('@/test-support/next-mocks')).headersMock)
@@ -119,6 +121,23 @@ describe('POST /setup/restore', () => {
     for (const result of [text, empty]) expect(result.error).toMatch(/Nothing was restored/)
     expect(readdirSync(data.dir)).toEqual([])
     expect(existsSync(getDbPath())).toBe(false)
+  })
+
+  it('says so when a backup’s key settings ask for more work to unlock than this version uses', async () => {
+    const path = join(data.dir, '..', `costly-${process.pid}.db`)
+    writeFileSync(path, backup)
+    const db = new DatabaseSync(path)
+    db.prepare('UPDATE vault_meta SET kdf_params = ?').run(JSON.stringify({ N: 2 ** 20, r: 16, p: 4, normalisation: 'NFKC' }))
+    db.close()
+    const costly = readFileSync(path)
+    rmSync(path)
+
+    const result = await answer(await upload(new Uint8Array(costly)))
+    expect(result).toMatchObject({ status: 400, ok: false })
+    expect(result.error).toBe(
+      'That backup asks for more work to unlock than this version of remove-me allows: its key settings would make every try of the passphrase take more memory or more time than this version’s own (about 128 MB). This version never writes settings like those, so the file was changed, or made by another version of the app. Nothing was restored.'
+    )
+    expect(readdirSync(data.dir)).toEqual([])
   })
 
   it('refuses a file that says it is over 50 MB without reading it', async () => {

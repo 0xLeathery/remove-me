@@ -25,6 +25,7 @@ import {
   PORT,
   m3Evidence,
   m3FixEvidence,
+  m4Evidence,
   rawRequest,
   startApp,
   type AppServer,
@@ -506,6 +507,16 @@ test('B-R3: download backup → delete everything → restore on /setup → unlo
   writeFileSync(cutPage, backup.subarray(0, backup.byteLength - 4096))
   const padded = join(scratch, 'backup-plus-1-byte.db')
   writeFileSync(padded, Buffer.concat([backup, Buffer.from([0])]))
+  // The backup with key settings that ask for far more work per unlock attempt than this
+  // build's own (M4, A4 item 8): N = 2^20, r = 16, p = 4, about 2 GB for every try.
+  const costly = join(scratch, 'backup-costly-key-settings.db')
+  writeFileSync(costly, backup)
+  const costlyDb = new DatabaseSync(costly)
+  const ownParams = String(costlyDb.prepare('SELECT kdf_params FROM vault_meta').get()?.kdf_params)
+  costlyDb
+    .prepare('UPDATE vault_meta SET kdf_params = ?')
+    .run(JSON.stringify({ ...JSON.parse(ownParams), N: 2 ** 20, r: 16, p: 4 }))
+  costlyDb.close()
 
   // While a vault exists: no restore. The first screen does not offer it, and the address refuses it.
   const vaultBefore = readFileSync(dbFile())
@@ -598,6 +609,23 @@ test('B-R3: download backup → delete everything → restore on /setup → unlo
       `  the backup without its last page (${backup.byteLength - 4096} bytes): "${refused.at(-2)}"`,
       `  the backup with one byte added (${backup.byteLength + 1} bytes): "${refused.at(-1)}"`,
       'The whole backup then restored (B-R3 continues).',
+      '',
+    ].join('\n')
+  )
+
+  // Key settings that ask for more than this build's own (M4, A4 item 8).
+  await expectRefusal(
+    costly,
+    /asks for more work to unlock than this version of remove-me allows/,
+    m4Evidence('A-R8b-costly-key-settings-refused.png')
+  )
+  writeFileSync(
+    m4Evidence('A-R8-restore-refuses-costly-key-settings.log'),
+    [
+      `The backup downloaded from Settings records the key settings ${ownParams}.`,
+      'A copy with N = 2^20, r = 16, p = 4 (inside the bounds any vault file is held to; about 2 GB per unlock attempt), chosen on /setup and restored through the page:',
+      `  "${refused.at(-1)}"`,
+      'The data directory was still empty afterwards. The whole backup then restored (B-R3 continues).',
       '',
     ].join('\n')
   )

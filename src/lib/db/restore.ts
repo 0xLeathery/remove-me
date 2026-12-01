@@ -17,7 +17,9 @@
  *   trigger, statement for statement. A file with anything else in it (a
  *   trigger, a view, another table) is refused before a single row is
  *   read, so nothing the file defines is ever run. Only then are SQLite's
- *   integrity check run and the `vault_meta` row checked.
+ *   integrity check run and the `vault_meta` row checked. Its key
+ *   settings may not ask for more memory or time per unlock attempt than
+ *   this build's own (`costsMoreThanOwn`).
  * - A file that fails is removed and nothing else is touched. A good file
  *   becomes the database by a rename, and is brought up to the current
  *   schema version when it is opened.
@@ -32,7 +34,7 @@ import { chmodSync, closeSync, existsSync, linkSync, openSync, readSync, renameS
 import { open } from 'node:fs/promises'
 import { DatabaseSync } from 'node:sqlite'
 import { RESTORE_MAX_BYTES } from '@/lib/security/limits'
-import { KDF_NAME, parseKdfParams } from '@/lib/vault/kdf'
+import { KDF_NAME, costsMoreThanOwn, parseKdfParams } from '@/lib/vault/kdf'
 import { hardenConnection } from './defensive'
 import { closeDb, dbFileExists, deleteDatabaseFiles, getDb, getDbPath } from './index'
 import { migrate, migrations } from './migrations'
@@ -54,6 +56,8 @@ export type RestoreProblem =
   | 'not_a_vault'
   /** Made by a later version of the app than this one. */
   | 'newer_version'
+  /** A vault whose key settings ask for more work per unlock attempt than this build's own. */
+  | 'too_costly'
   /** A vault, but the file does not pass SQLite's own check. */
   | 'damaged'
 
@@ -149,20 +153,29 @@ function isWrappedKey(json: unknown): boolean {
   }
 }
 
-/** Whether the file's one `vault_meta` row is a key record this app can unlock with. */
-function isKeyRecord(rows: Record<string, unknown>[]): boolean {
-  if (rows.length !== 1) return false
+/**
+ * Whether the file's one `vault_meta` row is a key record this app can
+ * unlock with: `null` when it is, `too_costly` when it is one but asks for
+ * more work per unlock attempt than this build's own settings, and
+ * `not_a_vault` otherwise.
+ */
+function keyRecordProblem(rows: Record<string, unknown>[]): 'not_a_vault' | 'too_costly' | null {
+  if (rows.length !== 1) return 'not_a_vault'
   const row = rows[0]
-  if (row.id !== 1 || row.kdf !== KDF_NAME) return false
-  if (typeof row.key_version !== 'number' || !Number.isInteger(row.key_version) || row.key_version < 1) return false
-  if (typeof row.salt !== 'string' || Buffer.from(row.salt, 'base64').byteLength < 8) return false
+  if (row.id !== 1 || row.kdf !== KDF_NAME) return 'not_a_vault'
+  if (typeof row.key_version !== 'number' || !Number.isInteger(row.key_version) || row.key_version < 1) return 'not_a_vault'
+  if (typeof row.salt !== 'string' || Buffer.from(row.salt, 'base64').byteLength < 8) return 'not_a_vault'
+  if (!isWrappedKey(row.wrapped_dek) || !isWrappedKey(row.recovery_wrapped_dek)) return 'not_a_vault'
+  let params
   try {
-    // Also bounds the cost of the key derivation an unlock would run.
-    if (typeof row.kdf_params !== 'string' || !parseKdfParams(JSON.parse(row.kdf_params))) return false
+    params = typeof row.kdf_params === 'string' ? parseKdfParams(JSON.parse(row.kdf_params)) : null
   } catch {
-    return false
+    return 'not_a_vault'
   }
-  return isWrappedKey(row.wrapped_dek) && isWrappedKey(row.recovery_wrapped_dek)
+  // Within the bounds any vault file is held to, and still no more than
+  // this build itself would ask of the machine for each unlock attempt.
+  if (!params) return 'not_a_vault'
+  return costsMoreThanOwn(params) ? 'too_costly' : null
 }
 
 /**
@@ -242,7 +255,7 @@ export function checkBackupFile(path: string): RestoreProblem | null {
     const meta = db
       .prepare('SELECT id, kdf, kdf_params, salt, wrapped_dek, recovery_wrapped_dek, key_version FROM vault_meta')
       .all()
-    return isKeyRecord(meta) ? null : 'not_a_vault'
+    return keyRecordProblem(meta)
   } catch {
     // SQLite could not read it as a database after all.
     return 'damaged'
