@@ -62,9 +62,9 @@ Then open http://127.0.0.1:3000.
 - No environment variables and no `.env` file are needed.
 - http://localhost:3000 works too. Use the same one each time: the browser keeps the session for each name separately.
 - The server listens on this machine only (127.0.0.1).
-- Start the built app with `npm start`. It keeps the data folder beside the project, not inside the build folder, which the next build would delete. You can also run `node .next/standalone/server.js` yourself: it listens on 127.0.0.1 too, but you must set `REMOVE_ME_DATA_DIR` to a folder outside the build folder, or it refuses to start.
+- Start the built app with `npm start`. It keeps the data folder in the project folder, not inside the build folder, which the next build would delete. You can also run `node .next/standalone/server.js` yourself, but then you must set `REMOVE_ME_DATA_DIR` to a folder outside the build folder or it refuses to start, and it listens wherever your shell's `HOSTNAME` points (127.0.0.1 if it is unset). Some Linux systems set `HOSTNAME` to the machine's name, which can put the app on your network: use `npm start`.
 - To use another port: `npm start -- --port 3001`.
-- **Your data** is one file, `data/remove-me.db`, in the folder you ran the command from. Set `REMOVE_ME_DATA_DIR` to keep it somewhere else.
+- **Your data** is one file, `data/remove-me.db`, in the project folder (where `package.json` is). Set `REMOVE_ME_DATA_DIR` to keep it somewhere else.
 - **To stop:** press Ctrl+C. The key is held in memory only, so the vault is locked the next time you start.
 - **To update:** download a backup first (Settings), then:
 
@@ -103,11 +103,13 @@ Then open http://127.0.0.1:3000.
 | `REMOVE_ME_IDLE_LOCK_SECONDS` | Idle time before the vault locks itself | `900` (15 minutes) |
 | `REMOVE_ME_ALLOWED_HOSTS` | Extra host names the server answers to, comma-separated, each with or without a port. Read [SECURITY.md](SECURITY.md) before you set it | none (loopback names only) |
 | `PORT` | The port the server listens on (`npm start -- --port` does the same) | `3000` |
-| `HOSTNAME` | The address the server listens on. Leave it alone outside Docker, and read [SECURITY.md](SECURITY.md) before you change it | `127.0.0.1` (`0.0.0.0` inside the Docker container) |
+| `HOSTNAME` | Where the server listens when it is run without `npm start` (the Docker image sets it to `0.0.0.0` inside the container). `npm start` ignores it and listens on 127.0.0.1 unless you pass `--hostname`; read [SECURITY.md](SECURITY.md) first | unset |
 
 ### If it does not start
 
-- "No production build found. Run `npm run build` first." means what it says. `npm run build` itself fails if it cannot put the project's own server in place, so a half-finished build is never started.
+- "No production build found. Run `npm run build` first." means what it says. "The production build is incomplete" means a build stopped part-way; run `npm run build` again. `npm start` starts only the project's own server, never a half-finished build.
+- "EADDRINUSE" means something else is using the port: stop it, or use `npm start -- --port 3001`.
+- `npm install` reports known vulnerabilities in some development tools. They are not part of the app you run (`npm audit --omit=dev` reports none).
 - On a Node.js older than 24.15 the server refuses to start and names the version it needs.
 - The server refuses to start when the data folder would be inside the build folder. Use `npm start`, or set `REMOVE_ME_DATA_DIR` to a folder outside it.
 - The server refuses to start on a Node.js whose built-in SQLite lacks the defensive settings the app needs.
@@ -119,7 +121,7 @@ Use over a network is not supported in this version. The app is served over plai
 
 This is the path a person takes.
 
-1. **Set a passphrase and save the recovery key.** The first screen asks for a passphrase of at least 12 characters. It then shows a recovery key once. Write it down: there is no way to reset a passphrase, and without the passphrase or the recovery key the data cannot be read by anyone, you included.
+1. **Set a passphrase and save the recovery key.** The first screen asks for a passphrase of at least 12 characters. It then shows a recovery key once. Write it down: nobody can reset a forgotten passphrase for you; the recovery key is the only way to set a new one, and without the passphrase or the recovery key the data cannot be read by anyone, you included.
 2. **Add yourself.** A short wizard asks for your name, any former names, your state or territory, your addresses, phone numbers and email addresses, and which mailbox brokers should reply to. Nothing is stored until you press "Save profile".
 3. **Add the others in your household.** Settings has "Add a person", for up to eight people in one vault. Each person has their own details, requests and records. The header says whose are on the screen and switches between them.
 4. **Pick a broker.** The Brokers page lists the checked companies for where you live. Each entry shows how the company takes requests, what you can ask it for, any limits, the date its details were read and a link to the page they were read from.
@@ -214,7 +216,7 @@ The full threat model is in [SECURITY.md](SECURITY.md). The short version:
 - **One passphrase opens everyone's details.** A household shares one trust boundary: anyone who can unlock the vault can read, change, add and remove every person in it.
 - **It listens on this machine only**, and refuses requests addressed to any other host name.
 - **A web page open in the same browser cannot read the app's pages, post its forms or put it in a frame.** The app refuses requests that change anything unless they come from its own pages, and the session cookie is not sent with requests from other sites.
-- **Requests are checked before the app reads them.** A request for another host name, a post from another site and any upload over 1 MB (50 MB for a backup being restored) are refused unread. This holds for `npm start` and Docker; `npm run dev` has only the checks inside the app.
+- **Requests are checked before the app reads them.** A request for another host name and a post from another site are refused unread. An upload over 1 MB (50 MB for a backup being restored) is refused unread when it states its size, and after at most 1 MB when it does not. This holds for `npm start` and Docker; `npm run dev` has only the checks inside the app.
 - **It does not protect you from your own machine.** Someone at your unlocked browser, another program running as you, or a browser extension can read what you can read.
 - **Not everything in the file is encrypted.** See the list above.
 - **The hand-offs leave the vault.** A letter you copy is on the clipboard until you copy something else, and a downloaded `.eml` or text file is an ordinary file.

@@ -24,11 +24,11 @@ Each mechanism is named once here.
 - **The session cookie.** Unlocking sets a cookie, `rm_session`, holding 32 random bytes. It is `HttpOnly`, `SameSite=Strict`, has no expiry (it goes when the browser closes) and is not marked `Secure`, because the app is served over plain http on this machine. The server keeps only a SHA-256 hash of it, in memory. There is one session at a time: a new unlock ends the earlier one.
 - **The Host check.** Every request must be addressed to `localhost`, `127.0.0.1` or `[::1]` (or a name listed in `REMOVE_ME_ALLOWED_HOSTS`). Anything else is answered 403. This is what stops DNS rebinding, where a site's own name is pointed at your machine.
 - **The Origin check.** A request that is not a GET or HEAD is refused when the browser marks it `Sec-Fetch-Site: cross-site`, or when its `Origin` differs from the app's own in scheme, host or port.
-- **The content security policy.** Every answer, refusals included, carries a policy under which a page runs only scripts the server put there (a fresh nonce for each response, `'strict-dynamic'`), loads images, fonts and connections from the app only, posts forms to the app only (`form-action 'self'`) and cannot be framed (`frame-ancestors 'none'`). Styles still allow inline, because the toast library needs it. Answers also carry `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`, so no address of the app reaches a broker's site when you follow a link.
+- **The content security policy.** Every page and every refusal the app or its front makes carries a policy under which a page runs only scripts the server put there (a fresh nonce for each response, `'strict-dynamic'`), loads images, fonts and connections from the app only, posts forms to the app only (`form-action 'self'`) and cannot be framed (`frame-ancestors 'none'`). Styles still allow inline, because the toast library needs it. Answers also carry `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`, so no address of the app reaches a broker's site when you follow a link. A few answers made below the app carry none of these headers: Node.js's own answer to a malformed request, and the framework's redirect for an address ending in `/.`. Neither has content.
 - **The person mark.** Every page shown for a person carries 16 random bytes that stand for "the person this page showed". Every form sends them back, and the server saves nothing when the session has since moved to someone else. This stops one person's details being written into another's profile by a stale tab. It is not a defence against another site, and it is not a secret from whoever is at the browser.
 - **Scope by person.** Every read and write of a request or its record carries the active person's ID in the database query itself. Another person's request answers "not found".
-- **The front.** The built server (`npm start`, the Docker image) is the project's own: one Node.js server whose first step, before the framework sees anything, is the Host and Origin checks above and a size cap on the request body (1 MB for every address, 50 MB for a backup being restored). A refused request is answered without its body being read. A trailing or doubled slash is redirected only for a request that passed. WebSocket upgrades are refused. The same checks run again inside the app. `npm run dev` has no front, only the checks inside the app.
-- **Where it listens.** `npm start`, `npm run dev`, and the built server run by hand all listen on 127.0.0.1 only unless told otherwise (`--hostname`, `HOSTNAME`). In Docker the server listens on every interface inside the container, and the compose file publishes the port on the host's 127.0.0.1 only.
+- **The front.** The built server (`npm start`, the Docker image) is the project's own: one Node.js server whose first step, before the framework sees anything, is the Host and Origin checks above and a size cap on the request body: a body that states its size is refused unread when it is over the cap, and one that does not is counted as it arrives and refused once it passes the cap (1 MB for every address, 50 MB for a backup being restored). A refused request is answered without its body being read. A trailing or doubled slash is redirected only for a request that passed. WebSocket upgrades are refused. The same checks run again inside the app. `npm run dev` has no front, only the checks inside the app.
+- **Where it listens.** `npm start` and `npm run dev` listen on 127.0.0.1 only; `npm start -- --hostname` changes that. The built server run by hand (`node .next/standalone/server.js`) listens on whatever the `HOSTNAME` environment variable names, or 127.0.0.1 when it is unset. Some Linux shells set `HOSTNAME` to the machine's name, which would put the app on the network: use `npm start`. In Docker the server listens on every interface inside the container, and the compose file publishes the port on the host's 127.0.0.1 only. `npm start` refuses a build whose server is not the project's own.
 - **The Node.js floor.** The server refuses to start on a Node.js older than 24.15.
 - **The file.** The database file and the working files of a backup or restore are created readable by your user only (mode 0600). Deleted rows are overwritten in the file (`secure_delete`). Every connection to the file uses SQLite's defensive settings, and the server refuses to start where it cannot.
 
@@ -39,13 +39,13 @@ Each case says who, what they can do, and why.
 ### Someone at your unlocked browser
 
 - **Who:** anyone who can use your browser while the vault is unlocked, including the other members of the household.
-- **What they can do:** read and change every person's details, requests and records; add a person; download a backup; delete everything. They cannot change the passphrase, make a new recovery key or remove a person without typing the current secret (the passphrase, or the recovery key in a session unlocked with it).
+- **What they can do:** read and change every person's details, requests and records; add a person; download a backup; delete everything. They cannot change the passphrase or remove a person without typing the current secret (the passphrase, or the recovery key in a session unlocked with it), and cannot make a new recovery key without the passphrase.
 - **Why:** one passphrase opens everyone's details. A household shares one trust boundary, by design. Lock the vault when you walk away; the idle lock is a backstop, not a guard.
 
 ### Another program running as you
 
 - **Who:** any program running under your user account, or an administrator of the machine.
-- **What they can do:** read the database file (and everything in it that is not encrypted); read the server's memory, which holds the data key while the vault is unlocked; read the browser's cookies; read the clipboard; record what you type, the passphrase included.
+- **What they can do:** read the database file (and everything in it that is not encrypted); read the server's memory, which holds the data key while the vault is unlocked; read the browser's cookies; read the clipboard; record what you type, the passphrase included. They can also tie the server up: a body that does not state its size is held, up to 1 MB, while it arrives, and nothing limits how many connections can do that at once, so a thousand slow uploads made the server hold about a gigabyte of memory (measured).
 - **Why:** the app is an ordinary program with your user's rights. It has no way to defend itself against software with the same rights.
 
 ### A browser extension
@@ -77,7 +77,7 @@ Each case says who, what they can do, and why.
 
 ### A network, or a reverse proxy set up wrongly
 
-Use over a network is not supported in this version. `REMOVE_ME_ALLOWED_HOSTS`, `npm start -- --hostname` and `HOSTNAME` exist, and using them is at your own risk.
+Use over a network is not supported in this version. `REMOVE_ME_ALLOWED_HOSTS` and `npm start -- --hostname` exist, and using them is at your own risk.
 
 - **Who:** anyone on a network the app is offered to, or anyone who can reach it around a proxy.
 - **What goes wrong:**
@@ -108,7 +108,7 @@ Use over a network is not supported in this version. `REMOVE_ME_ALLOWED_HOSTS`, 
 ### Guessing the passphrase
 
 - **Who:** anyone with the file, or anyone at the unlock screen.
-- **What they can do:** guess. There is no limit on wrong tries at unlock, at "Change passphrase" or at "Make a new recovery key" beyond the cost of scrypt, and tries run one at a time.
+- **What they can do:** guess. There is no limit on wrong tries at unlock, at "Change passphrase", at "Make a new recovery key" or at "Remove this person" beyond the cost of scrypt, and tries run one at a time.
 - **Why:** the strength of the vault is the strength of the passphrase. The recovery key cannot be guessed.
 
 ### Removing a person, and "Delete everything"
@@ -150,7 +150,7 @@ Names, former names, addresses, phone numbers, email addresses, letters, complai
 
 ## Reporting a vulnerability
 
-Report it privately. On the repository's page on GitHub, open the **Security** tab and choose **Report a vulnerability**. Please do not open a public issue for a security problem.
+Report it privately. On the repository's page on GitHub, open the **Security** tab and choose **Report a vulnerability**. If that button is not there, open an issue that says only that you have a security problem to report and asks for a private way to send it, with no details. Please do not describe a security problem in a public issue.
 
 Include:
 
