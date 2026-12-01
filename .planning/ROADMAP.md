@@ -7,7 +7,7 @@ Each milestone ends with something a real person can do. One milestone at a time
 - [x] **M2** Australia complete
 - [x] **M3** Tracking, follow-ups, escalation
 - [ ] **M3b** Other countries
-- [ ] **M3c** Household and upkeep
+- [x] **M3c** Household and upkeep
 - [ ] **M4** Ready for strangers
 - [ ] **M5** Opt-in extras
 
@@ -91,7 +91,9 @@ Scope changed on 2026-12-01: the guided web form was done in M2, and additional 
 - Rule packs and letters for GDPR/UK erasure and objection, CCPA deletion and opt-out, and a generic letter, each checked against the regulator's published text.
 - Verification of the US entries people actually need, promoted from unverified one at a time.
 
-## M3c: Household and upkeep (in progress; brief: `briefs/M3c-household-upkeep.md`)
+## M3c: Household and upkeep (done 2026-12-01; brief: `briefs/M3c-household-upkeep.md`, findings: `reviews/M3c-findings.md`)
+
+Gaps: a large upload the app refuses still costs the server memory on every address but the restore one (deferred to M4); removing a person needs only their first name, with no passphrase prompt; the stated minimum Node version (24.15) has not been run; Lusha's and ZoomInfo's form fields are not recorded.
 
 - Upkeep: the gaps the M3 review left (the record of what a letter disclosed always matching the letter, typing before a page is ready, setting a passphrase from the recovery key, restore without the large body limit).
 - Several people in one vault, each with their own details and requests; a household view of the dashboard.

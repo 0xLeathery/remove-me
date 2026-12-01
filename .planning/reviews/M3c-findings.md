@@ -27,14 +27,26 @@ What held under the verifier's probing: every address and server action that nam
 |---|---|---|---|
 | D1 | Verifier V3, reviewer A3 | any route under `src/proxy.ts` | Checklist item A-R6 is met for the restore route (a refused 50 MB post holds nothing) and not for ordinary routes: six refused 50 MB cross-site posts raised the server's memory by about 90 to 120 MB, part of which it kept. Next.js reads the whole body before the proxy can answer, and lowering its body limit changed nothing measurable. A real fix needs a check in front of Next.js (in the start script's own server), which changes how the app is started and packaged and belongs with M4's hardening. The cost is memory on the person's own machine, caused by a page they have open; no data is exposed |
 
+## Re-check (2026-12-01, at `3a266d5`)
+
+The verifier and the reviewer each re-checked their own items against the fix diff. C1, I1, I2 and I3 are fixed; I4 is fixed bar its sentence count (below). Nothing new is Critical or Important.
+
+- The verifier's full run under Node 24.23: typecheck and lint clean, `registry:check` OK, 1,432 unit tests, build, 127 browser tests.
+- C1 at runtime: the three original paths and 14 more (each profile card, all six at once, the removal box, the letter, complaint, reply and outcome editors, the prepare form, the one-off date, the add-a-person wizard part-way, and Back) leave nothing of the first person on screen and change no row.
+- I1 at runtime: every held-tab case is refused with the shared message and both people's rows byte-identical; 116 direct calls to the 29 person-scoped actions with a stale, made-up, missing or empty mark are all refused; 110 saves racing a switch landed on the person the page showed or were refused; a one-off mark racing a removal was refused four times out of four with no orphan row.
+- The reviewer on the mark: the guard reads the session's mark and profile together and returns the scope for that same profile, so a switch between the comparison and the write cannot land on another person; the mark is 16 random bytes, never an ID, and appears only in hidden fields, action arguments and the status route; the tests fail closed for a new action or repository export.
+- I3: twelve hand-edit variants follow the new rule, and a complaint and a new request from a reminder are no longer blocked by a reformatted name.
+
+Fixed in the fix round though only Minor: the removal message, the section lookup, the one-off write's profile check, the mark being reissued on a switch to the same person, and the fail-closed lists now covering five repositories. Fixed by the owner: a test that tampered with a ciphertext by writing a fixed letter, which changed nothing about one time in sixty-four.
+
+New Minor findings from the re-check are in the tables below, marked "re-check".
+
 ## Minor (batch later)
 
 ### People
 | Where | Problem | Suggested milestone |
 |---|---|---|
-| `src/lib/vault/core.ts:488-489`, `vault-watch.tsx:156-161` | Any switch gives a new mark, even to the same person; other tabs then reload without asking and lose unsaved typing | M4 |
-| `src/lib/profile/remove.ts:31` | Removal accepts the first name in any case and with spaces around it, though the message says "exactly as it is shown" | Fix round (wording) |
-| `src/app/(app)/people/actions.ts:81` | The section to return to is read from a plain object by a posted name | Fix round (one line) |
+| `src/app/(app)/layout.tsx:54,92` | From a tab that has not yet noticed a switch, an in-app link shows the new person's pages under a header still naming the old person, until the tab's next status check. Content, mark and writes all agree on the new person, so nothing crosses over; only the header is wrong (re-check, verifier N1, reviewer N-3). A real switch also still reloads other tabs without asking | M4 |
 | Removal | No passphrase prompt: an unlocked, unattended session can remove a person with their first name. Two people with the same first name cannot be told apart by the typed-name check | Owner to decide |
 | `unreadable-request.tsx:118`, `layout.tsx:43` | Any unreadable sealed value is reported as "this request cannot be read", including an identifier's; one damaged profile row fails every page for everyone, because the header opens every name | M4 |
 | `src/app/__tests__/other-profile.test.ts:628-691` | The fail-closed lists cover the action modules and two repositories; exports of the identifier, profile and one-off repositories are not listed | M4 |
@@ -43,10 +55,17 @@ What held under the verifier's probing: every address and server action that nam
 ### Requests
 | Where | Problem | Suggested milestone |
 |---|---|---|
+| `src/lib/requests/as-sent.ts:77-141` | Limits of the as-sent rule (re-check): a name the person deleted from the letter, or a contact email they changed by hand, stays on the record and goes into the complaint, because the two always stay; a removed address or former name counts as carried when a longer one containing it stays; an address is judged by the text before its first comma, so "Unit 3, 7 Wattle Lane" is judged by "Unit 3" plus the postcode. The README states these | M4 |
 | `src/lib/requests/prepare.ts:413-415` | A web form's record is the profile at "I've submitted it"; an edit after the guide was shown seals values the person never copied | M4 |
 | `src/lib/requests/recheck.ts:170` | A new request from a reminder carries the current contact email when it changed, without saying so; the old request's timeline keeps naming the new draft after it is discarded | M4 |
 | `src/lib/requests/complaint.ts:113-115,470-471` | For a request sent before records were kept, the complaint's details are re-read from the profile when it is sent | Accept (legacy data only) |
 | `src/app/setup/restore-backup.tsx:58-67` | The restore file input is outside the wait-for-scripts group: a file chosen before the scripts load is not seen | M4 |
+
+### Registry
+| Where | Problem | Suggested milestone |
+|---|---|---|
+| `src/lib/registry/schema.ts:79-82`, five `*-au.yaml` files | A `form_note` was meant to be one sentence; the schema allows 300 characters on one line and the shipped notes run to two or three sentences. The no-link check misses a bare domain (reviewer A5, R-4) | M4 (relax the brief's wording in the contributor guide, tighten the link check) |
+| `registry/brokers/lusha-au.yaml:24` | The note names the page by its title and says it is reached from the Privacy Center; the research notes record only its address (re-check) | Next verification |
 
 ### Server
 | Where | Problem | Suggested milestone |
