@@ -23,6 +23,14 @@ export interface RequestEvent {
   /** When it happened: a timestamp, or a date for things the user dates by day. */
   occurredAt: string
   note?: string
+  /** What else the event says, for example the two dates of a corrected sent date. */
+  detail?: Record<string, string>
+}
+
+/** The plaintext part of an event: what happened and when. */
+export interface EventHead {
+  type: string
+  occurredAt: string
 }
 
 export interface NewRequestEvent {
@@ -94,10 +102,28 @@ export async function listRequestEvents(
         occurredAt: row.occurred_at,
       }
       if (row.sealed !== null) {
-        const secret = await vault.open<{ note?: string }>('request_events', row.id, row.sealed)
+        const secret = await vault.open<{ note?: string; detail?: Record<string, string> }>(
+          'request_events',
+          row.id,
+          row.sealed
+        )
         if (secret.note !== undefined) event.note = secret.note
+        if (secret.detail !== undefined) event.detail = secret.detail
       }
       return event
     })
   )
+}
+
+/**
+ * The kind and date of every event of every request, in the order
+ * recorded. Nothing sealed is opened: lists use this to tell where each
+ * request stands.
+ */
+export function listEventHeads(): (EventHead & { requestId: string })[] {
+  return getDb()
+    .all<{ request_id: string; type: string; occurred_at: string }>(
+      'SELECT request_id, type, occurred_at FROM request_events ORDER BY created_at, rowid'
+    )
+    .map((row) => ({ requestId: row.request_id, type: row.type, occurredAt: row.occurred_at }))
 }

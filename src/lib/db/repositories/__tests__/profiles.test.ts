@@ -297,6 +297,9 @@ describe('a vault made by the first version (a name and one contact email)', () 
     closeDb()
     const raw = new DatabaseSync(path)
     raw.exec('ALTER TABLE identifiers DROP COLUMN position')
+    // What later versions added to other tables goes too.
+    raw.exec('ALTER TABLE requests DROP COLUMN complaint_sent_at')
+    raw.exec('ALTER TABLE requests DROP COLUMN complaint_due_at')
     raw.exec('PRAGMA user_version = 1')
     raw
       .prepare(

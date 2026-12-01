@@ -207,6 +207,38 @@ describe('migrations', () => {
     raw.close()
   })
 
+  it('adds the complaint dates to a database made by the second version, keeping its requests', () => {
+    const raw = new DatabaseSync(':memory:')
+    raw.exec('PRAGMA foreign_keys = ON')
+    expect(migrate(raw, migrations.slice(0, 2))).toBe(2)
+    raw.exec(`
+      INSERT INTO profiles (id, jurisdiction, sealed, onboarding_completed, created_at, updated_at)
+        VALUES ('p1', 'AU-QLD', 's1.name', 1, '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z');
+      INSERT INTO brokers (slug, source, data, content_hash, verify_status, created_at, updated_at)
+        VALUES ('b1', 'registry', '{}', 'h', 'verified', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z');
+      INSERT INTO requests (id, profile_id, broker_slug, kind, legal_basis, channel, status, ref_token,
+          template_id, template_version, sealed, sent_at, due_at, created_at, updated_at)
+        VALUES ('r1', 'p1', 'b1', 'access', 'APP 12', 'email', 'sent', 'RM-222222', 'au-app12', 1, 's1.letter',
+          '2026-12-01', '2026-12-31', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z');
+    `)
+
+    expect(migrate(raw)).toBe(migrations.length)
+    expect(
+      raw.prepare('SELECT id, status, sealed, sent_at, due_at, complaint_sent_at, complaint_due_at FROM requests').all()
+    ).toEqual([
+      {
+        id: 'r1',
+        status: 'sent',
+        sealed: 's1.letter',
+        sent_at: '2026-12-01',
+        due_at: '2026-12-31',
+        complaint_sent_at: null,
+        complaint_due_at: null,
+      },
+    ])
+    raw.close()
+  })
+
   it('reports the migration error when the rollback itself fails', () => {
     const raw = new DatabaseSync(':memory:')
     // The step ends the transaction itself, so the ROLLBACK after its failure fails too.

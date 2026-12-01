@@ -4,6 +4,7 @@ import { listBrokers } from '@/lib/registry'
 import { createProfile } from '../profiles'
 import { appendRequestEvent, listRequestEvents } from '../request-events'
 import {
+  changeRequest,
   createDraftOnce,
   createRequest,
   discardDraft,
@@ -247,7 +248,160 @@ describe('markRequestSent', () => {
   })
 })
 
+describe('markRequestSent with what it disclosed', () => {
+  it('seals the snapshot of the details with the request', async () => {
+    const created = await createRequest(vault, newRequest())
+    const disclosed = [
+      { label: 'Name', value: 'Zebediah Quartermaine' },
+      { label: 'Email', value: PERSONA.email },
+    ]
+    await markRequestSent(vault, created.id, { sentAt: '2026-12-01', dueAt: '2026-12-31', disclosed })
+    expect((await getRequest(vault, created.id))?.letter.disclosed).toEqual(disclosed)
+  })
+
+  it('leaves a request sent without one as it was', async () => {
+    const created = await createRequest(vault, newRequest())
+    await markRequestSent(vault, created.id, { sentAt: '2026-12-01', dueAt: '2026-12-31' })
+    expect((await getRequest(vault, created.id))?.letter).not.toHaveProperty('disclosed')
+  })
+})
+
+describe('changeRequest', () => {
+  async function sent() {
+    const created = await createRequest(vault, newRequest())
+    await markRequestSent(vault, created.id, { sentAt: '2026-10-01', dueAt: '2026-10-31' })
+    return (await getRequest(vault, created.id))!
+  }
+
+  it('changes the state and adds the event, with its note sealed', async () => {
+    const request = await sent()
+    expect(
+      await changeRequest(vault, request, {
+        status: 'acknowledged',
+        event: { type: 'acknowledged', occurredAt: '2026-10-05', note: 'Zebediah got an auto-reply' },
+      })
+    ).toBe(true)
+
+    expect((await getRequest(vault, request.id))?.status).toBe('acknowledged')
+    const events = await listRequestEvents(vault, request.id)
+    expect(events.map((event) => [event.type, event.occurredAt, event.note])).toEqual([
+      ['created', expect.any(String), undefined],
+      ['sent', '2026-10-01', undefined],
+      ['acknowledged', '2026-10-05', 'Zebediah got an auto-reply'],
+    ])
+    expect(containsText(test.fileBytes(), 'auto-reply')).toBe(false)
+  })
+
+  it('keeps the dates of a complaint in their own columns, and the complaint itself sealed', async () => {
+    const request = await sent()
+    const complaint = {
+      templateId: 'au-complaint',
+      templateVersion: 1,
+      channel: 'post' as const,
+      recipient: LETTER.recipient,
+      subject: 'Privacy complaint about my request of 1 October 2026 (ref RM-7F3K2Q)',
+      body: 'Quartermaine complains',
+      templateBody: 'Quartermaine complains',
+      basis: 'no_response' as const,
+      responseDays: 30,
+    }
+    expect(await changeRequest(vault, request, { letter: { ...request.letter, complaint } })).toBe(true)
+    const drafted = (await getRequest(vault, request.id))!
+    expect(drafted).toMatchObject({ status: 'sent', complaintSentAt: null, complaintDueAt: null })
+    expect(drafted.letter.complaint).toEqual(complaint)
+
+    expect(
+      await changeRequest(vault, drafted, {
+        complaintSentAt: '2026-11-02',
+        complaintDueAt: '2026-12-02',
+        event: { type: 'complaint_sent', occurredAt: '2026-11-02' },
+      })
+    ).toBe(true)
+    expect(await getRequest(vault, request.id)).toMatchObject({
+      status: 'sent',
+      sentAt: '2026-10-01',
+      dueAt: '2026-10-31',
+      complaintSentAt: '2026-11-02',
+      complaintDueAt: '2026-12-02',
+    })
+    expect(containsText(test.fileBytes(), 'complains')).toBe(false)
+  })
+
+  it('changes the sent and due dates, and keeps what an event says beside its note', async () => {
+    const request = await sent()
+    await changeRequest(vault, request, {
+      sentAt: '2026-10-03',
+      dueAt: '2026-11-02',
+      event: { type: 'sent_date_corrected', occurredAt: '2026-10-09', detail: { from: '2026-10-01', to: '2026-10-03' } },
+    })
+    expect(await getRequest(vault, request.id)).toMatchObject({ sentAt: '2026-10-03', dueAt: '2026-11-02' })
+    expect((await listRequestEvents(vault, request.id)).at(-1)).toMatchObject({
+      type: 'sent_date_corrected',
+      detail: { from: '2026-10-01', to: '2026-10-03' },
+    })
+  })
+
+  it('does nothing when the request has changed since it was read', async () => {
+    const request = await sent()
+    await changeRequest(vault, request, { status: 'closed', event: { type: 'closed', occurredAt: '2026-10-06' } })
+
+    // `request` is now a stale copy: still "sent", with the earlier timestamp.
+    expect(
+      await changeRequest(vault, request, {
+        status: 'acknowledged',
+        event: { type: 'acknowledged', occurredAt: '2026-10-07' },
+      })
+    ).toBe(false)
+    expect((await getRequest(vault, request.id))?.status).toBe('closed')
+    expect(await listRequestEvents(vault, request.id)).toHaveLength(3)
+  })
+
+  it('gives every change a later timestamp than the one before', async () => {
+    let request = await sent()
+    const seen = [request.updatedAt]
+    for (const status of ['acknowledged', 'action_required', 'acknowledged'] as const) {
+      await changeRequest(vault, request, { status })
+      request = (await getRequest(vault, request.id))!
+      seen.push(request.updatedAt)
+    }
+    expect([...seen].sort()).toEqual(seen)
+    expect(new Set(seen).size).toBe(seen.length)
+  })
+})
+
 describe('listRequestSummaries', () => {
+  it('gives each request its complaint dates and the kinds and dates of its events, and no notes', async () => {
+    const created = await createRequest(vault, newRequest())
+    await markRequestSent(vault, created.id, { sentAt: '2026-10-01', dueAt: '2026-10-31' })
+    const request = (await getRequest(vault, created.id))!
+    await changeRequest(vault, request, {
+      status: 'refused',
+      complaintSentAt: '2026-11-02',
+      complaintDueAt: '2026-12-02',
+      event: { type: 'refused', occurredAt: '2026-10-20', note: 'Zebediah was told no' },
+    })
+    const other = await createRequest(vault, newRequest({ refToken: 'RM-222222' }))
+
+    const summaries = listRequestSummaries()
+    expect(summaries.find((summary) => summary.id === created.id)).toMatchObject({
+      status: 'refused',
+      complaintSentAt: '2026-11-02',
+      complaintDueAt: '2026-12-02',
+      events: [
+        { type: 'created', occurredAt: expect.any(String) },
+        { type: 'sent', occurredAt: '2026-10-01' },
+        { type: 'refused', occurredAt: '2026-10-20' },
+      ],
+    })
+    expect(summaries.find((summary) => summary.id === other.id)).toMatchObject({
+      complaintSentAt: null,
+      complaintDueAt: null,
+      events: [{ type: 'created', occurredAt: expect.any(String) }],
+    })
+    expect(JSON.stringify(summaries)).not.toContain('told no')
+  })
+
+
   it('lists requests newest first with the broker name and no sealed content', async () => {
     const first = await createRequest(vault, newRequest())
     const second = await createRequest(vault, newRequest({ refToken: 'RM-222222' }))

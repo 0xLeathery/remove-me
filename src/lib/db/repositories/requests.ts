@@ -1,20 +1,23 @@
 /**
- * Requests: one letter, or one submission of a broker's own web form.
+ * Requests: one letter, or one submission of a broker's own web form, and
+ * what follows it (replies, a complaint to the organisation, a complaint
+ * to the regulator).
  *
  * Plaintext columns say what kind of request it is and where it stands:
  * broker, kind, channel, status, reference code, template, sent and due
- * dates. The letter itself (recipient, subject, body, which identifiers it
- * discloses) is sealed.
+ * dates, and the dates of a complaint. The letter itself (recipient,
+ * subject, body, which identifiers it discloses and what they said when it
+ * was sent), the complaint and the outcome wanted are sealed.
  *
- * `sent_at` and `due_at` are calendar dates (`YYYY-MM-DD`). Whether a
- * request is overdue is worked out when a page is rendered
- * (`src/lib/requests/due.ts`) and is never stored.
+ * `sent_at`, `due_at`, `complaint_sent_at` and `complaint_due_at` are
+ * calendar dates (`YYYY-MM-DD`). Whether anything is overdue is worked out
+ * when a page is rendered (`src/lib/requests/due.ts`) and is never stored.
  */
 import 'server-only'
 import { randomUUID } from 'node:crypto'
 import { getDb } from '@/lib/db'
 import type { UnlockedVault } from '@/lib/vault'
-import { insertRequestEvent } from './request-events'
+import { insertRequestEvent, listEventHeads, type EventHead } from './request-events'
 
 export const REQUEST_STATUSES = [
   'draft',
@@ -27,6 +30,41 @@ export const REQUEST_STATUSES = [
   'escalated',
 ] as const
 export type RequestStatus = (typeof REQUEST_STATUSES)[number]
+
+/** One detail a request gave the broker, as it was written at the time. */
+export interface DisclosedDetail {
+  /** `Name`, `Email`, `Former name`, `Other email`, `Phone` or `Address`. */
+  label: string
+  value: string
+}
+
+/**
+ * A written complaint to the organisation about how it handled the
+ * request. Kept with the request, sealed. It is a draft until the request
+ * row has a `complaint_sent_at`.
+ */
+export interface RequestComplaint {
+  /** The template that wrote it, for example `au-complaint`, and its version. */
+  templateId: string
+  templateVersion: number
+  /** How it goes: by the request's own channel, or, for a web-form request, by email or post. */
+  channel: 'email' | 'post'
+  recipient: {
+    name: string
+    postalAddress?: string
+    email?: string
+  }
+  subject: string
+  body: string
+  /** The body exactly as the template wrote it. */
+  templateBody: string
+  /** Why it is made: no answer came, or the answer did not resolve the request. */
+  basis: 'no_response' | 'unsatisfactory'
+  /** For `unsatisfactory`: why the answer does not resolve the request, in the person's words. */
+  reason?: string
+  /** The response time the complaint states, used for its due date. */
+  responseDays: number
+}
 
 /**
  * The sealed part of a request: a snapshot of what was (or will be) sent.
@@ -65,6 +103,19 @@ export interface RequestLetter {
   identifierIds: string[]
   /** The response time the letter states, used for the due date. */
   responseDays: number
+  /**
+   * What the request disclosed, labels and values, as they were on the day
+   * it was marked sent or submitted. Absent on a draft, and on requests
+   * sent before this was recorded.
+   */
+  disclosed?: DisclosedDetail[]
+  /** The complaint to the organisation, once one has been prepared. */
+  complaint?: RequestComplaint
+  /**
+   * The outcome the person wants, as they wrote it for the regulator's
+   * complaint form. Absent while it is still the default wording.
+   */
+  regulatorOutcome?: string
 }
 
 interface RequestRow {
@@ -81,6 +132,8 @@ interface RequestRow {
   sealed: string
   sent_at: string | null
   due_at: string | null
+  complaint_sent_at: string | null
+  complaint_due_at: string | null
   created_at: string
   updated_at: string
 }
@@ -98,7 +151,11 @@ export interface RequestRecord {
   templateVersion: number
   letter: RequestLetter
   sentAt: string | null
+  /** When the answer to the request itself is due. A complaint does not move it. */
   dueAt: string | null
+  /** The day the complaint to the organisation was sent, and when its answer is due. */
+  complaintSentAt: string | null
+  complaintDueAt: string | null
   createdAt: string
   updatedAt: string
 }
@@ -114,6 +171,10 @@ export interface RequestSummary {
   refToken: string
   sentAt: string | null
   dueAt: string | null
+  complaintSentAt: string | null
+  complaintDueAt: string | null
+  /** The kind and date of each event, in the order recorded. No notes. */
+  events: EventHead[]
   createdAt: string
 }
 
@@ -130,7 +191,8 @@ export interface NewRequest {
 }
 
 const COLUMNS = `id, profile_id, broker_slug, kind, legal_basis, channel, status, ref_token,
-  template_id, template_version, sealed, sent_at, due_at, created_at, updated_at`
+  template_id, template_version, sealed, sent_at, due_at, complaint_sent_at, complaint_due_at,
+  created_at, updated_at`
 
 function getRow(id: string): RequestRow | undefined {
   return getDb().get<RequestRow>(`SELECT ${COLUMNS} FROM requests WHERE id = ?`, id)
@@ -151,6 +213,8 @@ async function toRecord(vault: UnlockedVault, row: RequestRow): Promise<RequestR
     letter: await vault.open<RequestLetter>('requests', row.id, row.sealed),
     sentAt: row.sent_at,
     dueAt: row.due_at,
+    complaintSentAt: row.complaint_sent_at,
+    complaintDueAt: row.complaint_due_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }
@@ -209,6 +273,8 @@ export async function createRequest(vault: UnlockedVault, input: NewRequest): Pr
     letter: input.letter,
     sentAt: null,
     dueAt: null,
+    complaintSentAt: null,
+    complaintDueAt: null,
     createdAt: now,
     updatedAt: now,
   }
@@ -278,8 +344,18 @@ export async function getRequest(vault: UnlockedVault, id: string): Promise<Requ
   return row ? toRecord(vault, row) : null
 }
 
-/** Every request, newest first, without sealed content. */
+/**
+ * Every request, newest first, without sealed content: what a list needs
+ * to say where each one stands.
+ */
 export function listRequestSummaries(): RequestSummary[] {
+  const events = new Map<string, EventHead[]>()
+  for (const { requestId, ...head } of listEventHeads()) {
+    const list = events.get(requestId)
+    if (list) list.push(head)
+    else events.set(requestId, [head])
+  }
+
   const rows = getDb().all<{
     id: string
     broker_slug: string
@@ -290,10 +366,13 @@ export function listRequestSummaries(): RequestSummary[] {
     ref_token: string
     sent_at: string | null
     due_at: string | null
+    complaint_sent_at: string | null
+    complaint_due_at: string | null
     created_at: string
   }>(
     `SELECT r.id, r.broker_slug, json_extract(b.data, '$.name') AS broker_name, r.kind, r.channel,
-            r.status, r.ref_token, r.sent_at, r.due_at, r.created_at
+            r.status, r.ref_token, r.sent_at, r.due_at, r.complaint_sent_at, r.complaint_due_at,
+            r.created_at
        FROM requests r JOIN brokers b ON b.slug = r.broker_slug
       ORDER BY r.created_at DESC, r.rowid DESC`
   )
@@ -307,6 +386,9 @@ export function listRequestSummaries(): RequestSummary[] {
     refToken: row.ref_token,
     sentAt: row.sent_at,
     dueAt: row.due_at,
+    complaintSentAt: row.complaint_sent_at,
+    complaintDueAt: row.complaint_due_at,
+    events: events.get(row.id) ?? [],
     createdAt: row.created_at,
   }))
 }
@@ -337,13 +419,14 @@ export async function saveDraftLetter(
 
 /**
  * Moves a draft to `sent`, with its sent and due dates, the final wording
- * (when given) and a `sent` event, in one transaction.
+ * (when given), what it disclosed (when given) and a `sent` event, in one
+ * transaction.
  * @returns false when the request does not exist or is no longer a draft
  */
 export async function markRequestSent(
   vault: UnlockedVault,
   id: string,
-  input: { sentAt: string; dueAt: string; subject?: string; body?: string }
+  input: { sentAt: string; dueAt: string; subject?: string; body?: string; disclosed?: DisclosedDetail[] }
 ): Promise<boolean> {
   const row = getRow(id)
   if (!row || row.status !== 'draft') return false
@@ -353,6 +436,7 @@ export async function markRequestSent(
     ...letter,
     subject: input.subject ?? letter.subject,
     body: input.body ?? letter.body,
+    ...(input.disclosed ? { disclosed: input.disclosed } : {}),
   })
 
   const db = getDb()
@@ -375,6 +459,99 @@ export async function markRequestSent(
       occurredAt: input.sentAt,
       sealed: null,
     })
+    return true
+  })
+}
+
+/** What `changeRequest` may change. Anything left out stays as it is. */
+export interface RequestChange {
+  status?: RequestStatus
+  sentAt?: string
+  dueAt?: string
+  complaintSentAt?: string
+  complaintDueAt?: string
+  /** The whole sealed part, replacing the one stored. */
+  letter?: RequestLetter
+  /** An event to add to the request's history in the same transaction. */
+  event?: {
+    type: string
+    /** A date (`YYYY-MM-DD`) for things the person dates by day. */
+    occurredAt: string
+    /** Free text. Sealed. */
+    note?: string
+    /** What else the event says (for example the two dates of a corrected sent date). Sealed. */
+    detail?: Record<string, string>
+  }
+}
+
+/**
+ * Applies one change to a request that has left the draft stage (a reply,
+ * a corrected date, a complaint, a move to the regulator) together with
+ * its event, in one transaction.
+ *
+ * `current` is the request as the caller read it and judged it. Nothing is
+ * written when the row has changed since: its state and its timestamp must
+ * still be the ones in `current`.
+ *
+ * This applies what it is given. The rules for which change is allowed
+ * are the caller's (`src/lib/requests/lifecycle.ts`).
+ *
+ * @returns false when the request is gone or has changed since it was read
+ */
+export async function changeRequest(
+  vault: UnlockedVault,
+  current: Pick<RequestRecord, 'id' | 'status' | 'updatedAt'>,
+  change: RequestChange
+): Promise<boolean> {
+  // Seal first: sealing is asynchronous, the transaction is not.
+  const sets: string[] = []
+  const values: (string | null)[] = []
+  const set = (column: string, value: string | undefined) => {
+    if (value === undefined) return
+    sets.push(`${column} = ?`)
+    values.push(value)
+  }
+  set('status', change.status)
+  set('sent_at', change.sentAt)
+  set('due_at', change.dueAt)
+  set('complaint_sent_at', change.complaintSentAt)
+  set('complaint_due_at', change.complaintDueAt)
+  if (change.letter) set('sealed', await vault.seal('requests', current.id, change.letter))
+
+  const eventId = randomUUID()
+  let eventSealed: string | null = null
+  if (change.event && (change.event.note !== undefined || change.event.detail !== undefined)) {
+    eventSealed = await vault.seal('request_events', eventId, {
+      ...(change.event.note !== undefined ? { note: change.event.note } : {}),
+      ...(change.event.detail !== undefined ? { detail: change.event.detail } : {}),
+    })
+  }
+
+  // The timestamp is what tells a later caller that the row has changed,
+  // so two changes within one millisecond must not share one.
+  let now = new Date().toISOString()
+  if (now <= current.updatedAt) now = new Date(Date.parse(current.updatedAt) + 1).toISOString()
+  set('updated_at', now)
+
+  const db = getDb()
+  return db.transaction(() => {
+    const result = db.run(
+      `UPDATE requests SET ${sets.join(', ')} WHERE id = ? AND status = ? AND updated_at = ?`,
+      ...values,
+      current.id,
+      current.status,
+      current.updatedAt
+    )
+    if (result.changes !== 1) return false
+    if (change.event) {
+      insertRequestEvent({
+        id: eventId,
+        requestId: current.id,
+        type: change.event.type,
+        occurredAt: change.event.occurredAt,
+        sealed: eventSealed,
+      })
+    }
     return true
   })
 }
