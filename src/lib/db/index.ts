@@ -12,7 +12,7 @@
  * into `sealed` columns, sealed by `src/lib/vault`.
  */
 import 'server-only'
-import { chmodSync, existsSync, mkdirSync, rmSync } from 'node:fs'
+import { chmodSync, closeSync, existsSync, mkdirSync, openSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
 import { migrate } from './migrations'
@@ -104,15 +104,36 @@ function wrap(raw: DatabaseSync): Db {
   }
 }
 
+/**
+ * Creates the database file empty and private to the owner (0600) before
+ * SQLite opens it. SQLite would create it with the default mode, readable
+ * by other local accounts until it was narrowed. Journal files take the
+ * mode of the database file.
+ */
+function createPrivateFile(path: string): void {
+  try {
+    closeSync(openSync(path, 'wx', 0o600))
+  } catch (error) {
+    // Lost a race with another opener: the file is there, which is all we need.
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+  }
+}
+
 function open(path: string): OpenDatabase {
   mkdirSync(getDataDir(), { recursive: true, mode: 0o700 })
-  const raw = new DatabaseSync(path)
-  try {
-    // The file holds ciphertext, but there is no reason for other local
-    // accounts to read it. Not every filesystem supports modes.
+  // The file holds ciphertext, but there is no reason for other local
+  // accounts to read it.
+  if (existsSync(path)) {
+    // A file from an earlier version or a restored backup may be wider.
+    // Not every filesystem supports modes.
     try {
       chmodSync(path, 0o600)
     } catch {}
+  } else {
+    createPrivateFile(path)
+  }
+  const raw = new DatabaseSync(path)
+  try {
     raw.exec('PRAGMA journal_mode = DELETE')
     raw.exec('PRAGMA foreign_keys = ON')
     migrate(raw)
