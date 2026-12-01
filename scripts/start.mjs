@@ -41,4 +41,9 @@ process.env.PORT = option('port') ?? process.env.PORT ?? '3000'
 const configured = process.env.REMOVE_ME_DATA_DIR?.trim()
 process.env.REMOVE_ME_DATA_DIR = resolve(configured ? configured : 'data')
 
+// The production server sends no telemetry today (Next.js only does that in
+// `next dev` and `next build`, see scripts/next.mjs). Set anyway, so that a
+// later Next.js version cannot start sending it from here.
+process.env.NEXT_TELEMETRY_DISABLED = '1'
+
 createRequire(import.meta.url)(server)
