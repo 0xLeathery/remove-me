@@ -250,6 +250,13 @@ export interface AppServer {
   dataDir: string
   /** Path of the file collecting the server's output. */
   logPath: string
+  /**
+   * With `fixtureBrokers`: the brokers folder of the registry this server
+   * reads, a copy in the stand-in folder. A test may change a file there
+   * and `restart` the server to have it read the registry again; the
+   * project's own registry and the build are never changed.
+   */
+  registryBrokersDir?: string
   /** The process ID of the server running now (it changes with `restart`). */
   pid(): number
   /** Stops the process and starts a new one on the same data directory. */
@@ -370,6 +377,7 @@ export async function startApp(options: StartOptions): Promise<AppServer> {
     baseURL: BASE_URL,
     dataDir,
     logPath,
+    ...(fixture ? { registryBrokersDir: join(fixture.root, '.next', 'standalone', 'registry', 'brokers') } : {}),
     pid() {
       const running: ChildProcess | null = child
       if (!running?.pid) throw new Error('The server is not running')
