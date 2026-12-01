@@ -4,6 +4,8 @@ import { useActionState, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { noteTyping } from '@/components/vault/activity'
+import { useUnsavedWarning } from '@/components/vault/unsaved-warning'
 import { letterText } from '@/lib/requests/letter-text'
 import { markSentAction, saveDraftAction, type LetterState } from '../actions'
 import { CopyLetterButton } from './copy-letter-button'
@@ -18,7 +20,14 @@ interface LetterEditorProps {
 
 const initialState: LetterState = {}
 
-/** A draft letter: edit it, copy it, then say when it was sent. */
+/**
+ * A draft letter: edit it, copy it, then say when it was sent.
+ *
+ * Edits live only in this component until "Save changes" or "I've sent it".
+ * While the person types, the server is told now and then, so the idle lock
+ * does not close the vault under an unfinished edit (`noteTyping`), and
+ * leaving the page with unsaved edits asks first (`useUnsavedWarning`).
+ */
 export function LetterEditor({ id, subject: initialSubject, body: initialBody, today }: LetterEditorProps) {
   const [saveState, saveAction, saving] = useActionState(saveDraftAction, initialState)
   const [sentState, sentAction, marking] = useActionState(markSentAction, initialState)
@@ -27,6 +36,14 @@ export function LetterEditor({ id, subject: initialSubject, body: initialBody, t
   const [sentDate, setSentDate] = useState(today)
   const [dirty, setDirty] = useState(false)
   const busy = saving || marking
+
+  // Unsaved: edited since the last save, or the last save or "sent" was refused.
+  useUnsavedWarning(dirty || (!busy && Boolean(saveState.error ?? sentState.error)))
+
+  const edited = () => {
+    setDirty(true)
+    noteTyping()
+  }
 
   return (
     <form className="mt-6 space-y-6" onSubmit={() => setDirty(false)}>
@@ -40,7 +57,7 @@ export function LetterEditor({ id, subject: initialSubject, body: initialBody, t
           value={subject}
           onChange={(event) => {
             setSubject(event.target.value)
-            setDirty(true)
+            edited()
           }}
         />
       </div>
@@ -56,7 +73,7 @@ export function LetterEditor({ id, subject: initialSubject, body: initialBody, t
           value={body}
           onChange={(event) => {
             setBody(event.target.value)
-            setDirty(true)
+            edited()
           }}
         />
       </div>

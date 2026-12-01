@@ -123,3 +123,13 @@
     @apply bg-background text-foreground;
   }
 }
+
+/*
+ * Set by VaultWatch (src/components/vault/vault-watch.tsx) while it is not
+ * known that the vault is still unlocked for this browser. Everything on
+ * the page goes, including dialogs and toasts rendered at the end of the
+ * body; only the watch's own notice may stay.
+ */
+html[data-vault-hidden] body > :not([data-vault-notice]) {
+  display: none !important;
+}

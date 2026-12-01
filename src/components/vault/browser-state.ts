@@ -58,6 +58,28 @@ export function hasUnsavedWork(): boolean {
   return unsavedSources.size > 0
 }
 
+const checkListeners = new Set<() => void>()
+
+/**
+ * Asks this tab's `VaultWatch` to check with the server now. Used when
+ * something in the page has reason to think the vault has closed.
+ */
+export function requestVaultCheck(): void {
+  for (const listener of checkListeners) listener()
+}
+
+/**
+ * Calls `listener` when a check is asked for with `requestVaultCheck`.
+ *
+ * @returns a function that stops listening
+ */
+export function onVaultCheckRequested(listener: () => void): () => void {
+  checkListeners.add(listener)
+  return () => {
+    checkListeners.delete(listener)
+  }
+}
+
 const CHANNEL = 'remove-me.vault'
 const CLOSED = 'closed'
 
