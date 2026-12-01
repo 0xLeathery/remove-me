@@ -2,7 +2,8 @@ import { redirect } from 'next/navigation'
 import { todayIso } from '@/lib/dates'
 import { listProfiles } from '@/lib/db/repositories/profiles'
 import { listEveryoneSummaries } from '@/lib/db/repositories/requests'
-import { getActiveProfile } from '@/lib/profile/guard'
+import { PersonPage } from '@/components/profile/person-mark'
+import { getShownPerson } from '@/lib/profile/guard'
 import { getRulePack, regimeOf } from '@/lib/registry'
 import { recheckDate } from '@/lib/requests/lifecycle'
 import { requireUnlocked } from '@/lib/vault'
@@ -24,7 +25,8 @@ export const metadata = { title: 'Everyone | Dashboard | remove-me' }
 export default async function EveryonePage() {
   const vault = await requireUnlocked()
   const people = await listProfiles(vault)
-  const active = await getActiveProfile(vault)
+  // Who is shown now, and the mark of that choice: the page is held to the header it is shown under (`PersonPage`).
+  const { profile: active, mark } = await getShownPerson(vault)
   // First run: no profile yet, so start with the onboarding wizard.
   if (!active) redirect('/onboarding')
   // One person: their own dashboard is everyone's.
@@ -48,21 +50,23 @@ export default async function EveryonePage() {
   )
 
   return (
-    <section aria-labelledby="page-heading">
-      <h1 id="page-heading" className="text-2xl font-bold tracking-tight">
-        Dashboard
-      </h1>
-      <DashboardTabs firstName={active.firstName} showing="everyone" />
-      <p data-testid="everyone-note" className="text-muted-foreground mt-4 max-w-3xl text-sm">
-        The requests of all {people.length} people in this vault. Opening one switches to the person
-        it belongs to.
-      </p>
+    <PersonPage mark={mark}>
+      <section aria-labelledby="page-heading">
+        <h1 id="page-heading" className="text-2xl font-bold tracking-tight">
+          Dashboard
+        </h1>
+        <DashboardTabs firstName={active.firstName} showing="everyone" />
+        <p data-testid="everyone-note" className="text-muted-foreground mt-4 max-w-3xl text-sm">
+          The requests of all {people.length} people in this vault. Opening one switches to the person
+          it belongs to.
+        </p>
 
-      {requests.length === 0 ? (
-        <p className="mt-4">Nobody has prepared a request yet.</p>
-      ) : (
-        <DashboardBoard requests={requests} regulator={regulators} serverToday={todayIso()} everyone />
-      )}
-    </section>
+        {requests.length === 0 ? (
+          <p className="mt-4">Nobody has prepared a request yet.</p>
+        ) : (
+          <DashboardBoard requests={requests} regulator={regulators} serverToday={todayIso()} everyone />
+        )}
+      </section>
+    </PersonPage>
   )
 }

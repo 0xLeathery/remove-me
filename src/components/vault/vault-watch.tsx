@@ -6,13 +6,16 @@ import { Button } from '@/components/ui/button'
 import {
   announcePersonChanged,
   hasUnsavedWork,
+  hidePage as hide,
   isPersonSwitching,
   noteDocumentLeaving,
   notePersonSwitching,
   noteVaultContentShown,
   onVaultCheckRequested,
   onVaultClosedElsewhere,
+  readDocumentAgain,
 } from './browser-state'
+import { FramePersonContext } from './frame-person'
 
 const STATUS_URL = '/vault/status'
 /** Check this long after the moment the server said the idle lock is due. */
@@ -25,8 +28,6 @@ const ANSWER_TIMEOUT_MS = 2_500
 const RETRIES = 3
 /** ...this far apart: three retries take about ten seconds in all. */
 const RETRY_GAP_MS = 3_000
-/** Marks the page as hidden (see `globals.css`). */
-const HIDDEN_ATTRIBUTE = 'data-vault-hidden'
 
 type Answer =
   /**
@@ -68,16 +69,6 @@ async function askStatus(): Promise<Answer> {
 }
 
 /**
- * Takes everything on the page off the screen, or puts it back. The whole
- * page goes, not just the screen's own content: dialogs and toasts are
- * rendered outside it, at the end of `<body>`. Only the notice below stays.
- * Nothing is unmounted, so what has been typed is still there afterwards.
- */
-function hide(hidden: boolean): void {
-  document.documentElement.toggleAttribute(HIDDEN_ATTRIBUTE, hidden)
-}
-
-/**
  * Wraps every screen behind the vault and takes it off the screen once the
  * vault is no longer unlocked for this browser:
  *
@@ -103,6 +94,12 @@ function hide(hidden: boolean): void {
  *   works on. It is hidden and read again from the server, which then
  *   shows the right person's page, or "not found" for a request that is
  *   someone else's. The mark is a random value; it names nobody.
+ * - Between two checks, a link inside the app brings a page the server
+ *   rendered just now under the frame (the header that names the person)
+ *   this tab rendered earlier. `person` is handed down to every page, and
+ *   a page whose own mark is another shows nothing and reads the document
+ *   again (`PersonPage` in `src/components/profile/person-mark.tsx`): the
+ *   header never names anyone but the person whose page is shown.
  *
  * Leaving is a full page load of /unlock, so the document that held the
  * data is thrown away (see `FreshDocument`).
@@ -156,9 +153,7 @@ export function VaultWatch({
     const readAgain = () => {
       stopped = true
       window.clearTimeout(timer)
-      hide(true)
-      noteDocumentLeaving()
-      window.location.reload()
+      readDocumentAgain()
     }
 
     const check = async () => {
@@ -238,7 +233,8 @@ export function VaultWatch({
 
   return (
     <>
-      {children}
+      {/* Each page compares the mark it was rendered with against this one (`PersonPage`). */}
+      <FramePersonContext value={person}>{children}</FramePersonContext>
       {unreachable &&
         createPortal(
           // Rendered beside the page, and exempt from the rule that hides it.

@@ -141,3 +141,28 @@ export function onVaultClosedElsewhere(listener: () => void): () => void {
   }
   return () => channel.close()
 }
+
+/** Marks the whole page as hidden (see `globals.css`). */
+const HIDDEN_ATTRIBUTE = 'data-vault-hidden'
+
+/**
+ * Takes everything on the page off the screen, or puts it back. The whole
+ * page goes, not just the screen's own content: dialogs and toasts are
+ * rendered outside it, at the end of `<body>`. Only `VaultWatch`'s notice
+ * stays. Nothing is unmounted, so what has been typed is still there
+ * afterwards.
+ */
+export function hidePage(hidden: boolean): void {
+  document.documentElement.toggleAttribute(HIDDEN_ATTRIBUTE, hidden)
+}
+
+/**
+ * Hides the page and reads the whole document again from the server: what
+ * is on the screen is for a person the session no longer works on, and
+ * nothing typed here could be saved for them.
+ */
+export function readDocumentAgain(): void {
+  hidePage(true)
+  noteDocumentLeaving()
+  window.location.reload()
+}

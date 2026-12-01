@@ -923,6 +923,19 @@ describe('where a handle for one person’s rows may be made', () => {
     }
   })
 
+  it('holds every screen behind the vault to the header it is shown under', () => {
+    // The header names a person and is not rendered again when a link inside
+    // the app is followed. `PersonPage` compares the page's mark with the
+    // header's and shows nothing when they differ, so every page of the app's
+    // frame must be inside one, the ones that show the whole household too.
+    const root = join(process.cwd(), 'src')
+    const pages = sources(join(root, 'app', '(app)')).filter((path) => /[\\/]page\.tsx$/.test(path))
+    expect(pages.length).toBeGreaterThan(12)
+    for (const path of pages) {
+      expect(readFileSync(path, 'utf8'), relative(root, path)).toContain('<PersonPage mark={mark}>')
+    }
+  })
+
   it('never reads the requests table outside the two repositories', () => {
     const root = join(process.cwd(), 'src')
     const readers = sources(root)
