@@ -3,9 +3,16 @@ import { notFound } from 'next/navigation'
 import { Badge } from '@/components/ui/badge'
 import { formatLongDate, todayIso } from '@/lib/dates'
 import { getProfileById } from '@/lib/db/repositories/profiles'
-import { getRequest } from '@/lib/db/repositories/requests'
-import { brokerName, getRulePack, regimeOf } from '@/lib/registry'
-import { disclosedDetails } from '@/lib/requests/disclosed'
+import { getRequest, type RequestRecord } from '@/lib/db/repositories/requests'
+import {
+  brokerName,
+  getBroker,
+  getRulePack,
+  regimeOf,
+  webFormChannel,
+  type FormFieldValue,
+} from '@/lib/registry'
+import { disclosedDetails, formFieldValues, type Disclosed } from '@/lib/requests/disclosed'
 import { isOverdue } from '@/lib/requests/due'
 import { STATUS_LABELS, channelLabel, kindLabel } from '@/lib/requests/labels'
 import { wordingChanged, wordingChecked } from '@/lib/requests/wording'
@@ -13,9 +20,104 @@ import { requireUnlocked } from '@/lib/vault'
 import { DiscardDraft } from './discard-draft'
 import { LetterEditor } from './letter-editor'
 import { SentLetter } from './sent-letter'
+import { WebFormGuide, type GuideDetail, type GuideField } from './web-form-guide'
 import { WordingNotice } from './wording-notice'
 
 export const metadata = { title: 'Request | remove-me' }
+
+/** What the broker's form takes in each kind of field, in words. */
+const FIELD_TAKES: Record<FormFieldValue, string> = {
+  first_name: 'first name',
+  last_name: 'last name',
+  full_name: 'name',
+  email: 'email address',
+  phone: 'phone number',
+  address: 'address',
+  none: '',
+}
+
+/**
+ * A request that goes through the broker's own web form. The form's link
+ * and fields come from the registry files in memory; the link recorded
+ * with the request is used only when the broker has left the registry.
+ */
+function WebFormSection({
+  request,
+  disclosed,
+  country,
+  today,
+}: {
+  request: RequestRecord
+  disclosed: Disclosed
+  /** The country whose forms these are, for writing a phone number the local way. */
+  country: string
+  today: string
+}) {
+  const broker = getBroker(request.brokerSlug)
+  const form = broker ? webFormChannel(broker) : null
+  const recorded = request.letter.recipient.formUrl
+  const formUrl = form?.url ?? (recorded?.startsWith('https://') ? recorded : null)
+  const name = broker?.name ?? brokerName(request.brokerSlug) ?? request.brokerSlug
+
+  if (request.status !== 'draft') {
+    return (
+      <div className="mt-6 max-w-2xl space-y-2 text-sm">
+        <p data-testid="submitted-note">
+          You recorded that you submitted {name}’s own web form
+          {request.sentAt ? ` on ${formatLongDate(request.sentAt)}` : ''}. This app did not submit
+          it and holds no copy of what the form sent.
+        </p>
+        {formUrl && (
+          <p>
+            The form:{' '}
+            <a href={formUrl} target="_blank" rel="noreferrer noopener" className="break-all underline underline-offset-4">
+              {formUrl}
+            </a>
+          </p>
+        )}
+      </div>
+    )
+  }
+
+  const values = formFieldValues(disclosed, country)
+  const fields: GuideField[] | null =
+    form?.form_fields?.map((field) => ({
+      label: field.label,
+      required: field.required,
+      mapped: field.value !== 'none',
+      takes: FIELD_TAKES[field.value],
+      values: values[field.value],
+    })) ?? null
+
+  // With the fields recorded: the chosen details no field takes. Without:
+  // everything chosen, with the name also split the way forms usually ask.
+  const taken = new Set(form?.form_fields?.map((field) => field.value) ?? [])
+  const details: GuideDetail[] = fields
+    ? disclosed.list.filter(
+        (detail) =>
+          detail.label === 'Former name' ||
+          detail.label === 'Other email' ||
+          (detail.label === 'Phone' && !taken.has('phone')) ||
+          (detail.label === 'Address' && !taken.has('address'))
+      )
+    : [
+        ...values.first_name.map((value) => ({ label: 'First name', value })),
+        ...values.last_name.map((value) => ({ label: 'Last name', value })),
+        ...disclosed.list.filter((detail) => detail.label !== 'Name' && detail.label !== 'Phone'),
+        ...values.phone.map((value) => ({ label: 'Phone', value })),
+      ]
+
+  return (
+    <WebFormGuide
+      id={request.id}
+      brokerName={name}
+      formUrl={formUrl}
+      fields={fields}
+      details={details}
+      serverToday={today}
+    />
+  )
+}
 
 export default async function RequestPage({ params }: { params: Promise<{ id: string }> }) {
   const vault = await requireUnlocked()
@@ -25,7 +127,8 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
   if (!request) notFound()
 
   const profile = await getProfileById(vault, request.profileId)
-  const rules = profile ? getRulePack(regimeOf(profile.jurisdiction)) : null
+  const regime = profile ? regimeOf(profile.jurisdiction) : null
+  const rules = regime ? getRulePack(regime) : null
   const today = todayIso()
   // The notice follows the template version that wrote this request, not
   // whatever the template says today.
@@ -109,56 +212,61 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
         </p>
       </div>
 
-      {request.letter.recipient.email && (
-        <div className="mt-6 text-sm">
-          <p className="text-muted-foreground text-xs tracking-wide uppercase">Email it to</p>
-          <p data-testid="recipient-email" className="mt-1 break-all">
-            {request.letter.recipient.email}
-          </p>
-        </div>
-      )}
-
-      {request.letter.recipient.postalAddress && (
-        <div className="mt-6 text-sm">
-          <p className="text-muted-foreground text-xs tracking-wide uppercase">Post it to</p>
-          <address data-testid="postal-address" className="mt-1 whitespace-pre-line not-italic">
-            {request.letter.recipient.postalAddress}
-          </address>
-        </div>
-      )}
-
-      {request.status === 'draft' ? (
-        <>
-          <LetterEditor
-            id={request.id}
-            refToken={request.refToken}
-            recipientEmail={request.channel === 'email' ? request.letter.recipient.email : undefined}
-            subject={request.letter.subject}
-            body={request.letter.body}
-            templateBody={request.letter.templateBody}
-            wording={{ checked, checkedOn, notice: rules?.notice }}
-            serverToday={today}
-          />
-          <DiscardDraft id={request.id} />
-        </>
+      {request.channel === 'web_form' ? (
+        <WebFormSection request={request} disclosed={disclosed} country={regime ?? ''} today={today} />
       ) : (
         <>
-          <div className="mt-6">
-            <WordingNotice
-              state={
-                wordingChanged(request.letter.body, request.letter.templateBody)
-                  ? 'changed'
-                  : checked
-                    ? 'checked'
-                    : 'unchecked'
-              }
-              checkedOn={checkedOn}
-              notice={rules?.notice}
+          {request.letter.recipient.email && (
+            <div className="mt-6 text-sm">
+              <p className="text-muted-foreground text-xs tracking-wide uppercase">Email it to</p>
+              <p data-testid="recipient-email" className="mt-1 break-all">
+                {request.letter.recipient.email}
+              </p>
+            </div>
+          )}
+
+          {request.letter.recipient.postalAddress && (
+            <div className="mt-6 text-sm">
+              <p className="text-muted-foreground text-xs tracking-wide uppercase">Post it to</p>
+              <address data-testid="postal-address" className="mt-1 whitespace-pre-line not-italic">
+                {request.letter.recipient.postalAddress}
+              </address>
+            </div>
+          )}
+
+          {request.status === 'draft' ? (
+            <LetterEditor
+              id={request.id}
+              refToken={request.refToken}
+              recipientEmail={request.channel === 'email' ? request.letter.recipient.email : undefined}
+              subject={request.letter.subject}
+              body={request.letter.body}
+              templateBody={request.letter.templateBody}
+              wording={{ checked, checkedOn, notice: rules?.notice }}
+              serverToday={today}
             />
-          </div>
-          <SentLetter subject={request.letter.subject} body={request.letter.body} />
+          ) : (
+            <>
+              <div className="mt-6">
+                <WordingNotice
+                  state={
+                    wordingChanged(request.letter.body, request.letter.templateBody)
+                      ? 'changed'
+                      : checked
+                        ? 'checked'
+                        : 'unchecked'
+                  }
+                  checkedOn={checkedOn}
+                  notice={rules?.notice}
+                />
+              </div>
+              <SentLetter subject={request.letter.subject} body={request.letter.body} />
+            </>
+          )}
         </>
       )}
+
+      {request.status === 'draft' && <DiscardDraft id={request.id} />}
     </section>
   )
 }
