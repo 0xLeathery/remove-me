@@ -1,0 +1,197 @@
+/**
+ * Every server action, called by someone who does not hold the session: no
+ * cookie, a guessed cookie, and (for a caller with the right cookie) a vault
+ * that has locked. None may read or change anything.
+ *
+ * `setupAction` and `unlockAction` are the two that run without a session by
+ * design; their own behaviour is tested in `src/app/setup/__tests__` and
+ * `src/lib/vault/__tests__/session.test.ts`.
+ *
+ * A new action must be added to `ACTIONS` below: the last test fails until
+ * every export of every actions module is listed.
+ */
+import { existsSync } from 'node:fs'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+vi.mock('next/headers', async () => (await import('@/test-support/next-mocks')).headersMock)
+vi.mock('next/navigation', async () => (await import('@/test-support/next-mocks')).navigationMock)
+vi.mock('next/cache', async () => (await import('@/test-support/next-mocks')).cacheMock)
+
+import * as appActions from '@/app/(app)/actions'
+import * as brokerActions from '@/app/(app)/brokers/actions'
+import * as onboardingActions from '@/app/(app)/onboarding/actions'
+import * as profileActions from '@/app/(app)/profile/actions'
+import * as requestActions from '@/app/(app)/requests/actions'
+import * as settingsActions from '@/app/(app)/settings/actions'
+import * as setupActions from '@/app/setup/actions'
+import * as unlockActions from '@/app/unlock/actions'
+import { closeDb, getDb, getDbPath } from '@/lib/db'
+import { FULL_PROFILE, PERSONA, vault } from '@/lib/db/repositories/__tests__/helpers'
+import { createProfile } from '@/lib/db/repositories/profiles'
+import { listBrokers } from '@/lib/registry'
+import { prepareRequest } from '@/lib/requests/prepare'
+import { SESSION_COOKIE } from '@/lib/vault'
+import { createVault, lockVault, vaultStatus } from '@/lib/vault/core'
+import { form, jar, revalidated, useTestDataDir, type TestDataDir } from '@/test-support/next-mocks'
+
+let data: TestDataDir
+let sessionToken: string
+let requestId: string
+
+const name = { firstName: 'Changed', middleName: '', lastName: 'Name' }
+const address = { ...PERSONA.address, line2: '', line1: '1 Changed Street' }
+
+/** Every action that needs the session, with a call that would change something if it were let through. */
+const ACTIONS: Record<string, () => Promise<unknown>> = {
+  'app/lockAction': () => appActions.lockAction(),
+  'brokers/prepareRequestAction': () =>
+    brokerActions.prepareRequestAction({}, form({ slug: 'equifax-marketing-au' })),
+  'onboarding/createProfileAction': () =>
+    onboardingActions.createProfileAction({
+      name,
+      formerNames: [],
+      place: { country: 'AU', region: 'NSW' },
+      addresses: [],
+      phones: [],
+      emails: [{ address: 'changed@example.test', isContact: true }],
+    }),
+  'profile/saveNameAction': () => profileActions.saveNameAction(name),
+  'profile/saveJurisdictionAction': () => profileActions.saveJurisdictionAction({ country: 'AU', region: 'NSW' }),
+  'profile/saveAddressesAction': () => profileActions.saveAddressesAction([address]),
+  'profile/savePhonesAction': () => profileActions.savePhonesAction([{ number: '0491 570 157' }]),
+  'profile/saveEmailsAction': () =>
+    profileActions.saveEmailsAction([{ address: 'changed@example.test', isContact: true }]),
+  'profile/saveFormerNamesAction': () => profileActions.saveFormerNamesAction([{ name: 'Changed Name' }]),
+  'requests/saveDraftAction': () =>
+    requestActions.saveDraftAction({}, form({ id: requestId, subject: 'Changed', body: 'Changed' })),
+  'requests/markSentAction': () =>
+    requestActions.markSentAction(
+      {},
+      form({ id: requestId, subject: 'Changed', body: 'Changed', sentDate: '2026-12-01' })
+    ),
+  'settings/deleteEverythingAction': () =>
+    settingsActions.deleteEverythingAction({}, form({ confirmation: 'delete everything' })),
+  'setup/confirmRecoveryKeyAction': () => setupActions.confirmRecoveryKeyAction(),
+  'setup/restartSetupAction': () => setupActions.restartSetupAction(),
+}
+
+/** The two that are the way in. */
+const OPEN_BY_DESIGN = ['setup/setupAction', 'unlock/unlockAction']
+
+/** Everything in the database, to compare before and after. */
+function snapshot(): string {
+  const db = getDb()
+  const tables = ['vault_meta', 'profiles', 'identifiers', 'brokers', 'requests', 'request_events', 'settings']
+  return JSON.stringify(tables.map((table) => db.all(`SELECT * FROM ${table} ORDER BY 1`)))
+}
+
+beforeEach(async () => {
+  data = useTestDataDir('actions')
+  sessionToken = (
+    await createVault('correct horse battery staple', { kdfParams: { N: 2 ** 14, r: 8, p: 1 } })
+  ).sessionToken
+  await createProfile(vault, FULL_PROFILE)
+  listBrokers()
+  const prepared = await prepareRequest(vault, 'equifax-marketing-au', '2026-12-01')
+  if (!prepared.ok) throw new Error(prepared.reason)
+  requestId = prepared.id
+  revalidated.length = 0
+})
+
+afterEach(() => {
+  lockVault()
+  closeDb()
+  data.cleanup()
+})
+
+describe.each(Object.keys(ACTIONS))('%s', (label) => {
+  const call = () => ACTIONS[label]()
+
+  it.each([
+    ['no session cookie', undefined],
+    ['a guessed session cookie', 'not-the-session-token'],
+  ])('does nothing for a caller with %s', async (_what, cookie) => {
+    jar.clear()
+    if (cookie) jar.set(SESSION_COOKIE, cookie)
+    const before = snapshot()
+
+    const result = await call()
+
+    // An answer, never a redirect into the app and never the data.
+    if (result !== undefined) {
+      const answer = result as { ok?: boolean; done?: boolean; saved?: boolean; error?: string }
+      expect(answer.error).toMatch(/locked/i)
+      expect(answer.ok ?? false).toBe(false)
+      expect(answer.done).toBeUndefined()
+      expect(answer.saved).toBeUndefined()
+      expect(JSON.stringify(result)).not.toContain(PERSONA.lastName)
+    }
+    expect(existsSync(getDbPath())).toBe(true)
+    expect(snapshot()).toBe(before)
+    expect(revalidated).toEqual([])
+    // The person who does hold the session is still unlocked.
+    expect(vaultStatus(sessionToken)).toBe('unlocked')
+  })
+
+  it('does nothing once the vault has locked, even with the old cookie', async () => {
+    jar.set(SESSION_COOKIE, sessionToken)
+    const before = snapshot()
+    lockVault()
+
+    const result = await call()
+
+    if (result !== undefined) {
+      expect((result as { error?: string }).error).toMatch(/locked/i)
+    }
+    expect(existsSync(getDbPath())).toBe(true)
+    expect(snapshot()).toBe(before)
+    expect(vaultStatus(sessionToken)).toBe('locked')
+  })
+})
+
+describe('the list above', () => {
+  it('names every server action in the app', () => {
+    const modules: Record<string, Record<string, unknown>> = {
+      app: appActions,
+      brokers: brokerActions,
+      onboarding: onboardingActions,
+      profile: profileActions,
+      requests: requestActions,
+      settings: settingsActions,
+      setup: setupActions,
+      unlock: unlockActions,
+    }
+    const exported = Object.entries(modules).flatMap(([module, exports]) =>
+      Object.entries(exports)
+        .filter(([, value]) => typeof value === 'function')
+        .map(([name]) => `${module}/${name}`)
+    )
+    expect(exported.sort()).toEqual([...Object.keys(ACTIONS), ...OPEN_BY_DESIGN].sort())
+  })
+
+  it('covers every actions file under src/app', async () => {
+    const { readdirSync } = await import('node:fs')
+    const { join, relative } = await import('node:path')
+    const root = join(process.cwd(), 'src', 'app')
+    const found: string[] = []
+    const walk = (dir: string) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        if (entry.isDirectory()) walk(join(dir, entry.name))
+        else if (entry.name === 'actions.ts') found.push(relative(root, join(dir, entry.name)))
+      }
+    }
+    walk(root)
+    expect(found.sort()).toEqual(
+      [
+        '(app)/actions.ts',
+        '(app)/brokers/actions.ts',
+        '(app)/onboarding/actions.ts',
+        '(app)/profile/actions.ts',
+        '(app)/requests/actions.ts',
+        '(app)/settings/actions.ts',
+        'setup/actions.ts',
+        'unlock/actions.ts',
+      ].sort()
+    )
+  })
+})
