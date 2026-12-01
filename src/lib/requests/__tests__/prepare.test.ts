@@ -19,6 +19,7 @@ import {
 import { createProfile, updateProfileName, type Profile } from '@/lib/db/repositories/profiles'
 import { changeRequest, getRequest, listRequestSummaries } from '@/lib/db/repositories/requests'
 import { getBroker, getRegistry, getRulePack, isVerified } from '@/lib/registry'
+import { channelTakes } from '@/lib/registry/schema'
 import { loadRegistry } from '@/lib/registry/load'
 import { FIXTURE_BROKER, FIXTURE_FORMS, useFixtureRegistry, type FixtureRegistry } from '@/test-support/registry'
 import { markSent, prepareRequest, requestOptions, rewriteLetter, saveDraft, type PrepareInput } from '../prepare'
@@ -164,16 +165,17 @@ describe('every kind a shipped entry is listed as honouring', () => {
 
   it.each(verified.map((entry) => [entry.slug, entry] as const))('%s: can be prepared by at least one channel', (_slug, entry) => {
     const options = requestOptions(entry, rules)
-    const channelTypes = [...new Set(entry.channels.map((channel) => channel.type))].sort()
     expect(entry.honours.length).toBeGreaterThan(0)
 
     for (const kind of entry.honours) {
       // `source` has no request of its own: the stop-marketing request asks for the source too.
-      const option = options.find((candidate) => candidate.kind === (kind === 'source' ? 'stop_marketing' : kind))
+      const asked = kind === 'source' ? 'stop_marketing' : kind
+      const option = options.find((candidate) => candidate.kind === asked)
       expect(option, `${entry.slug} ${kind}`).toBeDefined()
       expect(option!.channels.length, `${entry.slug} ${kind}`).toBeGreaterThan(0)
-      // Every channel the entry gives takes every kind it honours.
-      expect([...option!.channels].sort(), `${entry.slug} ${kind}`).toEqual(channelTypes)
+      // It is offered by every channel the entry says takes that kind, and by no other.
+      const taking = entry.channels.filter((channel) => channelTakes(channel, asked)).map((channel) => channel.type)
+      expect([...option!.channels].sort(), `${entry.slug} ${kind}`).toEqual([...new Set(taking)].sort())
     }
     // And nothing is offered that the entry does not list.
     for (const option of options) expect(entry.honours, `${entry.slug} ${option.kind}`).toContain(option.kind)

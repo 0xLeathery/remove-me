@@ -387,13 +387,26 @@ test.describe('with the registry as shipped', () => {
     const section = (article: import('@playwright/test').Locator, title: string) =>
       article.locator('dt', { hasText: title }).locator('xpath=following-sibling::dd[1]')
 
-    const listed: Array<{ name: string; kinds: string[]; channels: string[]; href: string }> = []
+    // Each channel with the kinds its "Only for: ..." line names, or null when it takes every kind listed.
+    const listed: Array<{
+      name: string
+      kinds: string[]
+      channels: Array<{ label: string; onlyFor: string | null }>
+      href: string
+    }> = []
     for (const article of await page.getByRole('article').all()) {
       const name = (await article.getByRole('heading').innerText()).trim()
       listed.push({
         name,
         kinds: await section(article, 'What you can ask for').getByRole('listitem').allInnerTexts(),
-        channels: await section(article, 'How to reach it').locator('p.font-medium').allInnerTexts(),
+        channels: await section(article, 'How to reach it')
+          .locator('p.font-medium')
+          .evaluateAll((labels) =>
+            labels.map((label) => ({
+              label: (label.textContent ?? '').trim(),
+              onlyFor: label.parentElement?.querySelector('[data-testid="channel-kinds"]')?.textContent?.toLowerCase() ?? null,
+            }))
+          ),
         href: (await article.getByRole('link', { name: `Prepare request for ${name}` }).getAttribute('href')) ?? '',
       })
     }
@@ -403,7 +416,10 @@ test.describe('with the registry as shipped', () => {
     for (const broker of listed) {
       expect(broker.kinds.length, broker.name).toBeGreaterThan(0)
       expect(broker.channels.length, broker.name).toBeGreaterThan(0)
-      const expected = [...new Set(broker.channels.map((channel) => CHANNEL_CHOICE[channel.trim()]))].sort()
+      // The stop-marketing request also asks for the source, so "name the source" goes wherever that request goes.
+      const takes = (channel: { onlyFor: string | null }, kind: string) =>
+        channel.onlyFor === null ||
+        channel.onlyFor.includes((kind === 'Name the source of your information' ? 'Stop direct marketing' : kind).toLowerCase())
 
       await page.goto(broker.href)
       await expect(page.getByRole('button', { name: 'Prepare request' })).toBeEnabled()
@@ -419,6 +435,10 @@ test.describe('with the registry as shipped', () => {
           (await how.getByRole('radio').count()) > 0
             ? (await how.locator('label').allInnerTexts()).map((text) => text.trim())
             : [(await how.locator('p').first().innerText()).replace(` ${ONLY_WAY}`, '').replace(/\.$/, '').trim()]
+        const expected = [
+          ...new Set(broker.channels.filter((channel) => takes(channel, kind)).map((channel) => CHANNEL_CHOICE[channel.label])),
+        ].sort()
+        expect(expected.length, `${broker.name}: ${kind}`).toBeGreaterThan(0)
         expect([...offered].sort(), `${broker.name}: ${kind}`).toEqual(expected)
         // "No other way" is said only when there is no other way.
         await expect(how.getByText(ONLY_WAY), `${broker.name}: ${kind}`).toHaveCount(expected.length === 1 ? 1 : 0)
@@ -437,7 +457,7 @@ test.describe('with the registry as shipped', () => {
         'Broker | kind listed under "What you can ask for" | channels the prepare form offers for it',
         ...lines,
         '',
-        'For every broker the channels offered for each kind equal the channels under "How to reach it".',
+        'For every broker the channels offered for each kind equal the channels under "How to reach it" that take that kind.',
         '',
       ].join('\n')
     )

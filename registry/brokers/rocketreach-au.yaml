@@ -9,6 +9,9 @@ channels:
     address: privacy@rocketreach.co
   - type: web_form
     url: https://rocketreach.co/remove-profile
+    form_note: The form sends a verification link to the address you enter. It says that you are not creating an account.
+    form_fields:
+      - { label: Email Address (We'll send a verification link here), value: email }
   - type: post
     address: |
       RocketReach
@@ -18,9 +21,9 @@ channels:
 honours: [stop_marketing]
 limits:
   - The company's address is in the United States and its privacy policy describes no process specific to Australia. Whether the Privacy Act 1988 applies to it depends on whether it carries on business in Australia, so it may answer under its own policy instead.
-notes: The company holds business-contact profiles. Its privacy policy gives this email address and postal address for privacy requests, and links a page for removing a profile (the form linked here). This registry has not read which other kinds of request the policy covers. The form's fields have not been recorded.
+notes: The company holds business-contact profiles. Its privacy policy gives this email address and postal address for privacy requests, and links a page for removing a profile (the form linked here). This registry has not read which other kinds of request the policy covers.
 verification:
   status: verified
   last_verified: 2026-12-01
   source_url: https://rocketreach.co/privacy
-  method: Read in a browser from the company's own privacy policy (last updated 30 September 2026).
+  method: Read in a browser from the company's own privacy policy (last updated 30 September 2026). The form's field was read from the form itself the same day; nothing was submitted.

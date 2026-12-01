@@ -7,10 +7,20 @@ jurisdictions: [AU]
 channels:
   - type: web_form
     url: https://submit-irm.trustarc.com/services/validation/5cd95301-1855-4698-8929-3b7e5e14750b
+    form_note: Under "I am" the only choice is "Consumer". Under "Type of Request" pick the line that matches your request. The form ends with a confirmation box and a CAPTCHA.
+    form_fields:
+      - { label: I am, value: none, required: true }
+      - { label: First name, value: first_name, required: true }
+      - { label: Last name, value: last_name, required: true }
+      - { label: Suffix, value: none }
+      - { label: Phone Number, value: phone }
+      - { label: Resident of, value: country, required: true }
+      - { label: Email, value: email, required: true }
+      - { label: Type of Request, value: none, required: true }
 honours: [stop_marketing, access, correction]
-notes: The company's Australian service privacy policy says to use this online form to exercise rights under the Privacy Act 1988 and to opt out. The policy gives no email address for requests. The form's fields have not been recorded.
+notes: The company's Australian service privacy policy says to use this online form to exercise rights under the Privacy Act 1988 and to opt out. The policy gives no email address for requests. The form's "Type of Request" list has a line each for access, opting out and correction.
 verification:
   status: verified
   last_verified: 2026-12-01
   source_url: https://liveramp.com/au/privacy/service-privacy-policy
-  method: Read in a browser from the company's own Australian service privacy policy (last updated 3 August 2026).
+  method: Read in a browser from the company's own Australian service privacy policy (last updated 3 August 2026). The form's fields were read from the form itself the same day; nothing was submitted.
