@@ -26,7 +26,19 @@ export const BASE_URL = `http://${HOST}:${PORT}`
 export const PERSONA = {
   firstName: 'Zebediah',
   lastName: 'Quartermaine',
+  formerName: 'Zebediah Ashgrove',
+  /** The contact mailbox. */
   email: 'zeb.quartermaine@example.test',
+  oldEmail: 'zq.old@example.test',
+  /** As typed, and as the app must store it. */
+  mobile: '0491 570 156',
+  mobileE164: '+61491570156',
+  address: {
+    line1: '12 Banksia Street',
+    locality: 'Paddington',
+    region: 'QLD',
+    postcode: '4064',
+  },
   state: 'Queensland',
   jurisdiction: 'AU-QLD',
 } as const
