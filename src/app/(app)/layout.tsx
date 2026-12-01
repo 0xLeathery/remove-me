@@ -1,8 +1,9 @@
 import { Fragment } from 'react'
 import Link from 'next/link'
 import { VaultWatch } from '@/components/vault/vault-watch'
-import { listProfiles } from '@/lib/db/repositories/profiles'
+import { listPeople } from '@/lib/db/repositories/profiles'
 import { getShownPerson } from '@/lib/profile/guard'
+import { shownName } from '@/lib/profile/types'
 import { recoveryKeyPending, requireUnlocked } from '@/lib/vault'
 import { LockButton } from './lock-button'
 import { PersonSwitcher } from './person-switcher'
@@ -29,7 +30,9 @@ const navigation = [
  *
  * The header names the person of the household the session works on (their
  * first name) and switches between them. First names are rendered here, on
- * the server, for an unlocked session only. Because a layout is not run
+ * the server, for an unlocked session only. Someone whose stored name does
+ * not open is named "A person whose name cannot be read"; everyone else is
+ * named and reached as usual. Because a layout is not run
  * again when moving between pages, everything that changes who is shown
  * (a switch, a person added or removed, a changed name) marks the layout
  * to be read afresh, and `VaultWatch` is given the mark of the choice this
@@ -49,9 +52,11 @@ const navigation = [
  */
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const vault = await requireUnlocked()
-  const people = await listProfiles(vault)
+  // By first name. A person whose stored name does not open is listed as such
+  // and does not stop this frame, which is around every screen, from rendering.
+  const people = await listPeople(vault)
   // Who is shown and the mark of that choice, read together.
-  const { profile: active, mark: person } = await getShownPerson(vault)
+  const { activeId, mark: person } = await getShownPerson(vault)
 
   return (
     <div className="bg-background min-h-screen">
@@ -72,12 +77,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
               </Link>
             ))}
           </nav>
-          {active && (
+          {activeId !== null && (
             <PersonSwitcher
               // A new choice of person starts the list afresh.
               key={person}
-              people={people.map(({ id, firstName }) => ({ id, firstName }))}
-              activeId={active.id}
+              people={people.map(({ id, firstName }) => ({ id, firstName: shownName(firstName) }))}
+              activeId={activeId}
             />
           )}
           <LockButton />

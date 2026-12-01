@@ -32,7 +32,7 @@
  */
 import 'server-only'
 import { redirect } from 'next/navigation'
-import { getFirstProfile, getProfileById, type Profile } from '@/lib/db/repositories/profiles'
+import { findPerson, type Profile } from '@/lib/db/repositories/profiles'
 import {
   getSessionPerson,
   requireUnlocked,
@@ -42,6 +42,7 @@ import {
 } from '@/lib/vault'
 import { PERSON_CHANGED, PERSON_FIELD } from './mark'
 import { forProfile, type ProfileVault } from './scope'
+import { UNREADABLE_PERSON } from './types'
 
 /** The person a page or an action works on, with the handle for their rows. */
 export interface ActivePerson {
@@ -58,7 +59,15 @@ export interface ShownPerson extends ActivePerson {
 interface Reading {
   /** The session's mark when the profile was read. Empty when there is no session. */
   mark: string
-  /** The profile the mark stands for, or `null` when no profile has been saved yet. */
+  /**
+   * The ID of the profile the mark stands for, or `null` when no profile
+   * has been saved yet. Known also when that person's name cannot be read.
+   */
+  activeId: string | null
+  /**
+   * That person's profile. `null` when no profile has been saved yet, and
+   * when their stored name does not open (`activeId` then says who).
+   */
   profile: Profile | null
   /**
    * The profile is not the one the mark stands for: the session's chosen
@@ -77,46 +86,72 @@ interface Reading {
  * mark (`settleProfile`), so the mark keeps standing for that person: if
  * they are removed, a page still holding the mark finds nobody, not
  * whoever is first afterwards.
+ *
+ * A person whose stored name does not open is still who the session works
+ * on (`findPerson`): reading them does not throw, so the frame around
+ * every screen, and the pages of everyone else, keep working.
  */
 async function readActive(vault: UnlockedVault): Promise<Reading> {
   const session = await getSessionPerson()
-  if (!session) return { mark: '', profile: await getFirstProfile(vault), unsettled: true }
+  if (!session) {
+    const first = await findPerson(vault, null)
+    return { mark: '', activeId: first?.id ?? null, profile: first?.profile ?? null, unsettled: true }
+  }
   const { mark, profileId } = session
 
   if (profileId !== null) {
-    const chosen = await getProfileById(vault, profileId)
-    if (chosen) return { mark, profile: chosen, unsettled: false }
-    return { mark, profile: await getFirstProfile(vault), unsettled: true }
+    const chosen = await findPerson(vault, profileId)
+    if (chosen) return { mark, activeId: chosen.id, profile: chosen.profile, unsettled: false }
+    const first = await findPerson(vault, null)
+    return { mark, activeId: first?.id ?? null, profile: first?.profile ?? null, unsettled: true }
   }
 
-  const first = await getFirstProfile(vault)
-  if (!first) return { mark, profile: null, unsettled: false }
-  return { mark, profile: first, unsettled: !(await settleProfile(mark, first.id)) }
+  const first = await findPerson(vault, null)
+  if (!first) return { mark, activeId: null, profile: null, unsettled: false }
+  return { mark, activeId: first.id, profile: first.profile, unsettled: !(await settleProfile(mark, first.id)) }
+}
+
+/** Who a page or the frame shows, with the mark of that choice. */
+export interface Shown {
+  /** Their profile; `null` when no profile has been saved yet, or when their name cannot be read. */
+  profile: Profile | null
+  /** Their profile's ID; `null` only when no profile has been saved yet. */
+  activeId: string | null
+  mark: string
 }
 
 /**
  * The profile this session works on and the mark of that choice: the one
  * chosen, or, when none was chosen (or the one chosen has since been
- * removed), the first created. `profile` is `null` when no profile has
- * been saved yet. For pages and the layout; an action uses
+ * removed), the first created. For pages and the layout; an action uses
  * `requireProfileForAction`.
+ *
+ * `profile` is `null` when no profile has been saved yet (`activeId` is
+ * `null` too), and when the person shown is one whose stored name does not
+ * open (`activeId` says who): the frame names them "A person whose name
+ * cannot be read", and a page for them shows a notice instead.
  */
-export async function getShownPerson(vault: UnlockedVault): Promise<{ profile: Profile | null; mark: string }> {
+export async function getShownPerson(vault: UnlockedVault): Promise<Shown> {
   let reading = await readActive(vault)
   // The choice changed while it was being read: read it once more, so the page and its mark agree.
   if (reading.unsettled) reading = await readActive(vault)
-  return { profile: reading.profile, mark: reading.mark }
+  return { profile: reading.profile, activeId: reading.activeId, mark: reading.mark }
 }
 
-/** The profile this session works on (see `getShownPerson`), or `null` when none has been saved yet. */
+/** The profile this session works on (see `getShownPerson`), or `null` when none has been saved yet or it cannot be read. */
 export async function getActiveProfile(vault: UnlockedVault): Promise<Profile | null> {
   return (await getShownPerson(vault)).profile
 }
 
+/** Where a page for a person whose name cannot be read is sent: a notice that says so, and names nobody. */
+export const UNREADABLE_PERSON_PATH = '/people/unreadable'
+
 /**
  * Guard for pages that show a person's data. Redirects to `/setup` or
- * `/unlock` when the vault is not unlocked for this request, and to the
- * onboarding wizard when no profile has been saved yet; otherwise returns
+ * `/unlock` when the vault is not unlocked for this request, to the
+ * onboarding wizard when no profile has been saved yet, and to the notice
+ * at `UNREADABLE_PERSON_PATH` when the active person's stored name does
+ * not open; otherwise returns
  * the active profile, the handle for its rows, and the mark to give the
  * page's forms.
  *
@@ -126,8 +161,10 @@ export async function getActiveProfile(vault: UnlockedVault): Promise<Profile | 
  */
 export async function requireProfile(): Promise<ShownPerson> {
   const vault = await requireUnlocked()
-  const { profile, mark } = await getShownPerson(vault)
-  if (!profile) redirect('/onboarding')
+  const { profile, activeId, mark } = await getShownPerson(vault)
+  if (activeId === null) redirect('/onboarding')
+  // Their stored name does not open: nothing of theirs can be shown or written from it.
+  if (!profile) redirect(UNREADABLE_PERSON_PATH)
   return { vault: forProfile(vault, profile.id), profile, mark }
 }
 
@@ -174,7 +211,7 @@ export async function requireMarkForAction(presented: unknown): Promise<MarkActi
 
 export type ProfileActionGuard =
   | ({ ok: true } & ActivePerson)
-  | { ok: false; reason: 'uninitialised' | 'locked' | 'other_person' | 'no_profile'; error: string }
+  | { ok: false; reason: 'uninitialised' | 'locked' | 'other_person' | 'no_profile' | 'unreadable_person'; error: string }
 
 /**
  * Guard for server actions that read or change a person's data. Never
@@ -198,6 +235,9 @@ export async function requireProfileForAction(presented: unknown): Promise<Profi
   const reading = await readActive(guard.vault)
   // Not the session's mark, or no longer the person that mark stood for.
   if (reading.mark !== mark || reading.unsettled) return OTHER_PERSON
-  if (!reading.profile) return { ok: false, reason: 'no_profile', error: 'Save your profile first.' }
+  if (reading.activeId === null) return { ok: false, reason: 'no_profile', error: 'Save your profile first.' }
+  // The person the mark stands for is in the vault, and their name does not
+  // open. Nothing is written for them, and nobody else's handle is given.
+  if (!reading.profile) return { ok: false, reason: 'unreadable_person', error: UNREADABLE_PERSON }
   return { ok: true, vault: forProfile(guard.vault, reading.profile.id), profile: reading.profile }
 }

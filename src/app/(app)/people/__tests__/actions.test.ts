@@ -252,6 +252,24 @@ describe('switchProfileAction', () => {
   })
 })
 
+describe('switchProfileAction and a person whose name cannot be read', () => {
+  it('switches to them and away from them like anyone else', async () => {
+    const marigold = await createProfile(unscoped, SECOND_PROFILE, { after: 1 })
+    const { sealed } = getDb().get<{ sealed: string }>('SELECT sealed FROM profiles WHERE id = ?', marigold.id)!
+    const at = sealed.length - 20
+    getDb().run(
+      'UPDATE profiles SET sealed = ? WHERE id = ?',
+      sealed.slice(0, at) + (sealed[at] === 'A' ? 'B' : 'A') + sealed.slice(at + 1),
+      marigold.id
+    )
+
+    expect(await redirectOf(switchProfileAction({}, form({ profile: marigold.id, from: 'profile' })))).toBe('REDIRECT:/profile')
+    expect(sessionPerson(sessionToken)?.profileId).toBe(marigold.id)
+    expect(await redirectOf(switchProfileAction({}, form({ profile: zebediah.id, from: 'requests' })))).toBe('REDIRECT:/requests')
+    expect(await active()).toBe('Zebediah')
+  })
+})
+
 describe('removePersonAction', () => {
   let marigold: Profile
   let hisRequest: string

@@ -9,6 +9,7 @@ import { formatPhone } from '@/lib/profile/phone'
 import { getBroker, getRulePack, isVerified, regimeOf } from '@/lib/registry'
 import { IDENTIFIER_NEED_LABELS, listInWords } from '@/lib/requests/labels'
 import { requestName, requestOptions } from '@/lib/requests/prepare'
+import { orUnreadableValue } from '../../../unreadable-value'
 import { PrepareForm, type DetailChoice } from './prepare-form'
 
 export const metadata = { title: 'Prepare request | remove-me' }
@@ -21,7 +22,12 @@ export const metadata = { title: 'Prepare request | remove-me' }
  * Only for a broker whose entry was checked against the company's own
  * site and that covers where the person lives. Anything else is "not found".
  */
-export default async function PrepareRequestPage({ params }: { params: Promise<{ slug: string }> }) {
+export default function PrepareRequestPage({ params }: { params: Promise<{ slug: string }> }) {
+  // The form lists the person's details: when one does not open, the page says that a detail cannot be read.
+  return orUnreadableValue(() => prepareRequestPage(params))
+}
+
+async function prepareRequestPage(params: Promise<{ slug: string }>) {
   const { vault, profile, mark } = await requireProfile()
   const { slug } = await params
 

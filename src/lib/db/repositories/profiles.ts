@@ -17,6 +17,7 @@ import { getDb } from '@/lib/db'
 import type { ProfileVault } from '@/lib/profile/scope'
 import { MAX_PROFILES, type Address, type ProfileName } from '@/lib/profile/types'
 import type { UnlockedVault } from '@/lib/vault'
+import { isSealedValueError } from '@/lib/vault/core'
 import {
   addressDrafts,
   checkDrafts,
@@ -155,6 +156,60 @@ export async function getFirstProfile(vault: UnlockedVault): Promise<Profile | n
 export async function listProfiles(vault: UnlockedVault): Promise<Profile[]> {
   const rows = getDb().all<ProfileRow>(`SELECT ${COLUMNS} FROM profiles ${ORDER}`)
   return Promise.all(rows.map((row) => toProfile(vault, row)))
+}
+
+/** A person as the lists name them. */
+export interface PersonListing {
+  id: string
+  /** Country and region, for example `AU-QLD`. Readable in the file. */
+  jurisdiction: string
+  /** `null` when the sealed name of this row does not open (show `UNREADABLE_NAME`). */
+  firstName: string | null
+}
+
+/**
+ * Everyone in the vault by first name, in the order they were created, for
+ * the header's list, Settings and the dashboard's "Everyone".
+ *
+ * Unlike `listProfiles`, one stored name that does not open does not fail
+ * the list: that person is listed with no name, and everyone else as
+ * usual. Every screen behind the vault shows this list, so one damaged row
+ * must not take all of them down. Any other fault is still thrown.
+ */
+export async function listPeople(vault: UnlockedVault): Promise<PersonListing[]> {
+  const rows = getDb().all<ProfileRow>(`SELECT ${COLUMNS} FROM profiles ${ORDER}`)
+  return Promise.all(
+    rows.map(async (row) => {
+      const opened = await openable(vault, row)
+      return { id: row.id, jurisdiction: row.jurisdiction, firstName: opened?.firstName ?? null }
+    })
+  )
+}
+
+/** The profile of a row, or `null` when its sealed name does not open. */
+async function openable(vault: UnlockedVault, row: ProfileRow): Promise<Profile | null> {
+  try {
+    return await toProfile(vault, row)
+  } catch (error) {
+    if (isSealedValueError(error)) return null
+    throw error
+  }
+}
+
+/**
+ * Who a profile ID, or the first profile created, is: for the guard, which
+ * must know who the session works on even when their name cannot be read.
+ *
+ * @param id a profile ID, or `null` for the first profile created
+ * @returns `null` when there is no such profile; otherwise its ID, and its
+ *   profile or `null` when the sealed name does not open
+ */
+export async function findPerson(
+  vault: UnlockedVault,
+  id: string | null
+): Promise<{ id: string; profile: Profile | null } | null> {
+  const row = id === null ? firstRow() : getDb().get<ProfileRow>(`SELECT ${COLUMNS} FROM profiles WHERE id = ?`, id)
+  return row ? { id: row.id, profile: await openable(vault, row) } : null
 }
 
 /** One profile by ID, or `null`. */

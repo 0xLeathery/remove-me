@@ -30,6 +30,22 @@ export interface ProfileName {
 /** How many people (profiles) one vault holds at most. */
 export const MAX_PROFILES = 8
 
+/**
+ * What a list says of a person whose stored name does not open (the part
+ * of the file that holds it is damaged, or was changed outside the app).
+ * The rest of the vault is not affected, so the lists go on naming
+ * everyone else.
+ */
+export const UNREADABLE_NAME = 'A person whose name cannot be read'
+
+/** What an action answers when the person it would write for is one whose name cannot be read. */
+export const UNREADABLE_PERSON = 'This person’s name cannot be read, so nothing was saved.'
+
+/** A first name as a list shows it: the name, or `UNREADABLE_NAME` when it could not be opened. */
+export function shownName(firstName: string | null): string {
+  return firstName ?? UNREADABLE_NAME
+}
+
 /** How many of each detail a profile may hold. */
 export const PROFILE_LIMITS = {
   addresses: 5,

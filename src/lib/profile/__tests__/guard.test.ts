@@ -12,9 +12,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 vi.mock('next/headers', async () => (await import('@/test-support/next-mocks')).headersMock)
 vi.mock('next/navigation', async () => (await import('@/test-support/next-mocks')).navigationMock)
 
-import { closeDb } from '@/lib/db'
+import { closeDb, getDb } from '@/lib/db'
 import { FULL_PROFILE, SECOND_PROFILE, actingAs, unscoped } from '@/lib/db/repositories/__tests__/helpers'
-import { createProfile, removeProfile, type Profile } from '@/lib/db/repositories/profiles'
+import { createProfile, listPeople, removeProfile, type Profile } from '@/lib/db/repositories/profiles'
 import { SESSION_COOKIE } from '@/lib/vault'
 import { chooseSessionPerson, createVault, lockVault, sessionPerson } from '@/lib/vault/core'
 import { form, jar, useTestDataDir, type TestDataDir } from '@/test-support/next-mocks'
@@ -26,6 +26,7 @@ import {
   requireProfileForAction,
 } from '../guard'
 import { PERSON_CHANGED, PERSON_FIELD, isPersonChanged } from '../mark'
+import { UNREADABLE_NAME, UNREADABLE_PERSON, shownName } from '../types'
 
 let data: TestDataDir
 let sessionToken: string
@@ -199,5 +200,77 @@ describe('a vault with no profile yet', () => {
     expect(await requireProfileForAction(mark())).toMatchObject({ ok: false, reason: 'no_profile' })
     expect(await requireProfileForAction('not-the-mark')).toEqual(REFUSED)
     await expect(requireProfile()).rejects.toThrow('REDIRECT:/onboarding')
+  })
+})
+
+describe('a person whose name cannot be read', () => {
+  /** What a bad disk, or another program, does to one stored name: the sealed value no longer opens. */
+  function damageName(profile: Profile): void {
+    const { sealed } = getDb().get<{ sealed: string }>('SELECT sealed FROM profiles WHERE id = ?', profile.id)!
+    const at = sealed.length - 20
+    const damaged = sealed.slice(0, at) + (sealed[at] === 'A' ? 'B' : 'A') + sealed.slice(at + 1)
+    getDb().run('UPDATE profiles SET sealed = ? WHERE id = ?', damaged, profile.id)
+  }
+
+  async function redirectOf(call: Promise<unknown>): Promise<string> {
+    try {
+      await call
+      return 'NO REDIRECT'
+    } catch (error) {
+      return (error as Error).message
+    }
+  }
+
+  it('is listed without a name, and nobody else’s listing is lost with it', async () => {
+    damageName(marigold)
+    expect(await listPeople(unscoped)).toEqual([
+      { id: zebediah.id, jurisdiction: 'AU-QLD', firstName: 'Zebediah' },
+      { id: marigold.id, jurisdiction: 'AU-NSW', firstName: null },
+    ])
+    expect(shownName(null)).toBe('A person whose name cannot be read')
+    expect(shownName(null)).toBe(UNREADABLE_NAME)
+    expect(shownName('Zebediah')).toBe('Zebediah')
+  })
+
+  it('does not stop the pages and actions of the person who is shown', async () => {
+    damageName(marigold)
+    const shown = await requireProfile()
+    expect(shown.profile.id).toBe(zebediah.id)
+    expect(await getShownPerson(unscoped)).toMatchObject({ profile: { id: zebediah.id }, activeId: zebediah.id, mark: mark() })
+    expect(await requireProfileForAction(mark())).toMatchObject({ ok: true, profile: { id: zebediah.id } })
+  })
+
+  it('can be switched to: a page says whose name cannot be read, and an action writes nothing', async () => {
+    damageName(marigold)
+    chooseSessionPerson(sessionToken, marigold.id)
+
+    // Who is shown is known, by ID; their profile is not given.
+    expect(await getShownPerson(unscoped)).toEqual({ profile: null, activeId: marigold.id, mark: mark() })
+    // A page goes to the notice, not to the first-run wizard and not to an error page.
+    expect(await redirectOf(requireProfile())).toBe('REDIRECT:/people/unreadable')
+    // An action answers, and is not given anybody's handle: not hers, and not the first person's.
+    expect(await requireProfileForAction(mark())).toEqual({ ok: false, reason: 'unreadable_person', error: UNREADABLE_PERSON })
+    expect(UNREADABLE_PERSON).toBe('This person’s name cannot be read, so nothing was saved.')
+    // The household's own pages still get their mark.
+    expect(await requirePersonMark()).toMatchObject({ mark: mark() })
+  })
+
+  it('is who the session starts with when they were the first person created, and the others can still be reached', async () => {
+    damageName(zebediah)
+    expect(await getShownPerson(unscoped)).toEqual({ profile: null, activeId: zebediah.id, mark: mark() })
+    expect(await redirectOf(requireProfile())).toBe('REDIRECT:/people/unreadable')
+
+    chooseSessionPerson(sessionToken, marigold.id)
+    expect((await requireProfile()).profile.id).toBe(marigold.id)
+    expect(await requireProfileForAction(mark())).toMatchObject({ ok: true, profile: { id: marigold.id } })
+  })
+
+  it('still lets any other fault through as a fault', async () => {
+    getDb().exec('ALTER TABLE profiles RENAME TO profiles_gone')
+    try {
+      await expect(getShownPerson(unscoped)).rejects.toThrow()
+    } finally {
+      getDb().exec('ALTER TABLE profiles_gone RENAME TO profiles')
+    }
   })
 })

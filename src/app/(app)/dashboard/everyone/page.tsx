@@ -1,9 +1,10 @@
 import { redirect } from 'next/navigation'
 import { todayIso } from '@/lib/dates'
-import { listProfiles } from '@/lib/db/repositories/profiles'
+import { listPeople } from '@/lib/db/repositories/profiles'
 import { listEveryoneSummaries } from '@/lib/db/repositories/requests'
 import { PersonPage } from '@/components/profile/person-mark'
 import { getShownPerson } from '@/lib/profile/guard'
+import { shownName } from '@/lib/profile/types'
 import { getRulePack, regimeOf } from '@/lib/registry'
 import { recheckDate } from '@/lib/requests/lifecycle'
 import { requireUnlocked } from '@/lib/vault'
@@ -24,15 +25,18 @@ export const metadata = { title: 'Everyone | Dashboard | remove-me' }
  */
 export default async function EveryonePage() {
   const vault = await requireUnlocked()
-  const people = await listProfiles(vault)
+  // By first name; a person whose stored name does not open is listed as such, and their rows too.
+  const people = await listPeople(vault)
   // Who is shown now, and the mark of that choice: the page is held to the header it is shown under (`PersonPage`).
-  const { profile: active, mark } = await getShownPerson(vault)
+  const { activeId, mark } = await getShownPerson(vault)
   // First run: no profile yet, so start with the onboarding wizard.
-  if (!active) redirect('/onboarding')
+  if (activeId === null) redirect('/onboarding')
   // One person: their own dashboard is everyone's.
   if (people.length < 2) redirect('/dashboard')
 
-  const owners = new Map(people.map((person) => [person.id, { profileId: person.id, firstName: person.firstName }]))
+  const owners = new Map(
+    people.map((person) => [person.id, { profileId: person.id, firstName: shownName(person.firstName) }])
+  )
   // The days before a done request's broker is checked again are those of each person's own rule pack.
   const recheckDays = new Map(
     people.map((person) => [person.id, getRulePack(regimeOf(person.jurisdiction))?.recheck_days ?? null])
@@ -55,7 +59,10 @@ export default async function EveryonePage() {
         <h1 id="page-heading" className="text-2xl font-bold tracking-tight">
           Dashboard
         </h1>
-        <DashboardTabs firstName={active.firstName} showing="everyone" />
+        <DashboardTabs
+          firstName={shownName(people.find((person) => person.id === activeId)?.firstName ?? null)}
+          showing="everyone"
+        />
         <p data-testid="everyone-note" className="text-muted-foreground mt-4 max-w-3xl text-sm">
           The requests of all {people.length} people in this vault. Opening one switches to the person
           it belongs to.

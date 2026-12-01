@@ -14,11 +14,20 @@ import { DEFAULT_COUNTRY, splitJurisdiction } from '@/lib/jurisdictions'
 import { detailEntries } from '@/lib/profile/entries'
 import { requireProfile } from '@/lib/profile/guard'
 import { getUnlockMethod } from '@/lib/vault'
+import { orUnreadableValue } from '../unreadable-value'
 import { RemovePerson } from './remove-person'
 
 export const metadata = { title: 'Profile | remove-me' }
 
-export default async function ProfilePage() {
+/**
+ * The profile page. When one of the person's stored details does not open,
+ * a notice says that a detail cannot be read, in place of an error page.
+ */
+export default function ProfilePage() {
+  return orUnreadableValue(profilePage)
+}
+
+async function profilePage() {
   const { vault, profile, mark } = await requireProfile()
 
   const details = detailEntries(await listProfileDetails(vault, profile.id))

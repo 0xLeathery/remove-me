@@ -794,7 +794,11 @@ const NOT_PER_PERSON: Record<string, string> = {
   'profiles/getFirstProfile': 'who is active when nobody was chosen: the guard’s own lookup',
   'profiles/listProfiles':
     'the household’s people, for the header’s list, Settings and “Everyone”: one passphrase opens them all, and anyone who unlocked may switch to anyone',
-  'profiles/getProfileById': 'the guard’s lookup of the person the session chose, and the switch’s check that there is such a person',
+  'profiles/listPeople':
+    'the same people by first name, for the same three screens, where one stored name that does not open must not fail the list: that person is listed with no name',
+  'profiles/findPerson':
+    'the guard’s lookup of who the session works on, and the switch’s check that there is such a person: it answers for someone whose name cannot be read too, with no profile',
+  'profiles/getProfileById': 'one person’s profile by ID, for code that already holds that person’s handle',
   'profiles/createProfile': 'adds a person; touches nobody else’s rows (people/__tests__, onboarding/__tests__)',
   'requests/FollowedRequestChangedError': 'an error, not a reader: thrown when a draft is hung on a request that is not as it was read',
   'requests/refTokenExists': 'a reference code is unique across the vault, so a new one is checked against everyone’s',

@@ -1,10 +1,10 @@
 import Link from 'next/link'
 import { Download, UserPlus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { listProfiles } from '@/lib/db/repositories/profiles'
+import { listPeople } from '@/lib/db/repositories/profiles'
 import { PersonPage } from '@/components/profile/person-mark'
 import { getShownPerson } from '@/lib/profile/guard'
-import { MAX_PROFILES } from '@/lib/profile/types'
+import { MAX_PROFILES, shownName } from '@/lib/profile/types'
 import { PASSPHRASE_MIN_LENGTH, getUnlockMethod, recoveryKeyPending, requireUnlocked } from '@/lib/vault'
 import { ChangePassphrase } from './change-passphrase'
 import { DeleteEverything } from './delete-everything'
@@ -15,9 +15,9 @@ export const metadata = { title: 'Settings | remove-me' }
 export default async function SettingsPage() {
   const vault = await requireUnlocked()
   // Everyone in the vault, by first name: the one screen besides the header and the dashboard that lists them.
-  const people = await listProfiles(vault)
+  const people = await listPeople(vault)
   // Who is shown now, and the mark of that choice: the page is held to the header it is shown under (`PersonPage`).
-  const { profile: active, mark } = await getShownPerson(vault)
+  const { activeId, mark } = await getShownPerson(vault)
   const keyNotSaved = recoveryKeyPending()
   // Someone who got in with the recovery key is asked for it again, not for a passphrase they may have forgotten.
   const withRecoveryKey = (await getUnlockMethod()) === 'recovery_key'
@@ -47,8 +47,8 @@ export default async function SettingsPage() {
             <ul data-testid="people-list" className="mt-4 space-y-1 text-sm">
               {people.map((person) => (
                 <li key={person.id} data-testid="people-row">
-                  <span className="font-medium">{person.firstName}</span>
-                  {person.id === active?.id && <span className="text-muted-foreground"> (shown now)</span>}
+                  <span className="font-medium">{shownName(person.firstName)}</span>
+                  {person.id === activeId && <span className="text-muted-foreground"> (shown now)</span>}
                 </li>
               ))}
             </ul>

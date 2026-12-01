@@ -5,6 +5,7 @@ import { getRequestSummary } from '@/lib/db/repositories/requests'
 import { STATUS_LABELS, kindLabel } from '@/lib/requests/labels'
 import type { ProfileVault } from '@/lib/profile/scope'
 import { isSealedValueError } from '@/lib/vault'
+import { UnreadableValue } from '../../unreadable-value'
 import { DiscardDraft } from './discard-draft'
 
 /**
@@ -102,10 +103,13 @@ export function UnreadableRequest({ vault, id }: { vault: ProfileVault; id: stri
 }
 
 /**
- * Renders a page of one request, and the notice above in its place when a
- * sealed value turns out not to open while the page is being put together.
- * Every other error (a redirect to the unlock screen, "not found", a real
- * fault) passes through untouched.
+ * Renders a page of one request, and a notice in its place when a sealed
+ * value turns out not to open while the page is being put together: the
+ * notice above when it is the request itself (its content, or a note of
+ * its history), and the general one, which says which kind of thing it
+ * was, when it is something else the page needs (one of the person's
+ * details, their name). Every other error (a redirect to the unlock
+ * screen, "not found", a real fault) passes through untouched.
  */
 export async function orUnreadable(
   vault: ProfileVault,
@@ -116,6 +120,7 @@ export async function orUnreadable(
     return await render()
   } catch (error) {
     if (!isSealedValueError(error)) throw error
-    return <UnreadableRequest vault={vault} id={id} />
+    if (error.table === 'requests' || error.table === 'request_events') return <UnreadableRequest vault={vault} id={id} />
+    return <UnreadableValue table={error.table} />
   }
 }

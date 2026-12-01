@@ -7,7 +7,7 @@ import {
   ProfileLimitError,
   ProfilesChangedError,
   createProfile,
-  getProfileById,
+  findPerson,
 } from '@/lib/db/repositories/profiles'
 import { getRequestSummary } from '@/lib/db/repositories/requests'
 import { getShownPerson, requireMarkForAction, requireProfileForAction } from '@/lib/profile/guard'
@@ -82,7 +82,9 @@ export async function switchProfileAction(_previous: PeopleState, formData: Form
   if (!guard.ok) return { error: guard.error }
 
   const profileId = text(formData.get('profile'))
-  const target = profileId.length > 0 ? await getProfileById(guard.vault, profileId) : null
+  // Whether there is such a person, not what they are called: someone whose
+  // name cannot be read can be switched to (their pages say so) and away from.
+  const target = profileId.length > 0 ? await findPerson(guard.vault, profileId) : null
   // Who is shown now is settled first, so that choosing them again is seen to change nothing.
   await getShownPerson(guard.vault)
   const mark = target ? await chooseProfile(target.id) : null
