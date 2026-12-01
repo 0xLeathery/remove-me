@@ -132,6 +132,10 @@ function open(path: string): OpenDatabase {
     hardenConnection(raw)
     raw.exec('PRAGMA journal_mode = DELETE')
     raw.exec('PRAGMA foreign_keys = ON')
+    // Wait a little for a lock another process holds on the file (a backup
+    // tool, a sync client, a test changing it), instead of failing at once
+    // with "database is locked".
+    raw.exec('PRAGMA busy_timeout = 5000')
     // What is deleted is overwritten with zeros, not just marked as free:
     // a discarded draft, and a person removed from the vault, leave nothing
     // in the file's unused space (their rows' plaintext columns included).

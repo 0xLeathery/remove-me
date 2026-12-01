@@ -38,6 +38,8 @@ const lines: string[] = []
 function damage(table: 'profiles' | 'identifiers', where: string, ...params: string[]): string {
   const file = new DatabaseSync(join(app.dataDir, 'remove-me.db'))
   try {
+    // The server reads the file while the pages poll; wait for its lock rather than fail.
+    file.exec('PRAGMA busy_timeout = 5000')
     const row = file.prepare(`SELECT id, sealed FROM ${table} WHERE ${where}`).get(...params) as { id: string; sealed: string }
     const at = row.sealed.length - 20
     const damaged = row.sealed.slice(0, at) + (row.sealed[at] === 'A' ? 'B' : 'A') + row.sealed.slice(at + 1)
