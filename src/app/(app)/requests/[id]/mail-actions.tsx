@@ -12,6 +12,8 @@ interface MailActionsProps {
   refToken: string
   subject: string
   body: string
+  /** What the letter is, for the name of the file. Default: a request. */
+  what?: 'request' | 'complaint'
 }
 
 /**
@@ -31,7 +33,7 @@ interface MailActionsProps {
  *   to paste would be a dead end.
  * - "Download .eml" saves an unsent message that mail apps open as a draft.
  */
-export function MailActions({ to, refToken, subject, body }: MailActionsProps) {
+export function MailActions({ to, refToken, subject, body, what = 'request' }: MailActionsProps) {
   const [message, setMessage] = useState('')
   const link = mailtoLink(to, subject, body)
   const anchor = useRef<HTMLAnchorElement>(null)
@@ -44,7 +46,7 @@ export function MailActions({ to, refToken, subject, body }: MailActionsProps) {
       const url = URL.createObjectURL(file)
       const saver = document.createElement('a')
       saver.href = url
-      saver.download = emlFileName(refToken)
+      saver.download = emlFileName(refToken, what)
       saver.click()
       // The browser has taken the file by now; do not keep the letter in memory under a URL.
       setTimeout(() => URL.revokeObjectURL(url), 10_000)

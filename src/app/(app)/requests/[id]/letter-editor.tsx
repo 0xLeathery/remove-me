@@ -9,7 +9,13 @@ import { useUnsavedWarning } from '@/components/vault/unsaved-warning'
 import { letterText } from '@/lib/requests/letter-text'
 import { wordingChanged } from '@/lib/requests/wording'
 import { useToday } from '@/lib/use-today'
-import { markSentAction, saveDraftAction, type LetterState } from '../actions'
+import {
+  markComplaintSentAction,
+  markSentAction,
+  saveComplaintAction,
+  saveDraftAction,
+  type LetterState,
+} from '../actions'
 import { CopyLetterButton } from './copy-letter-button'
 import { MailActions } from './mail-actions'
 import { WordingNotice } from './wording-notice'
@@ -28,12 +34,38 @@ interface LetterEditorProps {
   wording: { checked: boolean; checkedOn?: string; notice?: string }
   /** The server's date, as `YYYY-MM-DD`. Used until the browser's own date is known. */
   serverToday: string
+  /**
+   * What is being edited: the request's own letter (the default), or the
+   * complaint to the organisation that is kept with the request.
+   */
+  variant?: keyof typeof VARIANTS
 }
 
 const initialState: LetterState = {}
 
+/** The same editor for the two letters a request can have. */
+const VARIANTS = {
+  request: {
+    save: saveDraftAction,
+    sent: markSentAction,
+    label: 'Letter',
+    legend: 'After you have sent it',
+    help: 'This app does not send anything. Send the letter yourself, then record the date here so the reply can be tracked.',
+    sentButton: 'I’ve sent it',
+  },
+  complaint: {
+    save: saveComplaintAction,
+    sent: markComplaintSentAction,
+    label: 'Complaint',
+    legend: 'After you have sent the complaint',
+    help: 'This app does not send anything. Send the complaint yourself, then record the date here: its reply is due from that day.',
+    sentButton: 'I’ve sent the complaint',
+  },
+} as const
+
 /**
- * A draft letter: edit it, copy it, then say when it was sent.
+ * A draft letter, or a draft complaint: edit it, copy it, then say when it
+ * was sent.
  *
  * Edits live only in this component until "Save changes" or "I've sent it".
  * While the person types, the server is told now and then, so the idle lock
@@ -49,9 +81,11 @@ export function LetterEditor({
   templateBody,
   wording,
   serverToday,
+  variant = 'request',
 }: LetterEditorProps) {
-  const [saveState, saveAction, saving] = useActionState(saveDraftAction, initialState)
-  const [sentState, sentAction, marking] = useActionState(markSentAction, initialState)
+  const words = VARIANTS[variant]
+  const [saveState, saveAction, saving] = useActionState(words.save, initialState)
+  const [sentState, sentAction, marking] = useActionState(words.sent, initialState)
   const [subject, setSubject] = useState(initialSubject)
   const [body, setBody] = useState(initialBody)
   // The sent date starts as today on the person's own device, until they pick another.
@@ -79,6 +113,7 @@ export function LetterEditor({
         state={wordingChanged(body, templateBody) ? 'changed' : wording.checked ? 'checked' : 'unchecked'}
         checkedOn={wording.checkedOn}
         notice={wording.notice}
+        everChecked={wording.checked}
       />
 
       <div className="space-y-2">
@@ -95,7 +130,7 @@ export function LetterEditor({
       </div>
 
       <div className="space-y-2">
-        <Label htmlFor="body">Letter</Label>
+        <Label htmlFor="body">{words.label}</Label>
         <textarea
           id="body"
           name="body"
@@ -123,14 +158,13 @@ export function LetterEditor({
         </p>
       </div>
 
-      {recipientEmail && <MailActions to={recipientEmail} refToken={refToken} subject={subject} body={body} />}
+      {recipientEmail && (
+        <MailActions to={recipientEmail} refToken={refToken} subject={subject} body={body} what={variant} />
+      )}
 
       <fieldset className="rounded-xl border p-6">
-        <legend className="px-2 text-sm font-semibold">After you have sent it</legend>
-        <p className="text-muted-foreground text-sm">
-          This app does not send anything. Send the letter yourself, then record the date here so
-          the reply can be tracked.
-        </p>
+        <legend className="px-2 text-sm font-semibold">{words.legend}</legend>
+        <p className="text-muted-foreground text-sm">{words.help}</p>
         <div className="mt-4 flex flex-wrap items-end gap-3">
           <div className="space-y-2">
             <Label htmlFor="sentDate">Date sent</Label>
@@ -144,7 +178,7 @@ export function LetterEditor({
             />
           </div>
           <Button type="submit" formAction={sentAction} disabled={busy}>
-            {marking ? 'Recording…' : 'I’ve sent it'}
+            {marking ? 'Recording…' : words.sentButton}
           </Button>
         </div>
         <p role="alert" aria-live="assertive" className="text-destructive mt-3 min-h-5 text-sm">

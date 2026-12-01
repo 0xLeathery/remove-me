@@ -150,7 +150,10 @@ export function buildEml(message: { to: string; subject: string; body: string })
   ].join(CRLF)
 }
 
-/** `request-RM-7F3K2Q.eml`. The reference code says nothing about the person. */
-export function emlFileName(ref: string): string {
-  return `request-${ref.replace(/[^A-Za-z0-9-]/g, '')}.eml`
+/**
+ * `request-RM-7F3K2Q.eml`, or `complaint-RM-7F3K2Q.eml` for a complaint.
+ * The reference code says nothing about the person.
+ */
+export function emlFileName(ref: string, what: 'request' | 'complaint' = 'request'): string {
+  return `${what}-${ref.replace(/[^A-Za-z0-9-]/g, '')}.eml`
 }

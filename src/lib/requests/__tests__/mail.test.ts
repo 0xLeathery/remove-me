@@ -174,4 +174,8 @@ describe('emlFileName', () => {
     expect(emlFileName('RM-7F3K2Q')).toBe('request-RM-7F3K2Q.eml')
     expect(emlFileName('../../x y')).toBe('request-xy.eml')
   })
+
+  it('names a complaint as one', () => {
+    expect(emlFileName('RM-7F3K2Q', 'complaint')).toBe('complaint-RM-7F3K2Q.eml')
+  })
 })

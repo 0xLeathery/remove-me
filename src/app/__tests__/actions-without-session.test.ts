@@ -31,6 +31,7 @@ import { FULL_PROFILE, PERSONA, vault } from '@/lib/db/repositories/__tests__/he
 import { createProfile } from '@/lib/db/repositories/profiles'
 import { changeRequest, getRequest } from '@/lib/db/repositories/requests'
 import { listBrokers } from '@/lib/registry'
+import { prepareComplaint } from '@/lib/requests/complaint'
 import { markSent, prepareRequest } from '@/lib/requests/prepare'
 import { SESSION_COOKIE } from '@/lib/vault'
 import { createVault, lockVault, vaultStatus } from '@/lib/vault/core'
@@ -42,6 +43,8 @@ let requestId: string
 let formRequestId: string
 /** A request sent 45 days ago: overdue, with nothing recorded since. */
 let sentRequestId: string
+/** Another overdue request, with a complaint prepared and not yet sent. */
+let complaintRequestId: string
 
 const name = { firstName: 'Changed', middleName: '', lastName: 'Name' }
 const address = { ...PERSONA.address, line2: '', line1: '1 Changed Street' }
@@ -91,6 +94,16 @@ const ACTIONS: Record<string, () => Promise<unknown>> = {
       {},
       form({ id: sentRequestId, sentDate: addDays(todayIso(), -40), today: todayIso() })
     ),
+  'requests/prepareComplaintAction': () =>
+    requestActions.prepareComplaintAction({}, form({ id: sentRequestId, today: todayIso() })),
+  'requests/saveComplaintAction': () =>
+    requestActions.saveComplaintAction({}, form({ id: complaintRequestId, subject: 'Changed', body: 'Changed' })),
+  'requests/markComplaintSentAction': () =>
+    requestActions.markComplaintSentAction(
+      {},
+      form({ id: complaintRequestId, subject: 'Changed', body: 'Changed', sentDate: todayIso(), today: todayIso() })
+    ),
+  'requests/discardComplaintAction': () => requestActions.discardComplaintAction({}, form({ id: complaintRequestId })),
   // The draft's address is changed in `beforeEach`, so a call let through would rewrite it.
   'requests/updateRecipientAction': () => requestActions.updateRecipientAction({}, form({ id: requestId })),
   'settings/deleteEverythingAction': () =>
@@ -137,6 +150,10 @@ beforeEach(async () => {
   const clock = { today: todayIso(), serverToday: todayIso() }
   const sent = await markSent(vault, sentRequestId, { sentDate: addDays(todayIso(), -45) }, clock)
   if (!sent.ok) throw new Error(sent.reason)
+  complaintRequestId = await prepare('cotality-au', 'email')
+  await markSent(vault, complaintRequestId, { sentDate: addDays(todayIso(), -45) }, clock)
+  const complaint = await prepareComplaint(vault, complaintRequestId, {}, clock)
+  if (!complaint.ok) throw new Error(complaint.reason)
   revalidated.length = 0
 })
 

@@ -5,6 +5,15 @@ import { redirect } from 'next/navigation'
 import { z } from 'zod'
 import { clientToday, todayIso } from '@/lib/dates'
 import { discardDraft, getRequest, saveDraftLetter } from '@/lib/db/repositories/requests'
+import {
+  REASON_MAX_LENGTH,
+  discardComplaint,
+  markComplaintSent,
+  prepareComplaint,
+  saveComplaintDraft,
+  type ComplaintSentFailure,
+  type PrepareComplaintFailure,
+} from '@/lib/requests/complaint'
 import { DEVICE_DATE_MESSAGE } from '@/lib/requests/messages'
 import { markSent, type Clock, type MarkSentFailure } from '@/lib/requests/prepare'
 import { updateRecipient, type UpdateRecipientResult } from '@/lib/requests/recipient'
@@ -103,9 +112,31 @@ const CORRECT_DATE_MESSAGES: Record<CorrectSentDateFailure, string> = {
   unchanged: 'That is the sent date already recorded.',
 }
 
+const COMPLAINT_MESSAGES: Record<PrepareComplaintFailure, string> = {
+  not_found: 'That request no longer exists.',
+  not_offered: `A complaint can be prepared only for a request that is overdue or was refused, and only once. ${STALE_PAGE}`,
+  no_template: 'This app has no complaint letter for this kind of request yet.',
+  no_address:
+    'The registry gives no email or postal address for a written complaint to this company. Look for one in its privacy policy.',
+  no_details: 'The details this request disclosed can no longer be read, so the complaint cannot be written.',
+  reason_required: 'Say why their response does not resolve your request.',
+  reason_too_long: `Keep your reason to ${REASON_MAX_LENGTH.toLocaleString('en-AU')} characters.`,
+}
+
+const COMPLAINT_SENT_MESSAGES: Record<ComplaintSentFailure, string> = {
+  not_found: 'That request no longer exists.',
+  not_draft: 'This complaint has already been recorded as sent, or is no longer there.',
+  not_allowed: `This request is finished, so its complaint cannot be recorded as sent. ${STALE_PAGE}`,
+  invalid_date: 'Enter the date you sent it.',
+  future_date: 'The sent date cannot be in the future.',
+  before_request: 'The complaint cannot have been sent before the request was.',
+  empty_body: 'The complaint is empty.',
+}
+
 /** The pages that show where a request stands. */
 function revalidateRequest(id: string): void {
   revalidatePath(`/requests/${id}`)
+  revalidatePath(`/requests/${id}/complaint`)
   revalidatePath('/requests')
   revalidatePath('/dashboard')
 }
@@ -289,4 +320,94 @@ export async function correctSentDateAction(_previous: LetterState, formData: Fo
 
   revalidateRequest(id.data)
   return { saved: true }
+}
+
+/**
+ * "Prepare a complaint to {broker}": writes the complaint to the
+ * organisation for a request that is overdue or was refused, keeps it
+ * with the request, and opens it. Nothing is sent.
+ *
+ * Form fields: `id`, `reason` (why the response does not resolve the
+ * request; needed once the organisation has responded), and `today`, the
+ * browser's own date, which decides what is overdue.
+ */
+export async function prepareComplaintAction(_previous: LetterState, formData: FormData): Promise<LetterState> {
+  const guard = await requireUnlockedForAction()
+  if (!guard.ok) return { error: guard.error }
+
+  const id = idSchema.safeParse(formData.get('id'))
+  if (!id.success) return { error: COMPLAINT_MESSAGES.not_found }
+
+  const clock = readClock(formData)
+  if (!clock) return { error: DEVICE_DATE_MESSAGE }
+
+  const result = await prepareComplaint(guard.vault, id.data, { reason: text(formData.get('reason')) }, clock)
+  if (!result.ok) return { error: COMPLAINT_MESSAGES[result.reason] }
+
+  revalidateRequest(id.data)
+  redirect(`/requests/${id.data}/complaint`)
+}
+
+/** Saves the edited subject and body of a complaint that has not been sent. */
+export async function saveComplaintAction(_previous: LetterState, formData: FormData): Promise<LetterState> {
+  const guard = await requireUnlockedForAction()
+  if (!guard.ok) return { error: guard.error }
+
+  const parsed = readWording(formData)
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? 'Check the complaint.' }
+
+  const { id, subject, body } = parsed.data
+  const saved = await saveComplaintDraft(guard.vault, id, { subject, body })
+  if (!saved) return { error: 'This complaint can no longer be changed.' }
+
+  revalidatePath(`/requests/${id}/complaint`)
+  return { saved: true }
+}
+
+/**
+ * "I've sent the complaint": records the day the person sent it, with the
+ * wording as it stands on screen, and shows the request with the
+ * complaint's due date. The request's state does not change.
+ *
+ * Form fields: `id`, `subject`, `body`, `sentDate`, and `today`, the
+ * browser's own date.
+ */
+export async function markComplaintSentAction(_previous: LetterState, formData: FormData): Promise<LetterState> {
+  const guard = await requireUnlockedForAction()
+  if (!guard.ok) return { error: guard.error }
+
+  const parsed = readWording(formData)
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? 'Check the complaint.' }
+
+  const clock = readClock(formData)
+  if (!clock) return { error: DEVICE_DATE_MESSAGE }
+
+  const { id, subject, body } = parsed.data
+  const result = await markComplaintSent(
+    guard.vault,
+    id,
+    { sentDate: text(formData.get('sentDate')), subject, body },
+    clock
+  )
+  if (!result.ok) return { error: COMPLAINT_SENT_MESSAGES[result.reason] }
+
+  revalidateRequest(id)
+  redirect(`/requests/${id}`)
+}
+
+/**
+ * Throws away a complaint that has not been sent, and shows the request
+ * again. The request itself and its history stay.
+ */
+export async function discardComplaintAction(_previous: LetterState, formData: FormData): Promise<LetterState> {
+  const guard = await requireUnlockedForAction()
+  if (!guard.ok) return { error: guard.error }
+
+  const id = idSchema.safeParse(formData.get('id'))
+  if (!id.success || !(await discardComplaint(guard.vault, id.data))) {
+    return { error: 'Only a complaint that has not been sent can be discarded, and this is not one.' }
+  }
+
+  revalidateRequest(id.data)
+  redirect(`/requests/${id.data}`)
 }

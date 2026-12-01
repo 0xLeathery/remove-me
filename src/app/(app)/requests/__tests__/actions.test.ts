@@ -18,10 +18,14 @@ import { getRegistry } from '@/lib/registry'
 import { useFixtureRegistry, type FixtureRegistry } from '@/test-support/registry'
 import {
   correctSentDateAction,
+  discardComplaintAction,
   discardDraftAction,
+  markComplaintSentAction,
   markSentAction,
   markSubmittedAction,
+  prepareComplaintAction,
   recordReplyAction,
+  saveComplaintAction,
   saveDraftAction,
   updateRecipientAction,
 } from '../actions'
@@ -336,5 +340,98 @@ describe('correctSentDateAction', () => {
     await recordReplyAction({}, form({ id: letterId, kind: 'acknowledged', date: TODAY, today: TODAY }))
     expect((await correctSentDateAction({}, corrected())).error).toMatch(/nothing recorded since/i)
     expect((await getRequest(vault, letterId))?.sentAt).toBe(SENT)
+  })
+})
+
+describe('the complaint to the organisation', () => {
+  /** Sent 40 days ago: overdue since ten days. */
+  const SENT = addDays(TODAY, -40)
+  const about = (fields: Record<string, string> = {}) => form({ id: letterId, today: TODAY, ...fields })
+  const complaint = async () => (await getRequest(vault, letterId))?.letter.complaint
+
+  beforeEach(async () => {
+    await redirectOf(markSentAction({}, wording({ sentDate: SENT })))
+    revalidated.length = 0
+  })
+
+  it('is prepared for an overdue request and opened', async () => {
+    expect(await redirectOf(prepareComplaintAction({}, about()))).toBe(`REDIRECT:/requests/${letterId}/complaint`)
+    expect(await complaint()).toMatchObject({
+      channel: 'email',
+      recipient: { email: 'customercomplaintsAU@equifax.com' },
+      basis: 'no_response',
+    })
+    expect((await complaint())?.body).toContain('More than 39 days have passed since then')
+  })
+
+  it('is refused for a request that is not overdue or refused, and for a draft', async () => {
+    await correctSentDateAction({}, form({ id: letterId, sentDate: addDays(TODAY, -29), today: TODAY }))
+    expect((await prepareComplaintAction({}, about())).error).toMatch(/only for a request that is overdue or was refused/i)
+    expect(await complaint()).toBeUndefined()
+
+    expect((await prepareComplaintAction({}, about({ id: formId }))).error).toMatch(/overdue or was refused/i)
+    expect((await prepareComplaintAction({}, about({ id: 'missing' }))).error).toMatch(/no longer exists/i)
+    expect((await prepareComplaintAction({}, about({ today: addDays(TODAY, 9) }))).error).toMatch(/date on this device/i)
+  })
+
+  it('needs the reason for a refused request and carries it', async () => {
+    await recordReplyAction({}, form({ id: letterId, kind: 'refused', date: addDays(TODAY, -3), today: TODAY }))
+    expect((await prepareComplaintAction({}, about())).error).toMatch(/say why their response does not resolve/i)
+    expect((await prepareComplaintAction({}, about({ reason: 'x'.repeat(2001) }))).error).toMatch(/2,000 characters/)
+    expect(await complaint()).toBeUndefined()
+
+    expect(await redirectOf(prepareComplaintAction({}, about({ reason: 'They answered a different question.' })))).toBe(
+      `REDIRECT:/requests/${letterId}/complaint`
+    )
+    expect((await complaint())?.body).toContain('does not resolve my request: They answered a different question.')
+  })
+
+  it('says there is no address when the broker gives only a web form', async () => {
+    await redirectOf(markSubmittedAction({}, form({ id: formId, today: TODAY, sentDate: SENT })))
+    expect((await prepareComplaintAction({}, about({ id: formId }))).error).toMatch(/no email or postal address/i)
+    expect((await getRequest(vault, formId))?.letter.complaint).toBeUndefined()
+  })
+
+  it('is edited, saved and recorded as sent with a due date 30 days on', async () => {
+    await redirectOf(prepareComplaintAction({}, about()))
+    const edited = form({ id: letterId, subject: 'My complaint', body: 'In my own words.', today: TODAY, sentDate: TODAY })
+
+    expect(await saveComplaintAction({}, edited)).toEqual({ saved: true })
+    expect(await complaint()).toMatchObject({ subject: 'My complaint', body: 'In my own words.' })
+    // The request's own letter is untouched.
+    expect((await getRequest(vault, letterId))?.letter.subject).toBe('A subject')
+
+    expect(await redirectOf(markComplaintSentAction({}, edited))).toBe(`REDIRECT:/requests/${letterId}`)
+    expect(await getRequest(vault, letterId)).toMatchObject({
+      status: 'sent',
+      complaintSentAt: TODAY,
+      complaintDueAt: addDays(TODAY, 30),
+    })
+    expect((await listRequestEvents(vault, letterId)).at(-1)).toMatchObject({ type: 'complaint_sent', occurredAt: TODAY })
+    expect(revalidated).toEqual(expect.arrayContaining(['/dashboard', '/requests', `/requests/${letterId}`]))
+
+    expect((await saveComplaintAction({}, edited)).error).toMatch(/can no longer be changed/i)
+    expect((await markComplaintSentAction({}, edited)).error).toMatch(/already been recorded as sent/i)
+    expect((await discardComplaintAction({}, about())).error).toMatch(/has not been sent/i)
+  })
+
+  it('refuses an empty complaint and a date that breaks the rules', async () => {
+    await redirectOf(prepareComplaintAction({}, about()))
+    const sent = (fields: Record<string, string>) =>
+      markComplaintSentAction({}, form({ id: letterId, subject: 'S', body: 'B', today: TODAY, sentDate: TODAY, ...fields }))
+
+    expect((await sent({ body: ' \n ' })).error).toMatch(/empty/i)
+    expect((await sent({ sentDate: addDays(TODAY, 3) })).error).toMatch(/future/i)
+    expect((await sent({ sentDate: addDays(SENT, -1) })).error).toMatch(/before the request was/i)
+    expect((await sent({ sentDate: '' })).error).toMatch(/enter the date/i)
+    expect((await getRequest(vault, letterId))?.complaintSentAt).toBeNull()
+  })
+
+  it('can be discarded while it has not been sent', async () => {
+    expect((await discardComplaintAction({}, about())).error).toMatch(/has not been sent/i)
+    await redirectOf(prepareComplaintAction({}, about()))
+    expect(await redirectOf(discardComplaintAction({}, about()))).toBe(`REDIRECT:/requests/${letterId}`)
+    expect(await complaint()).toBeUndefined()
+    expect((await getRequest(vault, letterId))?.status).toBe('sent')
   })
 })

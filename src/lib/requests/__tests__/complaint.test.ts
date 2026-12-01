@@ -1,0 +1,418 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import {
+  FULL_PROFILE,
+  PERSONA,
+  containsText,
+  createTestVault,
+  vault,
+  type TestVault,
+} from '@/lib/db/repositories/__tests__/helpers'
+import { listProfileDetails, replaceAddresses, type ProfileDetails } from '@/lib/db/repositories/identifiers'
+import { createProfile } from '@/lib/db/repositories/profiles'
+import { listRequestEvents } from '@/lib/db/repositories/request-events'
+import { changeRequest, getRequest, type RequestRecord } from '@/lib/db/repositories/requests'
+import { getBroker, getRegistry, getRulePack } from '@/lib/registry'
+import { FIXTURE_BROKER, useFixtureRegistry, type FixtureRegistry } from '@/test-support/registry'
+import {
+  complaintRecipient,
+  discardComplaint,
+  markComplaintSent,
+  prepareComplaint,
+  saveComplaintDraft,
+} from '../complaint'
+import { markSent, prepareRequest, type PrepareInput } from '../prepare'
+import { recordReply } from '../replies'
+import { auComplaint } from '../templates/au-complaint'
+
+let test: TestVault
+let fixture: FixtureRegistry
+let details: ProfileDetails
+let profileId: string
+
+/** The request was sent on 31 October, 31 days before today: one day overdue. */
+const SENT = '2026-10-31'
+const TODAY = '2026-12-01'
+const clock = { today: TODAY, serverToday: TODAY }
+const EQUIFAX = 'equifax-marketing-au'
+const EQUIFAX_LEGAL = 'Equifax Australia Marketing Services Pty Limited'
+const EQUIFAX_EMAIL = 'customercomplaintsAU@equifax.com'
+const ADDRESS = '12 Banksia Street, Paddington QLD 4064, Australia'
+const REASON = 'You said you hold nothing about me, but your marketing letters keep arriving.'
+
+beforeEach(async () => {
+  test = await createTestVault()
+  fixture = useFixtureRegistry()
+  profileId = (await createProfile(vault, FULL_PROFILE)).id
+  details = await listProfileDetails(vault, profileId)
+})
+
+afterEach(() => {
+  fixture.cleanup()
+  test.cleanup()
+})
+
+async function sentRequest(overrides: Partial<PrepareInput> = {}, sentDate = SENT): Promise<string> {
+  const result = await prepareRequest(vault, {
+    brokerSlug: EQUIFAX,
+    kind: 'stop_marketing',
+    channel: 'email',
+    today: sentDate,
+    ...overrides,
+  })
+  if (!result.ok) throw new Error(result.reason)
+  const sent = await markSent(vault, result.id, { sentDate }, { today: sentDate, serverToday: sentDate })
+  if (!sent.ok) throw new Error(sent.reason)
+  return result.id
+}
+
+const stored = async (id: string): Promise<RequestRecord> => (await getRequest(vault, id))!
+
+describe('prepareComplaint', () => {
+  it('writes the complaint for an overdue request, to the same recipient by the same channel', async () => {
+    const id = await sentRequest()
+    expect(await prepareComplaint(vault, id, {}, clock)).toEqual({ ok: true, created: true })
+
+    const request = await stored(id)
+    const ref = request.refToken
+    expect(request.letter.complaint).toEqual({
+      templateId: 'au-complaint',
+      templateVersion: 1,
+      channel: 'email',
+      recipient: { name: EQUIFAX_LEGAL, email: EQUIFAX_EMAIL },
+      subject: `Privacy complaint about my request of 31 October 2026 (ref ${ref})`,
+      body: auComplaint.render({
+        ref,
+        date: TODAY,
+        recipientName: EQUIFAX_LEGAL,
+        fullName: 'Zebediah Quartermaine',
+        contactEmail: PERSONA.email,
+        identifiers: [
+          { label: 'Name', value: 'Zebediah Quartermaine' },
+          { label: 'Email', value: PERSONA.email },
+        ],
+        kind: 'stop_marketing',
+        sentDate: SENT,
+        basis: { type: 'no_response', daysPassed: 30 },
+        responseDays: 30,
+      })!.body,
+      templateBody: request.letter.complaint!.body,
+      basis: 'no_response',
+      responseDays: 30,
+    })
+    // Still the same request, in the same state: the complaint is a draft kept with it.
+    expect(request).toMatchObject({ status: 'sent', complaintSentAt: null, complaintDueAt: null })
+    expect((await listRequestEvents(vault, id)).map((event) => event.type)).toEqual(['created', 'sent'])
+  })
+
+  it('says how long has passed without claiming a day that is not over yet', async () => {
+    // Sent 31 days ago: 31 days have passed, so "more than 30" is true and "more than 31" would not be.
+    const id = await sentRequest()
+    await prepareComplaint(vault, id, {}, clock)
+    expect((await stored(id)).letter.complaint?.body).toContain('More than 30 days have passed since then')
+
+    const older = await sentRequest({ kind: 'access' }, '2026-09-01')
+    await prepareComplaint(vault, older, {}, clock)
+    expect((await stored(older)).letter.complaint?.body).toContain('More than 90 days have passed since then')
+  })
+
+  it('gives the right principle for an access request, and takes the response time from the rule pack', async () => {
+    const id = await sentRequest({ kind: 'access' })
+    await prepareComplaint(vault, id, {}, clock)
+    const body = (await stored(id)).letter.complaint!.body
+    expect(body).toContain('under Australian Privacy Principle 12.1 in Schedule 1')
+    expect(body).toContain('asking you to give me access to the personal information you hold about me.')
+    expect(body).toContain(`within ${getRulePack('AU')!.complaint_response_days} days of the date of this letter`)
+  })
+
+  it('discloses exactly what the request disclosed when it was sent, whatever the profile says now', async () => {
+    const id = await sentRequest({ identifierIds: [details.addresses[0].id] })
+    await replaceAddresses(vault, profileId, [
+      { ...PERSONA.address, id: details.addresses[0].id, line1: '99 Wattle Road' },
+    ])
+
+    await prepareComplaint(vault, id, {}, clock)
+    const body = (await stored(id)).letter.complaint!.body
+    expect(body).toContain(`Name: Zebediah Quartermaine\nEmail: ${PERSONA.email}\nAddress: ${ADDRESS}\n\nI am writing to make`)
+    expect(body).not.toContain('Wattle')
+    expect(body).not.toContain(PERSONA.oldEmail)
+    expect(body).not.toMatch(/Phone:|Former name:/)
+  })
+
+  it('gives only the name and the contact email for a request sent before snapshots were kept', async () => {
+    const id = await sentRequest({ identifierIds: [details.addresses[0].id, details.phones[0].id] })
+    const request = await stored(id)
+    const older = { ...request.letter }
+    delete older.disclosed
+    await changeRequest(vault, request, { letter: older })
+
+    await prepareComplaint(vault, id, {}, clock)
+    const body = (await stored(id)).letter.complaint!.body
+    expect(body).toContain(`Name: Zebediah Quartermaine\nEmail: ${PERSONA.email}\n\nI am writing to make`)
+    expect(body).not.toMatch(/Address:|Phone:/)
+  })
+
+  it('is not offered for a request that is not overdue or refused, and the server refuses it', async () => {
+    const id = await sentRequest({}, '2026-11-02')
+    // Sent 29 days ago, due tomorrow.
+    expect(await prepareComplaint(vault, id, {}, clock)).toEqual({ ok: false, reason: 'not_offered' })
+    // On the due date itself it is not overdue either.
+    expect(await prepareComplaint(vault, id, {}, { today: '2026-12-02', serverToday: TODAY })).toEqual({
+      ok: false,
+      reason: 'not_offered',
+    })
+    expect((await stored(id)).letter.complaint).toBeUndefined()
+
+    const draft = await prepareRequest(vault, { brokerSlug: EQUIFAX, kind: 'access', channel: 'email', today: TODAY })
+    if (!draft.ok) throw new Error(draft.reason)
+    expect(await prepareComplaint(vault, draft.id, {}, clock)).toEqual({ ok: false, reason: 'not_offered' })
+    expect(await prepareComplaint(vault, 'missing', {}, clock)).toEqual({ ok: false, reason: 'not_found' })
+  })
+
+  it('is refused for a request that is completed or closed, however old', async () => {
+    const id = await sentRequest()
+    await recordReply(vault, id, { kind: 'completed', date: TODAY }, clock)
+    expect(await prepareComplaint(vault, id, {}, clock)).toEqual({ ok: false, reason: 'not_offered' })
+  })
+
+  it('uses the person\'s own date to decide what is overdue', async () => {
+    // Due on 1 December. A person a day ahead of the server is on 2 December: overdue for them.
+    const id = await sentRequest({}, '2026-11-01')
+    expect(await prepareComplaint(vault, id, {}, clock)).toEqual({ ok: false, reason: 'not_offered' })
+    expect(await prepareComplaint(vault, id, {}, { today: '2026-12-02', serverToday: TODAY })).toEqual({
+      ok: true,
+      created: true,
+    })
+  })
+
+  it('needs the person\'s reason for a refused request, and carries it with the date of the refusal', async () => {
+    const id = await sentRequest({}, '2026-11-20')
+    await recordReply(vault, id, { kind: 'refused', date: '2026-11-25', note: 'They said no.' }, clock)
+
+    for (const reason of [undefined, '', '  \n ']) {
+      expect(await prepareComplaint(vault, id, { reason }, clock)).toEqual({ ok: false, reason: 'reason_required' })
+    }
+    expect(await prepareComplaint(vault, id, { reason: 'x'.repeat(2001) }, clock)).toEqual({
+      ok: false,
+      reason: 'reason_too_long',
+    })
+    expect((await stored(id)).letter.complaint).toBeUndefined()
+
+    expect(await prepareComplaint(vault, id, { reason: `  ${REASON}\r\n` }, clock)).toEqual({ ok: true, created: true })
+    const complaint = (await stored(id)).letter.complaint!
+    expect(complaint).toMatchObject({ basis: 'unsatisfactory', reason: REASON })
+    expect(complaint.body).toContain(
+      `You responded on 25 November 2026, but your response does not resolve my request: ${REASON}\n\nTo resolve this complaint`
+    )
+    expect(complaint.body).not.toContain('I have not received a response')
+    expect((await stored(id)).status).toBe('refused')
+  })
+
+  it('does not say "no response" about a broker that did respond: an acknowledged request that is overdue needs a reason too', async () => {
+    const id = await sentRequest()
+    await recordReply(vault, id, { kind: 'acknowledged', date: '2026-11-03' }, clock)
+
+    expect(await prepareComplaint(vault, id, {}, clock)).toEqual({ ok: false, reason: 'reason_required' })
+    expect(await prepareComplaint(vault, id, { reason: REASON }, clock)).toEqual({ ok: true, created: true })
+    expect((await stored(id)).letter.complaint!.body).toContain(
+      `You responded on 3 November 2026, but your response does not resolve my request: ${REASON}`
+    )
+  })
+
+  it('opens the complaint that is already there instead of writing another', async () => {
+    const id = await sentRequest()
+    await prepareComplaint(vault, id, {}, clock)
+    await saveComplaintDraft(vault, id, { subject: 'Mine', body: 'My own complaint.' })
+
+    expect(await prepareComplaint(vault, id, {}, clock)).toEqual({ ok: true, created: false })
+    expect((await stored(id)).letter.complaint).toMatchObject({ subject: 'Mine', body: 'My own complaint.' })
+  })
+
+  it('keeps the complaint and the reason out of the database file', async () => {
+    const id = await sentRequest({}, '2026-11-20')
+    await recordReply(vault, id, { kind: 'refused', date: '2026-11-25' }, clock)
+    await prepareComplaint(vault, id, { reason: 'The platypus defence does not apply to me.' }, clock)
+    const bytes = test.fileBytes()
+    for (const secret of ['platypus', 'privacy complaint', PERSONA.lastName, PERSONA.email]) {
+      expect(containsText(bytes, secret), secret).toBe(false)
+    }
+  })
+})
+
+describe('complaintRecipient', () => {
+  const fixtureForm = () => sentRequest({ brokerSlug: FIXTURE_BROKER.slug, channel: 'web_form' })
+  const entry = () => getRegistry().brokers.find((broker) => broker.slug === FIXTURE_BROKER.slug)!
+
+  it('is where the request went, for a letter', async () => {
+    const post = await stored(await sentRequest({ channel: 'post' }))
+    expect(complaintRecipient(post, getBroker(EQUIFAX))).toEqual({
+      channel: 'post',
+      recipient: post.letter.recipient,
+    })
+    expect(post.letter.recipient.postalAddress).toBeTruthy()
+
+    // Even when the registry has since changed or lost the entry: the same recipient as the request.
+    expect(complaintRecipient(post, null)).toEqual({ channel: 'post', recipient: post.letter.recipient })
+  })
+
+  it('is the entry\'s email address for a request that went through a web form', async () => {
+    const request = await stored(await fixtureForm())
+    expect(complaintRecipient(request, getBroker(FIXTURE_BROKER.slug))).toEqual({
+      channel: 'email',
+      recipient: { name: FIXTURE_BROKER.legalName, email: FIXTURE_BROKER.email },
+    })
+  })
+
+  it('is the entry\'s postal address when it has no email address', async () => {
+    const request = await stored(await fixtureForm())
+    entry().channels = entry().channels.filter((channel) => channel.type !== 'email')
+    expect(complaintRecipient(request, getBroker(FIXTURE_BROKER.slug))).toEqual({
+      channel: 'post',
+      recipient: { name: FIXTURE_BROKER.legalName, postalAddress: FIXTURE_BROKER.postalAddress },
+    })
+  })
+
+  it('is nothing when the entry has neither, is no longer verified, or is gone', async () => {
+    const request = await stored(await fixtureForm())
+    entry().channels = entry().channels.filter((channel) => channel.type === 'web_form')
+    expect(complaintRecipient(request, getBroker(FIXTURE_BROKER.slug))).toBeNull()
+    expect(complaintRecipient(request, null)).toBeNull()
+
+    entry().verification = { status: 'unverified', origin: 'A test' }
+    expect(complaintRecipient(request, getBroker(FIXTURE_BROKER.slug))).toBeNull()
+  })
+
+  it('makes no letter when there is no address for one', async () => {
+    // Experian's entry gives a web form and nothing else.
+    const id = await sentRequest({ brokerSlug: 'experian-au', channel: 'web_form' })
+    expect(await prepareComplaint(vault, id, {}, clock)).toEqual({ ok: false, reason: 'no_address' })
+    expect((await stored(id)).letter.complaint).toBeUndefined()
+  })
+
+  it('writes a web-form request\'s complaint as a letter by email, with what the form was given', async () => {
+    const id = await sentRequest({
+      brokerSlug: FIXTURE_BROKER.slug,
+      channel: 'web_form',
+      identifierIds: [details.addresses[0].id],
+    })
+    expect(await prepareComplaint(vault, id, {}, clock)).toEqual({ ok: true, created: true })
+    const complaint = (await stored(id)).letter.complaint!
+    expect(complaint).toMatchObject({
+      channel: 'email',
+      recipient: { name: FIXTURE_BROKER.legalName, email: FIXTURE_BROKER.email },
+    })
+    expect(complaint.body).toContain(`Privacy Officer\n${FIXTURE_BROKER.legalName}\n\nDear Privacy Officer,`)
+    expect(complaint.body).toContain(`Address: ${ADDRESS}`)
+  })
+})
+
+describe('saveComplaintDraft and discardComplaint', () => {
+  it('replaces the subject and body of the draft and keeps what the template wrote', async () => {
+    const id = await sentRequest()
+    await prepareComplaint(vault, id, {}, clock)
+    const written = (await stored(id)).letter.complaint!.templateBody
+
+    expect(await saveComplaintDraft(vault, id, { subject: 'Mine', body: 'My own complaint.' })).toBe(true)
+    expect((await stored(id)).letter.complaint).toMatchObject({
+      subject: 'Mine',
+      body: 'My own complaint.',
+      templateBody: written,
+    })
+  })
+
+  it('has nothing to change without a complaint, or once it has been sent', async () => {
+    const id = await sentRequest()
+    expect(await saveComplaintDraft(vault, id, { subject: 'Mine', body: 'Mine' })).toBe(false)
+    expect(await discardComplaint(vault, id)).toBe(false)
+
+    await prepareComplaint(vault, id, {}, clock)
+    await markComplaintSent(vault, id, { sentDate: TODAY }, clock)
+    expect(await saveComplaintDraft(vault, id, { subject: 'Mine', body: 'Mine' })).toBe(false)
+    expect(await discardComplaint(vault, id)).toBe(false)
+    expect((await stored(id)).letter.complaint?.subject).toContain('Privacy complaint')
+  })
+
+  it('throws the draft away, so another can be prepared', async () => {
+    const id = await sentRequest()
+    await prepareComplaint(vault, id, {}, clock)
+    expect(await discardComplaint(vault, id)).toBe(true)
+    expect((await stored(id)).letter.complaint).toBeUndefined()
+    expect(await prepareComplaint(vault, id, {}, clock)).toEqual({ ok: true, created: true })
+  })
+})
+
+describe('markComplaintSent', () => {
+  async function drafted(): Promise<string> {
+    const id = await sentRequest()
+    await prepareComplaint(vault, id, {}, clock)
+    return id
+  }
+
+  it('sets the complaint\'s own due date 30 days on, adds the event and leaves the state alone', async () => {
+    const id = await drafted()
+    expect(await markComplaintSent(vault, id, { sentDate: TODAY }, clock)).toEqual({ ok: true })
+
+    expect(await stored(id)).toMatchObject({
+      status: 'sent',
+      sentAt: SENT,
+      dueAt: '2026-11-30',
+      complaintSentAt: TODAY,
+      complaintDueAt: '2026-12-31',
+    })
+    expect((await listRequestEvents(vault, id)).map((event) => [event.type, event.occurredAt])).toEqual([
+      ['created', expect.any(String)],
+      ['sent', SENT],
+      ['complaint_sent', TODAY],
+    ])
+  })
+
+  it('leaves a refused request refused', async () => {
+    const id = await sentRequest({}, '2026-11-20')
+    await recordReply(vault, id, { kind: 'refused', date: '2026-11-25' }, clock)
+    await prepareComplaint(vault, id, { reason: REASON }, clock)
+    expect(await markComplaintSent(vault, id, { sentDate: '2026-11-28' }, clock)).toEqual({ ok: true })
+    expect(await stored(id)).toMatchObject({
+      status: 'refused',
+      complaintSentAt: '2026-11-28',
+      complaintDueAt: '2026-12-28',
+    })
+  })
+
+  it('stores the wording as it was sent, and refuses an empty one', async () => {
+    const id = await drafted()
+    for (const body of ['', '  \n ']) {
+      expect(await markComplaintSent(vault, id, { sentDate: TODAY, subject: 'Mine', body }, clock)).toEqual({
+        ok: false,
+        reason: 'empty_body',
+      })
+    }
+    expect(await markComplaintSent(vault, id, { sentDate: TODAY, subject: 'Mine', body: 'My own complaint.' }, clock)).toEqual({
+      ok: true,
+    })
+    expect((await stored(id)).letter.complaint).toMatchObject({ subject: 'Mine', body: 'My own complaint.' })
+  })
+
+  it('refuses a date in the future, before the request was sent, or that is not a date', async () => {
+    const id = await drafted()
+    expect(await markComplaintSent(vault, id, { sentDate: '2026-12-03' }, clock)).toEqual({ ok: false, reason: 'future_date' })
+    expect(await markComplaintSent(vault, id, { sentDate: '2026-10-30' }, clock)).toEqual({ ok: false, reason: 'before_request' })
+    expect(await markComplaintSent(vault, id, { sentDate: '' }, clock)).toEqual({ ok: false, reason: 'invalid_date' })
+    expect((await stored(id)).complaintSentAt).toBeNull()
+  })
+
+  it('happens once, and only for a complaint that exists', async () => {
+    const id = await drafted()
+    await markComplaintSent(vault, id, { sentDate: TODAY }, clock)
+    expect(await markComplaintSent(vault, id, { sentDate: TODAY }, clock)).toEqual({ ok: false, reason: 'not_draft' })
+    expect((await listRequestEvents(vault, id)).filter((event) => event.type === 'complaint_sent')).toHaveLength(1)
+
+    const other = await sentRequest({ kind: 'access' })
+    expect(await markComplaintSent(vault, other, { sentDate: TODAY }, clock)).toEqual({ ok: false, reason: 'not_draft' })
+    expect(await markComplaintSent(vault, 'missing', { sentDate: TODAY }, clock)).toEqual({ ok: false, reason: 'not_found' })
+  })
+
+  it('is refused once the request is finished', async () => {
+    const id = await drafted()
+    await recordReply(vault, id, { kind: 'completed', date: TODAY }, clock)
+    expect(await markComplaintSent(vault, id, { sentDate: TODAY }, clock)).toEqual({ ok: false, reason: 'not_allowed' })
+  })
+})

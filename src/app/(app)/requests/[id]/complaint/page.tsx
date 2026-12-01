@@ -1,0 +1,156 @@
+import Link from 'next/link'
+import { notFound } from 'next/navigation'
+import { formatLongDate, todayIso } from '@/lib/dates'
+import { getRequest } from '@/lib/db/repositories/requests'
+import { brokerName } from '@/lib/registry'
+import { complaintDetails, rulesFor } from '@/lib/requests/complaint'
+import { channelLabel, kindLabel } from '@/lib/requests/labels'
+import { complaintWordingChecked, wordingChanged } from '@/lib/requests/wording'
+import { requireUnlocked } from '@/lib/vault'
+import { LetterEditor } from '../letter-editor'
+import { SentLetter } from '../sent-letter'
+import { WordingNotice } from '../wording-notice'
+import { DiscardComplaint } from './discard-complaint'
+
+export const metadata = { title: 'Complaint | remove-me' }
+
+/**
+ * The written complaint to the organisation that is kept with a request:
+ * a letter like the request's own, with the same tools. It exists only
+ * once it has been prepared from the request's page; until then this
+ * address is "not found".
+ */
+export default async function ComplaintPage({ params }: { params: Promise<{ id: string }> }) {
+  const vault = await requireUnlocked()
+  const { id } = await params
+
+  const request = await getRequest(vault, id)
+  const complaint = request?.letter.complaint
+  if (!request || !complaint) notFound()
+
+  const rules = await rulesFor(vault, request)
+  const name = brokerName(request.brokerSlug) ?? request.brokerSlug
+  const sent = request.complaintSentAt !== null
+  const checked = complaintWordingChecked(complaint, rules)
+  const checkedOn = rules?.wording_checked_on ? formatLongDate(rules.wording_checked_on) : undefined
+  const disclosed = await complaintDetails(vault, request)
+
+  return (
+    <section aria-labelledby="page-heading">
+      <p className="text-sm">
+        <Link
+          href={`/requests/${request.id}`}
+          prefetch={false}
+          className="text-muted-foreground underline underline-offset-4"
+        >
+          Back to the request
+        </Link>
+      </p>
+      <h1 id="page-heading" className="mt-2 text-2xl font-bold tracking-tight">
+        Complaint to {name}
+      </h1>
+      <p className="text-muted-foreground mt-2 max-w-2xl text-sm">
+        A written complaint to the organisation about how it handled your request. It is the step
+        before a complaint to the regulator. This app does not send it: you do.
+      </p>
+
+      <dl className="mt-4 grid max-w-2xl grid-cols-2 gap-4 text-sm sm:grid-cols-4">
+        <div>
+          <dt className="text-muted-foreground text-xs tracking-wide uppercase">Reference</dt>
+          <dd data-testid="request-ref" className="mt-1 font-mono">
+            {request.refToken}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-muted-foreground text-xs tracking-wide uppercase">About your request to</dt>
+          <dd className="mt-1">
+            {kindLabel(request.kind)}
+            {request.sentAt ? `, sent ${formatLongDate(request.sentAt)}` : ''}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-muted-foreground text-xs tracking-wide uppercase">Goes by</dt>
+          <dd data-testid="complaint-channel" className="mt-1">
+            {channelLabel(complaint.channel)}
+          </dd>
+        </div>
+        {request.complaintSentAt && request.complaintDueAt && (
+          <div>
+            <dt className="text-muted-foreground text-xs tracking-wide uppercase">Complaint</dt>
+            <dd data-testid="complaint-status" className="mt-1">
+              Complaint sent {formatLongDate(request.complaintSentAt)}, reply due{' '}
+              {formatLongDate(request.complaintDueAt)}
+            </dd>
+          </div>
+        )}
+      </dl>
+
+      {disclosed && (
+        <div className="mt-6 max-w-2xl text-sm">
+          <h2 className="text-muted-foreground text-xs tracking-wide uppercase">
+            Details this complaint {sent ? 'disclosed' : 'discloses'}
+          </h2>
+          <dl data-testid="disclosed-details" className="mt-1 space-y-1">
+            {disclosed.details.map((detail, index) => (
+              <div key={index} className="flex flex-wrap gap-x-2">
+                <dt className="font-medium">{detail.label}:</dt>
+                <dd className="break-all">{detail.value}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="text-muted-foreground mt-1">
+            {request.letter.disclosed
+              ? 'The details your request gave them when you sent it, and no others.'
+              : 'Only your name and contact email: this request was sent before this app kept a copy of what each request disclosed.'}
+          </p>
+        </div>
+      )}
+
+      {complaint.recipient.email && (
+        <div className="mt-6 text-sm">
+          <p className="text-muted-foreground text-xs tracking-wide uppercase">Email it to</p>
+          <p data-testid="recipient-email" className="mt-1 break-all">
+            {complaint.recipient.email}
+          </p>
+        </div>
+      )}
+      {complaint.recipient.postalAddress && (
+        <div className="mt-6 text-sm">
+          <p className="text-muted-foreground text-xs tracking-wide uppercase">Post it to</p>
+          <address data-testid="postal-address" className="mt-1 whitespace-pre-line not-italic">
+            {complaint.recipient.postalAddress}
+          </address>
+        </div>
+      )}
+
+      {sent ? (
+        <>
+          <div className="mt-6">
+            <WordingNotice
+              state={wordingChanged(complaint.body, complaint.templateBody) ? 'changed' : checked ? 'checked' : 'unchecked'}
+              checkedOn={checkedOn}
+              notice={rules?.notice}
+              everChecked={checked}
+            />
+          </div>
+          <SentLetter subject={complaint.subject} body={complaint.body} />
+        </>
+      ) : (
+        <>
+          <LetterEditor
+            variant="complaint"
+            id={request.id}
+            refToken={request.refToken}
+            recipientEmail={complaint.channel === 'email' ? complaint.recipient.email : undefined}
+            subject={complaint.subject}
+            body={complaint.body}
+            templateBody={complaint.templateBody}
+            wording={{ checked, checkedOn, notice: rules?.notice }}
+            serverToday={todayIso()}
+          />
+          <DiscardComplaint id={request.id} />
+        </>
+      )}
+    </section>
+  )
+}

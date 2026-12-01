@@ -8,11 +8,13 @@ import {
   brokerName,
   getBroker,
   getRulePack,
+  isVerified,
   regimeOf,
   webFormChannel,
   type FormFieldValue,
   type RulePack,
 } from '@/lib/registry'
+import { REASON_MAX_LENGTH, complaintNeedsReason, complaintRecipient } from '@/lib/requests/complaint'
 import { disclosedDetails, disclosedRecord, formFieldValues, type Disclosed } from '@/lib/requests/disclosed'
 import { STATUS_LABELS, channelLabel, kindAsks, kindLabel } from '@/lib/requests/labels'
 import { repliesFor, type Trackable } from '@/lib/requests/lifecycle'
@@ -22,6 +24,7 @@ import { NOTE_MAX_LENGTH, sentDateCorrectable } from '@/lib/requests/replies'
 import { eventLabel } from '@/lib/requests/timeline'
 import { wordingChanged, wordingChecked } from '@/lib/requests/wording'
 import { requireUnlocked } from '@/lib/vault'
+import { ComplaintOffer } from './complaint-offer'
 import { CorrectSentDate } from './correct-sent-date'
 import { DiscardDraft } from './discard-draft'
 import { LetterEditor } from './letter-editor'
@@ -182,103 +185,49 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
   const replies = repliesFor(standing)
   const regulator = rules?.regulator_complaint?.short_name
 
-  return (
-    <section aria-labelledby="page-heading">
-      <p className="text-sm">
-        <Link href="/requests" prefetch={false} className="text-muted-foreground underline underline-offset-4">
-          All requests
-        </Link>
-      </p>
-      <h1 id="page-heading" className="mt-2 text-2xl font-bold tracking-tight">
-        Request to {name}
-      </h1>
-
-      <dl className="mt-4 grid max-w-2xl grid-cols-2 gap-4 text-sm sm:grid-cols-4">
-        <div>
-          <dt className="text-muted-foreground text-xs tracking-wide uppercase">Reference</dt>
-          <dd data-testid="request-ref" className="mt-1 font-mono">
-            {request.refToken}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-muted-foreground text-xs tracking-wide uppercase">State</dt>
-          <dd data-testid="request-status" className="mt-1">
-            {STATUS_LABELS[request.status]}
-          </dd>
-        </div>
-        <div>
-          <dt className="text-muted-foreground text-xs tracking-wide uppercase">Asks them to</dt>
-          <dd className="mt-1">
-            {kindLabel(request.kind)} ({request.legalBasis})
-          </dd>
-        </div>
-        <div>
-          <dt className="text-muted-foreground text-xs tracking-wide uppercase">Goes by</dt>
-          <dd className="mt-1">{channelLabel(request.channel)}</dd>
-        </div>
-        {request.sentAt && (
-          <div>
-            <dt className="text-muted-foreground text-xs tracking-wide uppercase">Sent</dt>
-            <dd className="mt-1">
-              <time dateTime={request.sentAt}>{formatLongDate(request.sentAt)}</time>
-            </dd>
+  const disclosedBlock = (
+    <div className="mt-6 max-w-2xl text-sm">
+      <h2 className="text-muted-foreground text-xs tracking-wide uppercase">
+        {isDraft ? 'Details this request discloses' : 'Details this request disclosed'}
+      </h2>
+      <dl data-testid="disclosed-details" className="mt-1 space-y-1">
+        {record.list.map((detail, index) => (
+          <div key={index} className="flex flex-wrap gap-x-2">
+            <dt className="font-medium">{detail.label}:</dt>
+            <dd className="break-all">{detail.value}</dd>
           </div>
-        )}
-        {request.dueAt && (
-          <div>
-            <dt className="text-muted-foreground text-xs tracking-wide uppercase">Reply due</dt>
-            <dd className="mt-1">
-              <time dateTime={request.dueAt}>{formatLongDate(request.dueAt)}</time>{' '}
-              <OverdueBadge
-                status={request.status}
-                dueAt={request.dueAt}
-                complaintSentAt={request.complaintSentAt}
-                serverToday={today}
-              />
-            </dd>
-          </div>
-        )}
+        ))}
       </dl>
-
-      <div className="mt-6 max-w-2xl text-sm">
-        <h2 className="text-muted-foreground text-xs tracking-wide uppercase">
-          {isDraft ? 'Details this request discloses' : 'Details this request disclosed'}
-        </h2>
-        <dl data-testid="disclosed-details" className="mt-1 space-y-1">
-          {record.list.map((detail, index) => (
-            <div key={index} className="flex flex-wrap gap-x-2">
-              <dt className="font-medium">{detail.label}:</dt>
-              <dd className="break-all">{detail.value}</dd>
-            </div>
-          ))}
-        </dl>
-        {record.missing > 0 && (
-          <p className="text-muted-foreground mt-1">
-            {record.missing === 1 ? 'One detail' : `${record.missing} details`} chosen for this request{' '}
-            {record.missing === 1 ? 'has' : 'have'} since been taken off your profile.
-          </p>
-        )}
-        <p data-testid="disclosed-basis" className="text-muted-foreground mt-1">
-          {isDraft ? (
-            <>
-              Chosen when the request was prepared, shown as your profile has them now. The broker sees
-              only what is in the {viaForm ? 'form you submit' : 'letter you send'}.
-            </>
-          ) : record.asSent ? (
-            <>
-              As they were when you recorded {viaForm ? 'the form as submitted' : 'the letter as sent'}
-              {request.sentAt ? ` on ${formatLongDate(request.sentAt)}` : ''}. Changing your profile
-              afterwards does not change this record.
-            </>
-          ) : (
-            <>
-              These are your details as they are now. This request was recorded as sent before this
-              app kept a copy of what each request disclosed, so it cannot show what they were then.
-            </>
-          )}
+      {record.missing > 0 && (
+        <p className="text-muted-foreground mt-1">
+          {record.missing === 1 ? 'One detail' : `${record.missing} details`} chosen for this request{' '}
+          {record.missing === 1 ? 'has' : 'have'} since been taken off your profile.
         </p>
-      </div>
+      )}
+      <p data-testid="disclosed-basis" className="text-muted-foreground mt-1">
+        {isDraft ? (
+          <>
+            Chosen when the request was prepared, shown as your profile has them now. The broker sees
+            only what is in the {viaForm ? 'form you submit' : 'letter you send'}.
+          </>
+        ) : record.asSent ? (
+          <>
+            As they were when you recorded {viaForm ? 'the form as submitted' : 'the letter as sent'}
+            {request.sentAt ? ` on ${formatLongDate(request.sentAt)}` : ''}. Changing your profile
+            afterwards does not change this record.
+          </>
+        ) : (
+          <>
+            These are your details as they are now. This request was recorded as sent before this
+            app kept a copy of what each request disclosed, so it cannot show what they were then.
+          </>
+        )}
+      </p>
+    </div>
+  )
 
+  const letterBlock = (
+    <>
       {recipient.state !== 'current' && (
         <RecipientNotice id={request.id} brokerName={name} channel={request.channel} check={recipient} />
       )}
@@ -337,6 +286,7 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
                   }
                   checkedOn={checkedOn}
                   notice={rules?.notice}
+                  everChecked={checked}
                 />
               </div>
               <SentLetter subject={request.letter.subject} body={request.letter.body} />
@@ -344,35 +294,132 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
           )}
         </>
       )}
+    </>
+  )
 
-      {!isDraft && (
-        <section aria-labelledby="history-heading" className="mt-10">
-          <h2 id="history-heading" className="text-lg font-semibold">
-            What has happened
-          </h2>
-          <Timeline
-            entries={events.map((event) => ({
-              id: event.id,
-              type: event.type,
-              occurredAt: event.occurredAt,
-              label: eventLabel(event, { channel: request.channel, regulator }),
-              note: event.note,
-            }))}
-          />
-          {replies.length > 0 && (
-            // A new form after each recorded event: the note box starts empty again.
-            <ReplyForm
-              key={events.length}
-              id={request.id}
-              kinds={replies}
-              noteMaxLength={NOTE_MAX_LENGTH}
-              serverToday={today}
-            />
-          )}
-          {request.sentAt && sentDateCorrectable({ ...standing, hasComplaint: Boolean(request.letter.complaint) }) && (
-            <CorrectSentDate key={request.sentAt} id={request.id} sentAt={request.sentAt} serverToday={today} />
-          )}
-        </section>
+  const historyBlock = (
+    <section aria-labelledby="history-heading" className="mt-10">
+      <h2 id="history-heading" className="text-lg font-semibold">
+        What has happened
+      </h2>
+      <Timeline
+        entries={events.map((event) => ({
+          id: event.id,
+          type: event.type,
+          occurredAt: event.occurredAt,
+          label: eventLabel(event, { channel: request.channel, regulator }),
+          note: event.note,
+        }))}
+      />
+      {replies.length > 0 && (
+        // A new form after each recorded event: the note box starts empty again.
+        <ReplyForm
+          key={events.length}
+          id={request.id}
+          kinds={replies}
+          noteMaxLength={NOTE_MAX_LENGTH}
+          serverToday={today}
+        />
+      )}
+      {request.sentAt && sentDateCorrectable({ ...standing, hasComplaint: Boolean(request.letter.complaint) }) && (
+        <CorrectSentDate key={request.sentAt} id={request.id} sentAt={request.sentAt} serverToday={today} />
+      )}
+    </section>
+  )
+
+  // The complaint to the organisation: its state, its draft, or the offer to prepare one.
+  const broker = getBroker(request.brokerSlug)
+  const complaintDays = rules?.complaint_response_days
+  const nextBlock = rules && complaintDays && (
+    <ComplaintOffer
+      // A reason typed for a complaint belongs to the request as it stood then.
+      key={events.length}
+      id={request.id}
+      brokerName={name}
+      standing={standing}
+      hasDraft={Boolean(request.letter.complaint) && request.complaintSentAt === null}
+      needsReason={complaintNeedsReason(standing.events)}
+      hasAddress={complaintRecipient(request, broker) !== null}
+      policyUrl={broker && isVerified(broker) ? broker.verification.source_url : null}
+      regulator={rules.regulator}
+      responseDays={complaintDays}
+      reasonMaxLength={REASON_MAX_LENGTH}
+      serverToday={today}
+    />
+  )
+
+  return (
+    <section aria-labelledby="page-heading">
+      <p className="text-sm">
+        <Link href="/requests" prefetch={false} className="text-muted-foreground underline underline-offset-4">
+          All requests
+        </Link>
+      </p>
+      <h1 id="page-heading" className="mt-2 text-2xl font-bold tracking-tight">
+        Request to {name}
+      </h1>
+
+      <dl className="mt-4 grid max-w-2xl grid-cols-2 gap-4 text-sm sm:grid-cols-4">
+        <div>
+          <dt className="text-muted-foreground text-xs tracking-wide uppercase">Reference</dt>
+          <dd data-testid="request-ref" className="mt-1 font-mono">
+            {request.refToken}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-muted-foreground text-xs tracking-wide uppercase">State</dt>
+          <dd data-testid="request-status" className="mt-1">
+            {STATUS_LABELS[request.status]}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-muted-foreground text-xs tracking-wide uppercase">Asks them to</dt>
+          <dd className="mt-1">
+            {kindLabel(request.kind)} ({request.legalBasis})
+          </dd>
+        </div>
+        <div>
+          <dt className="text-muted-foreground text-xs tracking-wide uppercase">Goes by</dt>
+          <dd className="mt-1">{channelLabel(request.channel)}</dd>
+        </div>
+        {request.sentAt && (
+          <div>
+            <dt className="text-muted-foreground text-xs tracking-wide uppercase">Sent</dt>
+            <dd className="mt-1">
+              <time dateTime={request.sentAt}>{formatLongDate(request.sentAt)}</time>
+            </dd>
+          </div>
+        )}
+        {request.dueAt && (
+          <div>
+            <dt className="text-muted-foreground text-xs tracking-wide uppercase">Reply due</dt>
+            <dd className="mt-1">
+              <time dateTime={request.dueAt}>{formatLongDate(request.dueAt)}</time>{' '}
+              <OverdueBadge
+                status={request.status}
+                dueAt={request.dueAt}
+                complaintSentAt={request.complaintSentAt}
+                serverToday={today}
+              />
+            </dd>
+          </div>
+        )}
+      </dl>
+
+      {isDraft ? (
+        <>
+          {disclosedBlock}
+          {letterBlock}
+        </>
+      ) : (
+        <>
+          {/* What stands now and what can be done next comes first; the record of what was sent, after. */}
+          {nextBlock}
+          {historyBlock}
+          <h2 className="mt-10 text-lg font-semibold">What you {viaForm ? 'submitted' : 'sent'}</h2>
+          {disclosedBlock}
+          {letterBlock}
+        </>
       )}
 
       {isDraft && <DiscardDraft id={request.id} />}
