@@ -327,6 +327,68 @@ describe('restoreBackup: files that are refused, with nothing written', () => {
     nothingWritten()
   })
 
+  it('refuses a backup that lost any of its end, down to one byte, and one that lost a whole page', async () => {
+    const made = await backupOfAVault()
+    // The sealed row is in the file, so a cut can take part of it.
+    expect(made.backup.byteLength % 4096).toBe(0)
+
+    for (const lost of [1, 512, 2048, 4095, 4096]) {
+      const cut = made.backup.subarray(0, made.backup.byteLength - lost)
+      expect(await restoreBackup(upload(cut)), `${lost} bytes lost`).toEqual({ ok: false, reason: 'wrong_size' })
+      nothingWritten()
+    }
+  })
+
+  it('refuses a backup with anything after the database: one byte, or a whole page', async () => {
+    const made = await backupOfAVault()
+
+    for (const extra of [1, 4096]) {
+      const padded = Buffer.concat([made.backup, Buffer.alloc(extra, 0x5a)])
+      expect(await restoreBackup(upload(padded)), `${extra} bytes added`).toEqual({ ok: false, reason: 'wrong_size' })
+      nothingWritten()
+    }
+  })
+
+  it('refuses a header that gives no size to hold the file to', async () => {
+    const made = await backupOfAVault()
+
+    // No page count (as a file last written by a very old SQLite has it).
+    const uncounted = Buffer.from(made.backup)
+    uncounted.writeUInt32BE(0, 28)
+    expect(await restoreBackup(upload(uncounted))).toEqual({ ok: false, reason: 'wrong_size' })
+    nothingWritten()
+
+    // A page count the header itself says is out of date.
+    const outOfDate = Buffer.from(made.backup)
+    outOfDate.writeUInt32BE(outOfDate.readUInt32BE(92) + 1, 92)
+    expect(await restoreBackup(upload(outOfDate))).toEqual({ ok: false, reason: 'wrong_size' })
+    nothingWritten()
+
+    // A page size that is no page size, with a count that would make the sizes agree.
+    const oddPages = Buffer.from(made.backup)
+    oddPages.writeUInt16BE(made.backup.byteLength / 16, 16)
+    oddPages.writeUInt32BE(16, 28)
+    expect(await restoreBackup(upload(oddPages))).toEqual({ ok: false, reason: 'wrong_size' })
+    nothingWritten()
+  })
+
+  it('refuses a file of the right size that does not pass the integrity check', async () => {
+    const made = await backupOfAVault()
+    writeFileSync(join(scratch, 'whole.db'), made.backup)
+    const whole = new DatabaseSync(join(scratch, 'whole.db'), { readOnly: true })
+    const root = Number(whole.prepare("SELECT rootpage FROM sqlite_schema WHERE name = 'settings'").get()?.rootpage)
+    whole.close()
+    expect(root).toBeGreaterThan(1)
+
+    // The table's first page says it holds far more rows than fit on a page.
+    const damaged = Buffer.from(made.backup)
+    damaged.writeUInt16BE(0xffff, (root - 1) * 4096 + 3)
+    expect(damaged.byteLength).toBe(made.backup.byteLength)
+
+    expect(await restoreBackup(upload(damaged))).toEqual({ ok: false, reason: 'damaged' })
+    nothingWritten()
+  })
+
   it('refuses a file over the size limit, and stops reading as soon as it is over', async () => {
     const megabyte = new Uint8Array(1024 * 1024)
     const limit = RESTORE_MAX_BYTES / megabyte.byteLength

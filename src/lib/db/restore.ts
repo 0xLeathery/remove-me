@@ -6,14 +6,18 @@
  * - It is written to a working file in the data directory (random name,
  *   mode 0600) and counted as it arrives: one byte over the limit and the
  *   reading stops. No name from the upload is used anywhere.
- * - It is then checked, opened read-only. It must be a SQLite file, in the
- *   journal mode this app writes, at a schema version this build knows,
- *   and its schema must be exactly what this app's own migrations make at
- *   that version: every table, index and trigger, statement for statement.
- *   A file with anything else in it (a trigger, a view, another table) is
- *   refused before a single row is read, so nothing the file defines is
- *   ever run. Only then are the file's integrity and its `vault_meta` row
- *   checked.
+ * - It is then checked. It must be a SQLite file of exactly the size its
+ *   own header gives (page size times page count): a file that lost any of
+ *   its end, or has anything after the database, is refused before it is
+ *   opened. SQLite itself would read a cut page as if the missing bytes
+ *   were zeros, and would never look at bytes past the last page.
+ * - Opened read-only, it must be in the journal mode this app writes, at a
+ *   schema version this build knows, and its schema must be exactly what
+ *   this app's own migrations make at that version: every table, index and
+ *   trigger, statement for statement. A file with anything else in it (a
+ *   trigger, a view, another table) is refused before a single row is
+ *   read, so nothing the file defines is ever run. Only then are SQLite's
+ *   integrity check run and the `vault_meta` row checked.
  * - A file that fails is removed and nothing else is touched. A good file
  *   becomes the database by a rename, and is brought up to the current
  *   schema version when it is opened.
@@ -41,6 +45,8 @@ export type RestoreProblem =
   | 'empty'
   | 'too_large'
   | 'not_sqlite'
+  /** A SQLite file whose size is not the size its header gives: cut short, or with bytes added. */
+  | 'wrong_size'
   /** A SQLite file, but not a vault this app made. */
   | 'not_a_vault'
   /** Made by a later version of the app than this one. */
@@ -157,6 +163,26 @@ function isKeyRecord(rows: Record<string, unknown>[]): boolean {
 }
 
 /**
+ * The size a database file must have, from its header: the page size
+ * (bytes 16 and 17) times the number of pages (bytes 28 to 31). `null` when
+ * the header gives no size to hold the file to: a page size SQLite does
+ * not use, no page count, or a page count the header marks as out of date
+ * (the change counter at byte 24 and the "version valid for" number at
+ * byte 92 differ). Every SQLite since 3.7.0 keeps the count current, and
+ * so does every file this app writes.
+ */
+function sizeInHeader(header: Buffer): number | null {
+  const stored = header.readUInt16BE(16)
+  // 1 stands for 65,536, which does not fit in two bytes.
+  const pageSize = stored === 1 ? 65536 : stored
+  if (pageSize < 512 || (pageSize & (pageSize - 1)) !== 0) return null
+
+  const pages = header.readUInt32BE(28)
+  if (pages === 0 || header.readUInt32BE(24) !== header.readUInt32BE(92)) return null
+  return pageSize * pages
+}
+
+/**
  * Checks a file that claims to be a backup, without changing it.
  *
  * @returns what is wrong with it, or `null` when it can become the vault
@@ -174,6 +200,9 @@ export function checkBackupFile(path: string): RestoreProblem | null {
     closeSync(fd)
   }
   if (!header.subarray(0, SQLITE_MAGIC.byteLength).equals(SQLITE_MAGIC)) return 'not_sqlite'
+  // Before anything else in the file is trusted: every byte the header
+  // promises is here, and nothing is after them.
+  if (sizeInHeader(header) !== size) return 'wrong_size'
   // Bytes 18 and 19: the file format versions. 1 is the rollback-journal
   // format this app writes. Anything else (write-ahead log) would have
   // SQLite look for, or create, other files beside this one.

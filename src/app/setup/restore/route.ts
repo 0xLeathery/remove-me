@@ -40,6 +40,10 @@ const PROBLEMS: Record<RestoreProblem, { status: number; error: string }> = {
     status: 400,
     error: `That file is not a backup of this app: it is not a database file. ${NOTHING}`,
   },
+  wrong_size: {
+    status: 400,
+    error: `That file is not a whole backup: it is not the size its own header gives, so part of it is missing or something was added to it. ${NOTHING}`,
+  },
   not_a_vault: {
     status: 400,
     error: `That file is a database, but not a vault made by this app. ${NOTHING}`,

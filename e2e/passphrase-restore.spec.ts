@@ -24,6 +24,7 @@ import {
   PERSONA,
   PORT,
   m3Evidence,
+  m3FixEvidence,
   rawRequest,
   startApp,
   type AppServer,
@@ -498,6 +499,13 @@ test('B-R3: download backup → delete everything → restore on /setup → unlo
   other.close()
   const tooBig = join(scratch, 'too-big.db')
   writeFileSync(tooBig, Buffer.alloc(FIFTY_MB + 1))
+  // The backup itself with its last byte lost, with its last page lost, and with one byte added.
+  const cutByte = join(scratch, 'backup-cut-1-byte.db')
+  writeFileSync(cutByte, backup.subarray(0, backup.byteLength - 1))
+  const cutPage = join(scratch, 'backup-cut-1-page.db')
+  writeFileSync(cutPage, backup.subarray(0, backup.byteLength - 4096))
+  const padded = join(scratch, 'backup-plus-1-byte.db')
+  writeFileSync(padded, Buffer.concat([backup, Buffer.from([0])]))
 
   // While a vault exists: no restore. The first screen does not offer it, and the address refuses it.
   const vaultBefore = readFileSync(dbFile())
@@ -551,7 +559,7 @@ test('B-R3: download backup → delete everything → restore on /setup → unlo
 
   // A text file.
   const refused: string[] = []
-  const expectRefusal = async (path: string, reason: RegExp, shot: string) => {
+  const expectRefusal = async (path: string, reason: RegExp, shotPath: string) => {
     await restoreFile(path)
     const alert = page.getByTestId('restore-error')
     await expect(alert).toContainText(reason)
@@ -560,14 +568,39 @@ test('B-R3: download backup → delete everything → restore on /setup → unlo
     expect(readdirSync(app.dataDir), path).toEqual([])
     // Another file can be tried straight away.
     await expect(page.getByRole('button', { name: 'Restore', exact: true })).toBeEnabled()
-    await page.screenshot({ path: m3Evidence(shot), fullPage: true, animations: 'disabled' })
+    await page.screenshot({ path: shotPath, fullPage: true, animations: 'disabled' })
     refused.push((await alert.innerText()).trim())
   }
-  await expectRefusal(textFile, /not a backup of this app: it is not a database file/, 'B-R3d-text-file-refused.png')
+  await expectRefusal(
+    textFile,
+    /not a backup of this app: it is not a database file/,
+    m3Evidence('B-R3d-text-file-refused.png')
+  )
   // A SQLite file that is not a vault.
-  await expectRefusal(otherDb, /a database, but not a vault made by this app/, 'B-R3e-other-database-refused.png')
+  await expectRefusal(
+    otherDb,
+    /a database, but not a vault made by this app/,
+    m3Evidence('B-R3e-other-database-refused.png')
+  )
   // A file over 50 MB.
-  await expectRefusal(tooBig, /larger than 50 MB/, 'B-R3f-oversized-file-refused.png')
+  await expectRefusal(tooBig, /larger than 50 MB/, m3Evidence('B-R3f-oversized-file-refused.png'))
+  // The backup with any of its end lost, or anything added: not the size its own header gives (fix round, I4).
+  const WRONG_SIZE = /not a whole backup: it is not the size its own header gives/
+  await expectRefusal(cutByte, WRONG_SIZE, m3FixEvidence('I4a-backup-cut-by-one-byte-refused.png'))
+  await expectRefusal(cutPage, WRONG_SIZE, m3FixEvidence('I4b-backup-cut-by-one-page-refused.png'))
+  await expectRefusal(padded, WRONG_SIZE, m3FixEvidence('I4c-backup-with-one-byte-added-refused.png'))
+  writeFileSync(
+    m3FixEvidence('I4-damaged-or-padded-backup.log'),
+    [
+      `The backup downloaded from Settings is ${backup.byteLength} bytes.`,
+      'Chosen on /setup and restored through the page, each was refused and the data directory was still empty afterwards:',
+      `  the backup without its last byte (${backup.byteLength - 1} bytes): "${refused.at(-3)}"`,
+      `  the backup without its last page (${backup.byteLength - 4096} bytes): "${refused.at(-2)}"`,
+      `  the backup with one byte added (${backup.byteLength + 1} bytes): "${refused.at(-1)}"`,
+      'The whole backup then restored (B-R3 continues).',
+      '',
+    ].join('\n')
+  )
 
   // The size is counted as the bytes arrive, whatever the upload says about itself.
   const unsized = await postRestoreUnsized(60)
