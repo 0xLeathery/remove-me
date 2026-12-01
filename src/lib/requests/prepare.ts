@@ -16,6 +16,7 @@ import {
   markRequestSent,
   refTokenExists,
   saveDraftLetter,
+  type FollowedRequest,
   type RequestLetter,
 } from '@/lib/db/repositories/requests'
 import {
@@ -123,6 +124,13 @@ export interface PrepareInput {
   correction?: string
   /** The date to put on the letter, as `YYYY-MM-DD`: the person's own "today". */
   today: string
+  /**
+   * The earlier request this one is prepared from (a reminder to check the
+   * broker again): the new draft is linked to it, and it gets the event,
+   * in the transaction that makes the draft (`createDraftOnce`). Only
+   * `src/lib/requests/recheck.ts` gives one.
+   */
+  follows?: FollowedRequest
 }
 
 export type PrepareFailure =
@@ -163,6 +171,9 @@ export { requestName } from './name'
  *
  * When the profile already has an open draft for the same broker and kind,
  * that draft is given back and nothing new is made.
+ *
+ * @throws FollowedRequestChangedError with `input.follows`, when that
+ *   request has changed since it was read
  *
  * Where the request goes is read from the registry files in memory.
  */
@@ -223,14 +234,18 @@ export async function prepareRequest(vault: ProfileVault, input: PrepareInput): 
       identifierIds,
       responseDays: rules.response_days,
     }
-    const draft = await createDraftOnce(vault, {
-      ...common,
-      legalBasis: option.legalBasis,
-      channel: 'web_form',
-      templateId: WEB_FORM_TEMPLATE.id,
-      templateVersion: WEB_FORM_TEMPLATE.version,
-      letter,
-    })
+    const draft = await createDraftOnce(
+      vault,
+      {
+        ...common,
+        legalBasis: option.legalBasis,
+        channel: 'web_form',
+        templateId: WEB_FORM_TEMPLATE.id,
+        templateVersion: WEB_FORM_TEMPLATE.version,
+        letter,
+      },
+      input.follows
+    )
     return { ok: true, id: draft.id, reopened: !draft.created }
   }
 
@@ -268,14 +283,18 @@ export async function prepareRequest(vault: ProfileVault, input: PrepareInput): 
     disclosed: identifiers,
   }
 
-  const draft = await createDraftOnce(vault, {
-    ...common,
-    legalBasis: template.legalBasis,
-    channel: channel.type,
-    templateId: template.id,
-    templateVersion: template.version,
-    letter,
-  })
+  const draft = await createDraftOnce(
+    vault,
+    {
+      ...common,
+      legalBasis: template.legalBasis,
+      channel: channel.type,
+      templateId: template.id,
+      templateVersion: template.version,
+      letter,
+    },
+    input.follows
+  )
   return { ok: true, id: draft.id, reopened: !draft.created }
 }
 

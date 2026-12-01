@@ -57,6 +57,8 @@ import type { ProfileVault } from '@/lib/profile/scope'
 import { listBrokers } from '@/lib/registry'
 import { markComplaintSent, prepareComplaint } from '@/lib/requests/complaint'
 import { markSent, prepareRequest } from '@/lib/requests/prepare'
+import { recordReply } from '@/lib/requests/replies'
+import { prepareAgain } from '@/lib/requests/recheck'
 import { regulatorComplaint } from '@/lib/requests/regulator'
 import { SESSION_COOKIE } from '@/lib/vault'
 import { chooseSessionPerson, createVault, lockVault } from '@/lib/vault/core'
@@ -84,6 +86,8 @@ let sentId: string
 let complaintId: string
 /** Its complaint was sent 35 days ago: the regulator's complaint can be prepared. */
 let lodgeableId: string
+/** The broker said it was done 200 days ago: the reminder to check again is due. */
+let doneId: string
 /** Marigold's own draft. */
 let herDraftId: string
 
@@ -203,6 +207,9 @@ const ADDRESSED: Record<string, () => Promise<unknown>> = {
     requestActions.saveOutcomeAction({}, form({ id: lodgeableId, outcome: 'Changed', today: TODAY })),
   'requests/markLodgedAction': () =>
     requestActions.markLodgedAction({}, form({ id: lodgeableId, date: TODAY, today: TODAY })),
+  // His request that was done 200 days ago: its reminder is his to answer.
+  'requests/prepareAgainAction': () => requestActions.prepareAgainAction({}, form({ id: doneId, today: TODAY })),
+  'requests/dismissRecheckAction': () => requestActions.dismissRecheckAction({}, form({ id: doneId, today: TODAY })),
 }
 
 /**
@@ -328,6 +335,11 @@ beforeEach(async () => {
   await prepareComplaint(his, lodgeableId, {}, clock)
   const complained = await markComplaintSent(his, lodgeableId, { sentDate: addDays(TODAY, -35) }, clock)
   if (!complained.ok) throw new Error(complained.reason)
+
+  doneId = await prepare(his, 'lusha-au', 'email')
+  await markSent(his, doneId, { sentDate: addDays(TODAY, -220) }, clock)
+  const done = await recordReply(his, doneId, { kind: 'completed', date: addDays(TODAY, -200) }, clock)
+  if (!done.ok) throw new Error(done.reason)
 
   // After the letters were written: his draft now carries a name his profile no longer gives.
   await updateProfileName(unscoped, zebediah.id, { firstName: 'Zeb', lastName: PERSONA.lastName })
@@ -457,7 +469,7 @@ describe('what she changes is hers', () => {
  * called with Marigold's handle and one of Zebediah's rows. Each gives the
  * answer it gives for a row that does not exist.
  */
-const REPOSITORY: Record<string, () => Promise<void>> = {
+const REPOSITORY: Record<string, (hisOwnChangeIsDone: () => void) => Promise<void>> = {
   'requests/getRequest': async () => {
     for (const id of [draftId, formDraftId, sentId, complaintId, lodgeableId]) expect(await getRequest(hers, id)).toBeNull()
     expect(await getRequest(hers, herDraftId)).toMatchObject({ profileId: marigold.id })
@@ -469,7 +481,7 @@ const REPOSITORY: Record<string, () => Promise<void>> = {
   'requests/listRequestSummaries': async () => {
     expect(requestsRepository.listRequestSummaries(hers).map((request) => request.id)).toEqual([herDraftId])
     expect(requestsRepository.listRequestSummaries(his).map((request) => request.id)).not.toContain(herDraftId)
-    expect(requestsRepository.listRequestSummaries(his)).toHaveLength(6)
+    expect(requestsRepository.listRequestSummaries(his)).toHaveLength(7)
   },
   'requests/findOpenDraft': async () => {
     // He has an open draft for this broker and kind. She has none.
@@ -493,6 +505,32 @@ const REPOSITORY: Record<string, () => Promise<void>> = {
     expect(made.id).not.toBe(draftId)
     expect(getDb().get('SELECT profile_id FROM requests WHERE id = ?', made.id)).toEqual({ profile_id: marigold.id })
   },
+  'requests/listFollowUps': async (hisOwnChangeIsDone) => {
+    // He prepares a new request from the reminder on his done one. She is told of neither.
+    const again = await prepareAgain(his, doneId, clock)
+    if (!again.ok) throw new Error(again.reason)
+    hisOwnChangeIsDone()
+    expect(requestsRepository.listFollowUps(his, doneId)).toHaveLength(1)
+    expect(requestsRepository.listFollowUps(hers, doneId)).toEqual([])
+    // A draft of hers cannot be hung on a request of his.
+    await expect(
+      requestsRepository.createDraftOnce(
+        hers,
+        {
+          brokerSlug: 'lusha-au',
+          kind: 'stop_marketing',
+          legalBasis: 'APP 7',
+          channel: 'email',
+          refToken: 'RM-TEST33',
+          templateId: 'au-app7',
+          templateVersion: 1,
+          letter: { recipient: { name: 'Lusha' }, subject: 'Hers', body: 'Hers', identifierIds: [], responseDays: 30 },
+        },
+        { request: (await getRequest(his, sentId))!, event: { type: 'recheck_prepared', occurredAt: TODAY } }
+      )
+    ).rejects.toThrow('has changed since it was read')
+    expect(requestsRepository.listRequestSummaries(hers).map((request) => request.id)).toEqual([herDraftId])
+  },
   'requests/discardDraft': async () => {
     expect(requestsRepository.discardDraft(hers, draftId)).toBe(false)
     expect(await getRequest(his, draftId)).not.toBeNull()
@@ -501,7 +539,7 @@ const REPOSITORY: Record<string, () => Promise<void>> = {
     // Part of removing a person: with her handle it is her requests that go, and none of his.
     expect(getDb().transaction(() => requestsRepository.removeAllRequests(hers))).toBe(1)
     expect(requestsRepository.listRequestSummaries(hers)).toEqual([])
-    expect(requestsRepository.listRequestSummaries(his)).toHaveLength(6)
+    expect(requestsRepository.listRequestSummaries(his)).toHaveLength(7)
   },
   // The four writers are given his request exactly as he would read it: a true copy of its state and version.
   'requests/writeRequest': async () => {
@@ -538,6 +576,7 @@ const REPOSITORY: Record<string, () => Promise<void>> = {
 
 /** Exports of the two repositories that are not one person's, and why. */
 const NOT_PER_PERSON: Record<string, string> = {
+  'requests/FollowedRequestChangedError': 'an error, not a reader: thrown when a draft is hung on a request that is not as it was read',
   'requests/refTokenExists': 'a reference code is unique across the vault, so a new one is checked against everyone’s',
   'requests/listEveryoneSummaries':
     'the dashboard’s “Everyone” lists every person’s requests on purpose: readable columns only, nothing sealed, and nothing can be changed through it',
@@ -548,8 +587,11 @@ const NOT_PER_PERSON: Record<string, string> = {
 
 describe('the repositories, asked by Marigold for a row of Zebediah’s', () => {
   it.each(Object.keys(REPOSITORY))('%s finds nothing and writes nothing', async (label) => {
-    const before = rowsOf(zebediah)
-    await REPOSITORY[label]()
+    let before = rowsOf(zebediah)
+    // A check that first has him change something of his own says when that is done.
+    await REPOSITORY[label](() => {
+      before = rowsOf(zebediah)
+    })
     expect(rowsOf(zebediah)).toBe(before)
   })
 

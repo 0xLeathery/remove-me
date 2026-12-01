@@ -21,10 +21,12 @@ import {
   correctSentDateAction,
   discardComplaintAction,
   discardDraftAction,
+  dismissRecheckAction,
   markComplaintSentAction,
   markLodgedAction,
   markSentAction,
   markSubmittedAction,
+  prepareAgainAction,
   prepareComplaintAction,
   recordReplyAction,
   rewriteLetterAction,
@@ -759,5 +761,88 @@ describe('the complaint to the regulator', () => {
     expect((await markLodgedAction({}, about({ id: 'missing' }))).error).toMatch(/no longer exists/i)
     expect((await markLodgedAction({}, about({ today: '' }))).error).toMatch(/date on this device/i)
     expect((await getRequest(vault, letterId))?.status).toBe('sent')
+  })
+})
+
+describe('the reminder to check a broker again', () => {
+  /** The letter recorded as sent 20 days before the broker said it was done, `daysAgo` days ago. */
+  async function done(daysAgo: number): Promise<void> {
+    await markSentAction({}, wording({ body: SIGNED, sentDate: addDays(TODAY, -daysAgo - 20) })).catch(() => {})
+    expect(
+      await recordReplyAction({}, form({ id: letterId, kind: 'completed', date: addDays(TODAY, -daysAgo), today: TODAY }))
+    ).toEqual({ saved: true })
+    revalidated.length = 0
+  }
+  const eventTypes = async () => (await listRequestEvents(vault, letterId)).map((event) => event.type)
+
+  it('prepares a new request from a request done 181 days ago, opens it, and links the two', async () => {
+    await done(181)
+    const to = await redirectOf(prepareAgainAction({}, form({ id: letterId, today: TODAY })))
+    expect(to).toMatch(/^REDIRECT:\/requests\/[0-9a-f-]{36}$/)
+    const fresh = await getRequest(vault, to.replace('REDIRECT:/requests/', ''))
+    expect(fresh).toMatchObject({ status: 'draft', brokerSlug: 'equifax-marketing-au', kind: 'stop_marketing', channel: 'email', parentRequestId: letterId })
+    expect(await eventTypes()).toEqual(['created', 'sent', 'completed', 'recheck_prepared'])
+    expect(revalidated).toContain('/dashboard')
+
+    // The reminder has been answered: a second press, from a page still showing it, makes nothing more.
+    expect(await prepareAgainAction({}, form({ id: letterId, today: TODAY }))).toEqual({
+      error: 'There is no reminder to answer on this request any more. Reload the page to see where this request stands now.',
+    })
+    expect(listRequestSummaries(vault)).toHaveLength(3)
+  })
+
+  it('records "Not needed" and the reminder does not return', async () => {
+    await done(181)
+    expect(await dismissRecheckAction({}, form({ id: letterId, today: TODAY }))).toEqual({ saved: true })
+    expect(await eventTypes()).toEqual(['created', 'sent', 'completed', 'recheck_dismissed'])
+    expect(revalidated).toEqual(expect.arrayContaining([`/requests/${letterId}`, '/dashboard']))
+
+    for (const action of [dismissRecheckAction, prepareAgainAction]) {
+      expect(await action({}, form({ id: letterId, today: TODAY }))).toMatchObject({
+        error: expect.stringMatching(/^There is no reminder to answer/),
+      })
+    }
+    expect(await eventTypes()).toHaveLength(4)
+  })
+
+  it('does neither for a request done 179 days ago', async () => {
+    await done(179)
+    for (const action of [dismissRecheckAction, prepareAgainAction]) {
+      expect(await action({}, form({ id: letterId, today: TODAY }))).toMatchObject({
+        error: expect.stringMatching(/^There is no reminder to answer/),
+      })
+    }
+    expect(await eventTypes()).toEqual(['created', 'sent', 'completed'])
+    expect(revalidated).toEqual([])
+  })
+
+  it('says so, and offers the prepare form, when the entry no longer gives that channel', async () => {
+    await done(181)
+    const equifax = entry('equifax-marketing-au')
+    if (equifax.verification.status !== 'verified') throw new Error('Equifax is a verified entry')
+    // The email address has gone from the entry; its other channels are still there.
+    Object.assign(equifax, { channels: [{ type: 'post', address: 'Equifax\nGPO Box 1\nSydney NSW 2001' }] })
+
+    expect(await prepareAgainAction({}, form({ id: letterId, today: TODAY }))).toEqual({
+      error:
+        'The registry no longer offers this kind of request to this broker the way the earlier one went, so this app has not written a new one. You can prepare one yourself, and choose what it asks for and how it goes.',
+      prepareHref: '/brokers/equifax-marketing-au/prepare',
+    })
+    expect(listRequestSummaries(vault)).toHaveLength(2)
+    expect(await eventTypes()).toEqual(['created', 'sent', 'completed'])
+  })
+
+  it('refuses a device date that is far from the server’s, an unknown request, and a caller with no session', async () => {
+    await done(181)
+    for (const action of [dismissRecheckAction, prepareAgainAction]) {
+      expect(await action({}, form({ id: letterId, today: addDays(TODAY, 400) }))).toMatchObject({ error: expect.stringMatching(/date/i) })
+      expect(await action({}, form({ id: 'no-such-request', today: TODAY }))).toEqual({ error: 'That request no longer exists.' })
+      expect(await action({}, plainForm({ today: TODAY }))).toEqual({ error: 'That request no longer exists.' })
+    }
+    jar.clear()
+    for (const action of [dismissRecheckAction, prepareAgainAction]) {
+      expect(await action({}, form({ id: letterId, today: TODAY }))).toMatchObject({ error: expect.stringMatching(/locked/i) })
+    }
+    expect(await eventTypes()).toEqual(['created', 'sent', 'completed'])
   })
 })

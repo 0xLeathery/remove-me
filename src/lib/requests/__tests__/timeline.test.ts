@@ -19,6 +19,18 @@ describe('eventLabel', () => {
     expect(said('escalated')).toBe('You lodged a complaint with the OAIC')
   })
 
+  it('says in plain text which request a new one follows, and which one followed', () => {
+    expect(eventLabel({ type: 'created' }, { ...letter, follows: 'RM-7F3K2Q' })).toBe(
+      'You prepared this request, to check again after request RM-7F3K2Q'
+    )
+    expect(eventLabel({ type: 'recheck_prepared' }, { ...letter, followedBy: ['RM-222222'] })).toBe(
+      'You prepared a new request to check again: RM-222222'
+    )
+    // The new draft was discarded since, or an open draft for the same broker was used.
+    expect(eventLabel({ type: 'recheck_prepared' }, letter)).toBe('You prepared a new request to check again')
+    expect(eventLabel({ type: 'recheck_dismissed' }, letter)).toBe('You said checking again is not needed')
+  })
+
   it('says a web form was submitted, not sent', () => {
     expect(eventLabel({ type: 'sent' }, { channel: 'web_form' })).toBe('You submitted their web form')
   })

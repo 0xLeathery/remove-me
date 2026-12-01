@@ -8,6 +8,8 @@ import {
   complaintOverdue,
   complaintRefused,
   latestDate,
+  recheckDate,
+  recheckDue,
   regulatorReady,
   repliesFor,
   replyTarget,
@@ -326,5 +328,87 @@ describe('attentionList and standingCounts', () => {
     const due = [item('r', '2026-11-01T00:00:00.000Z', request('sent', { dueAt: '2026-12-01' }))]
     expect(attentionList(due, '2026-12-01')).toEqual([])
     expect(attentionList(due, '2026-12-02')).toHaveLength(1)
+  })
+})
+
+describe('recheckDate: the day to check a broker again', () => {
+  const done = (events: { type: string; occurredAt: string }[], status: RequestStatus = 'completed') =>
+    request(status, { events: [{ type: 'created', occurredAt: '2026-01-01T00:00:00.000Z' }, { type: 'sent', occurredAt: '2026-01-02' }, ...events] })
+
+  it('is the day they said it was done plus the days of the rule pack', () => {
+    expect(recheckDate(done([{ type: 'completed', occurredAt: '2026-06-03' }]), 180)).toBe('2026-11-30')
+    expect(recheckDate(done([{ type: 'completed', occurredAt: '2026-06-03' }]), 30)).toBe('2026-07-03')
+  })
+
+  it('goes by the date of the completion, not by when it was recorded or what else is on the timeline', () => {
+    const events = [
+      { type: 'acknowledged', occurredAt: '2026-03-01' },
+      { type: 'complaint_sent', occurredAt: '2026-04-20' },
+      { type: 'completed', occurredAt: '2026-05-01' },
+    ]
+    expect(recheckDate(done(events), 180)).toBe('2026-10-28')
+  })
+
+  it('is none for a request that is not done, or under rules that give no number of days', () => {
+    for (const status of REQUEST_STATUSES.filter((status) => status !== 'completed')) {
+      expect(recheckDate(done([{ type: 'completed', occurredAt: '2026-06-03' }], status), 180), status).toBeNull()
+    }
+    for (const days of [null, undefined, 0]) {
+      expect(recheckDate(done([{ type: 'completed', occurredAt: '2026-06-03' }]), days)).toBeNull()
+    }
+    // Done, but with no dated completion on its timeline: nothing to count from.
+    expect(recheckDate(done([]), 180)).toBeNull()
+    expect(recheckDate(done([{ type: 'completed', occurredAt: '2026-06-03T10:00:00.000Z' }]), 180)).toBeNull()
+  })
+
+  it('is none once the person said it is not needed, or prepared a new request from it', () => {
+    const completed = { type: 'completed', occurredAt: '2026-06-03' }
+    expect(recheckDate(done([completed, { type: 'recheck_dismissed', occurredAt: '2026-12-01' }]), 180)).toBeNull()
+    expect(recheckDate(done([completed, { type: 'recheck_prepared', occurredAt: '2026-12-01' }]), 180)).toBeNull()
+  })
+})
+
+describe('the reminder to check again', () => {
+  const finished = (recheckAt: string | null) => request('completed', { recheckAt })
+
+  it('is due once the day has passed, and not on the day or before', () => {
+    // Done on 3 June: 180 days later is 30 November.
+    expect(recheckDue(finished('2026-11-30'), '2026-11-29')).toBe(false)
+    expect(recheckDue(finished('2026-11-30'), '2026-11-30')).toBe(false)
+    expect(recheckDue(finished('2026-11-30'), '2026-12-01')).toBe(true)
+    expect(recheckDue(finished(null), '2026-12-01')).toBe(false)
+    expect(recheckDue(request('completed'), '2026-12-01')).toBe(false)
+  })
+
+  it('puts a done request on the attention list when it is due, and only then', () => {
+    expect(attentionReason(finished('2026-11-30'), '2026-12-01')).toBe('recheck')
+    expect(attentionReason(finished('2026-11-30'), '2026-11-30')).toBeNull()
+    expect(attentionReason(finished(null), '2026-12-01')).toBeNull()
+    // Only a request that is done: a date on anything else is ignored.
+    expect(attentionReason(request('closed', { recheckAt: '2026-01-01' }), '2026-12-01')).toBeNull()
+    expect(attentionReason(request('sent', { recheckAt: '2026-01-01' }), '2026-12-01')).toBeNull()
+  })
+
+  it('comes last on the list, the longest-due first, and the request still counts as finished', () => {
+    const at = (ref: string, status: RequestStatus, overrides: Partial<Trackable> = {}) => ({
+      ...request(status, overrides),
+      ref,
+      createdAt: `2026-01-0${ref.slice(-1)}T00:00:00.000Z`,
+    })
+    const requests = [
+      at('check-2', 'completed', { recheckAt: '2026-11-20' }),
+      at('draft-3', 'draft'),
+      at('check-4', 'completed', { recheckAt: '2026-10-01' }),
+      at('later-5', 'completed', { recheckAt: '2027-01-01' }),
+      at('asked-6', 'action_required'),
+    ]
+    expect(attentionList(requests, '2026-12-01').map((entry) => [entry.reason, entry.request.ref])).toEqual([
+      ['asked', 'asked-6'],
+      ['draft', 'draft-3'],
+      ['recheck', 'check-4'],
+      ['recheck', 'check-2'],
+    ])
+    // A reminder is not a request that is open again: each done request is counted once, as finished.
+    expect(standingCounts(requests, '2026-12-01')).toEqual({ drafts: 1, waiting: 0, needsYou: 1, finished: 3 })
   })
 })

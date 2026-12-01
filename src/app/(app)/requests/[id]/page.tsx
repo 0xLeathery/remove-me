@@ -3,7 +3,7 @@ import { notFound } from 'next/navigation'
 import { formatLongDate, todayIso } from '@/lib/dates'
 import { getProfileById } from '@/lib/db/repositories/profiles'
 import { listRequestEvents } from '@/lib/db/repositories/request-events'
-import { getRequest, type RequestRecord } from '@/lib/db/repositories/requests'
+import { getRequest, getRequestSummary, listFollowUps, type RequestRecord } from '@/lib/db/repositories/requests'
 import {
   brokerName,
   getBroker,
@@ -32,7 +32,7 @@ import {
   type Disclosed,
 } from '@/lib/requests/disclosed'
 import { STATUS_LABELS, channelLabel, kindAsks, kindLabel } from '@/lib/requests/labels'
-import { repliesFor, type Trackable } from '@/lib/requests/lifecycle'
+import { recheckDate, repliesFor, type Trackable } from '@/lib/requests/lifecycle'
 import { requestOptions } from '@/lib/requests/prepare'
 import { checkRecipient } from '@/lib/requests/recipient'
 import { NOTE_MAX_LENGTH, sentDateCorrectable } from '@/lib/requests/replies'
@@ -50,6 +50,7 @@ import { LetterEditor } from './letter-editor'
 import { OverdueBadge } from './overdue-badge'
 import { RecipientNotice } from './recipient-notice'
 import { RegulatorOffer } from './regulator-offer'
+import { RecheckOffer } from './recheck-offer'
 import { ReplyForm } from './reply-form'
 import { SentLetter } from './sent-letter'
 import { Timeline } from './timeline'
@@ -256,6 +257,12 @@ async function requestPage(vault: ProfileVault, id: string) {
   }
   const replies = repliesFor(standing)
   const regulator = rules?.regulator_complaint?.short_name
+  // A request that is done: the day after which the app reminds the person to check this broker again.
+  const recheckDays = rules?.recheck_days ?? null
+  const recheckAt = recheckDate(standing, recheckDays)
+  // The two ends of "prepared again from a reminder", by reference code, for the timeline. Both are this person's.
+  const follows = request.parentRequestId ? getRequestSummary(vault, request.parentRequestId)?.refToken : undefined
+  const followedBy = listFollowUps(vault, request.id).map((followUp) => followUp.refToken)
 
   const disclosedBlock = (
     <div className="mt-6 max-w-2xl text-sm">
@@ -403,7 +410,7 @@ async function requestPage(vault: ProfileVault, id: string) {
           id: event.id,
           type: event.type,
           occurredAt: event.occurredAt,
-          label: eventLabel(event, { channel: request.channel, regulator }),
+          label: eventLabel(event, { channel: request.channel, regulator, follows, followedBy }),
           note: event.note,
         }))}
       />
@@ -522,6 +529,14 @@ async function requestPage(vault: ProfileVault, id: string) {
         )}
       </dl>
 
+      {isDraft && follows && (
+        // A draft has no timeline on its page yet: say here which request it follows. Text, not a link.
+        <p data-testid="request-follows" className="text-muted-foreground mt-4 max-w-2xl text-sm">
+          You prepared this request to check {name} again, after request{' '}
+          <span className="font-mono">{follows}</span>, which they said was done.
+        </p>
+      )}
+
       {isDraft ? (
         <>
           {disclosedBlock}
@@ -531,6 +546,16 @@ async function requestPage(vault: ProfileVault, id: string) {
         <>
           {/* What stands now and what can be done next comes first; the record of what was sent, after. */}
           {nextBlock}
+          {recheckAt && recheckDays && (
+            <RecheckOffer
+              id={request.id}
+              brokerName={name}
+              refToken={request.refToken}
+              recheckAt={recheckAt}
+              recheckDays={recheckDays}
+              serverToday={today}
+            />
+          )}
           {historyBlock}
           <h2 className="mt-10 text-lg font-semibold">What you {viaForm ? 'submitted' : 'sent'}</h2>
           {disclosedBlock}

@@ -4,6 +4,7 @@ import { countProfiles } from '@/lib/db/repositories/profiles'
 import { listRequestSummaries } from '@/lib/db/repositories/requests'
 import { requireProfile } from '@/lib/profile/guard'
 import { getRulePack, regimeOf } from '@/lib/registry'
+import { withRecheck } from '@/lib/requests/recheck'
 import { DashboardBoard } from './dashboard-board'
 import { DashboardTabs } from './dashboard-tabs'
 
@@ -14,8 +15,10 @@ const link = 'underline underline-offset-4'
 export default async function DashboardPage() {
   // First run: no profile yet, so start with the onboarding wizard.
   const { vault, profile } = await requireProfile()
-  const requests = listRequestSummaries(vault)
   const rules = getRulePack(regimeOf(profile.jurisdiction))
+  // Each done request with the day after which its broker is to be checked again.
+  const recheckDays = rules?.recheck_days ?? null
+  const requests = withRecheck(listRequestSummaries(vault), recheckDays)
 
   return (
     <section aria-labelledby="page-heading">
@@ -38,6 +41,7 @@ export default async function DashboardPage() {
           requests={requests}
           regulator={rules?.regulator_complaint?.short_name ?? 'regulator'}
           serverToday={todayIso()}
+          recheckDays={recheckDays}
         />
       )}
     </section>

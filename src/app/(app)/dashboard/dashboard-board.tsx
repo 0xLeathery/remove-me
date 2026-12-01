@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { OpenAsPerson } from '@/components/requests/open-as-person'
 import { RequestsTable, type ListedRequest } from '@/components/requests/requests-table'
-import { formatLongDate } from '@/lib/dates'
+import { formatLongDate, isIsoDate } from '@/lib/dates'
 import type { RequestSummary } from '@/lib/db/repositories/requests'
 import { kindLabel } from '@/lib/requests/labels'
 import {
@@ -13,6 +13,7 @@ import {
   type AttentionReason,
 } from '@/lib/requests/lifecycle'
 import { useToday } from '@/lib/use-today'
+import { RecheckActions } from '../requests/recheck-actions'
 
 /** Why a request is in the list, and what the person can do about it. */
 function reasonWords(request: RequestSummary, reason: AttentionReason, regulator: string): { why: string; action: string } {
@@ -36,6 +37,13 @@ function reasonWords(request: RequestSummary, reason: AttentionReason, regulator
       }
     case 'draft':
       return { why: 'Draft, not yet sent', action: 'Open the draft' }
+    case 'recheck': {
+      const done = [...request.events].reverse().find((event) => event.type === 'completed')?.occurredAt
+      return {
+        why: `Check ${request.brokerName} again${done && isIsoDate(done) ? `: they said it was done on ${formatLongDate(done)}` : ''}`,
+        action: 'See the request',
+      }
+    }
   }
 }
 
@@ -57,6 +65,7 @@ export function DashboardBoard({
   regulator,
   serverToday,
   everyone = false,
+  recheckDays,
 }: {
   requests: ListedRequest[]
   /**
@@ -67,6 +76,12 @@ export function DashboardBoard({
   regulator: string | Record<string, string>
   serverToday: string
   everyone?: boolean
+  /**
+   * How many days after a request is done the person is reminded to check
+   * the broker again (the rule pack's own choice), for the sentence under
+   * such reminders. Absent for "Everyone", where it may differ by person.
+   */
+  recheckDays?: number | null
 }) {
   const today = useToday(serverToday)
   const counts = standingCounts(requests, today)
@@ -121,7 +136,15 @@ export function DashboardBoard({
                   <span className="font-medium">{request.brokerName}</span>
                   <span className="text-muted-foreground">{kindLabel(request.kind)}</span>
                   <span data-testid="attention-why">{words.why}</span>
-                  {everyone && request.owner ? (
+                  {reason === 'recheck' && !everyone ? (
+                    // Answered here, for the active person. On "Everyone" the row leads to the request, where the same two are.
+                    <RecheckActions
+                      id={request.id}
+                      brokerName={request.brokerName}
+                      refToken={request.refToken}
+                      serverToday={serverToday}
+                    />
+                  ) : everyone && request.owner ? (
                     <OpenAsPerson
                       owner={request.owner}
                       requestId={request.id}
@@ -144,6 +167,14 @@ export function DashboardBoard({
               )
             })}
           </ol>
+        )}
+        {attention.some(({ reason }) => reason === 'recheck') && (
+          <p data-testid="recheck-note" className="text-muted-foreground mt-3 max-w-3xl text-sm">
+            “Check again” comes {recheckDays ? `${recheckDays} days` : 'some time'} after a broker said a
+            request was done, because brokers keep collecting and your details can come back. That time
+            is this app’s own choice, not a period set by law. A new request is only a draft until you
+            send it; “Not needed” puts the reminder away for good.
+          </p>
         )}
       </section>
 

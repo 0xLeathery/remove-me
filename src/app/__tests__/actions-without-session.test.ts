@@ -36,6 +36,7 @@ import { changeRequest, getRequest } from '@/lib/db/repositories/requests'
 import { listBrokers } from '@/lib/registry'
 import { markComplaintSent, prepareComplaint } from '@/lib/requests/complaint'
 import { markSent, prepareRequest } from '@/lib/requests/prepare'
+import { recordReply } from '@/lib/requests/replies'
 import { SESSION_COOKIE } from '@/lib/vault'
 import { createVault, lockVault, vaultStatus } from '@/lib/vault/core'
 import { form, jar, revalidated, useTestDataDir, type TestDataDir } from '@/test-support/next-mocks'
@@ -53,6 +54,8 @@ let complaintRequestId: string
 /** A request whose complaint was sent 35 days ago: the regulator's complaint can be prepared. */
 let lodgeableRequestId: string
 let secondProfileId: string
+/** A request the broker said was done 200 days ago: its reminder to check again is due. */
+let doneRequestId: string
 
 const name = { firstName: 'Changed', middleName: '', lastName: 'Name' }
 const address = { ...PERSONA.address, line2: '', line1: '1 Changed Street' }
@@ -176,6 +179,10 @@ const ACTIONS: Record<string, () => Promise<unknown>> = {
   'requests/updateRecipientAction': () => requestActions.updateRecipientAction({}, form({ id: requestId })),
   // The profile's name is changed in `beforeEach`, so a call let through would write the letter again.
   'requests/rewriteLetterAction': () => requestActions.rewriteLetterAction({}, form({ id: requestId, today: todayIso() })),
+  // A request recorded as done 200 days ago: a call let through would answer its reminder.
+  'requests/prepareAgainAction': () => requestActions.prepareAgainAction({}, form({ id: doneRequestId, today: todayIso() })),
+  'requests/dismissRecheckAction': () =>
+    requestActions.dismissRecheckAction({}, form({ id: doneRequestId, today: todayIso() })),
   'settings/deleteEverythingAction': () =>
     settingsActions.deleteEverythingAction({}, form({ confirmation: 'delete everything' })),
   // Both with the right passphrase: a call let through would replace a wrapped key.
@@ -251,6 +258,10 @@ beforeEach(async () => {
   await prepareComplaint(vault, lodgeableRequestId, {}, clock)
   const complained = await markComplaintSent(vault, lodgeableRequestId, { sentDate: addDays(todayIso(), -35) }, clock)
   if (!complained.ok) throw new Error(complained.reason)
+  doneRequestId = await prepare('lusha-au', 'email')
+  await markSent(vault, doneRequestId, { sentDate: addDays(todayIso(), -220) }, clock)
+  const done = await recordReply(vault, doneRequestId, { kind: 'completed', date: addDays(todayIso(), -200) }, clock)
+  if (!done.ok) throw new Error(done.reason)
   // After the letters were written: the draft now carries a name the profile no longer gives.
   await updateProfileName(vault, profile.id, { firstName: 'Zeb', lastName: PERSONA.lastName })
   secondProfileId = (await createProfile(vault, SECOND_PROFILE, { after: 1 })).id

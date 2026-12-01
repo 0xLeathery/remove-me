@@ -32,6 +32,13 @@ export interface TimelineContext {
   channel: string
   /** What the regulator is called for short. */
   regulator?: string
+  /**
+   * The reference code of the earlier request this one was prepared from
+   * (a reminder to check a broker again), when there is one.
+   */
+  follows?: string
+  /** The reference codes of the requests prepared from this one's reminder, if they still exist. */
+  followedBy?: readonly string[]
 }
 
 /** What an event says happened, to the person whose request it is. */
@@ -41,7 +48,9 @@ export function eventLabel(
 ): string {
   switch (event.type) {
     case 'created':
-      return 'You prepared this request'
+      return context.follows
+        ? `You prepared this request, to check again after request ${context.follows}`
+        : 'You prepared this request'
     case 'sent':
       return context.channel === 'web_form' ? 'You submitted their web form' : 'You sent the letter'
     case 'acknowledged':
@@ -66,6 +75,12 @@ export function eventLabel(
       return 'You sent them your complaint'
     case 'escalated':
       return `You lodged a complaint with the ${context.regulator ?? 'regulator'}`
+    case 'recheck_prepared':
+      return context.followedBy?.length
+        ? `You prepared a new request to check again: ${context.followedBy.join(', ')}`
+        : 'You prepared a new request to check again'
+    case 'recheck_dismissed':
+      return 'You said checking again is not needed'
     default:
       return event.type
   }

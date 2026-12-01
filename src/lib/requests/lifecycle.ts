@@ -15,7 +15,7 @@
  * browser, with the date of the person's own device. The server applies
  * the same functions before it changes anything.
  */
-import { isIsoDate } from '@/lib/dates'
+import { addDays, isIsoDate } from '@/lib/dates'
 import type { RequestStatus } from '@/lib/db/repositories/requests'
 import { isOverdue } from './due'
 
@@ -29,6 +29,13 @@ export interface Trackable {
   complaintDueAt: string | null
   /** The kind and date of each recorded event, in the order recorded. */
   events: readonly { type: string; occurredAt: string }[]
+  /**
+   * For a request that is done: the day after which the app reminds the
+   * person to check that broker again (`recheckDate`), worked out by the
+   * page from the request's events and the rule pack. Absent or `null`
+   * when there is no reminder to come.
+   */
+  recheckAt?: string | null
 }
 
 /**
@@ -52,6 +59,10 @@ export const EVENT_TYPES = {
   sentDateCorrected: 'sent_date_corrected',
   complaintSent: 'complaint_sent',
   escalated: 'escalated',
+  /** On a done request: the person prepared a new request to that broker from the reminder. */
+  recheckPrepared: 'recheck_prepared',
+  /** On a done request: the person said checking again is not needed. */
+  recheckDismissed: 'recheck_dismissed',
 } as const
 
 /** States in which the request is still open with the organisation. */
@@ -181,27 +192,62 @@ export function regulatorReady(request: Trackable, today: string): boolean {
 }
 
 /**
+ * The day to check a broker again after it said a request was done: the
+ * date of the completion (the day the person gave for "They say it is
+ * done") plus `recheckDays` from the rule pack, a number that is the app's
+ * own choice and not a legal period. From the day after it, the dashboard
+ * reminds the person (`recheckDue`).
+ *
+ * Derived each time from the events; nothing is stored. `null` when there
+ * is no reminder to come:
+ *
+ * - the request is not done, or its timeline has no dated completion;
+ * - the rule pack gives no number of days;
+ * - the person said it is not needed (`recheck_dismissed`), or prepared a
+ *   new request from the reminder (`recheck_prepared`). Either is an event
+ *   on this request, so the reminder does not return, also when the new
+ *   draft is discarded later.
+ */
+export function recheckDate(
+  request: Pick<Trackable, 'status' | 'events'>,
+  recheckDays: number | null | undefined
+): string | null {
+  if (request.status !== 'completed' || !recheckDays || recheckDays <= 0) return null
+  const answered = [EVENT_TYPES.recheckPrepared, EVENT_TYPES.recheckDismissed] as readonly string[]
+  if (request.events.some((event) => answered.includes(event.type))) return null
+  const done = [...request.events].reverse().find((event) => event.type === 'completed')
+  return done && isIsoDate(done.occurredAt) ? addDays(done.occurredAt, recheckDays) : null
+}
+
+/** Whether the reminder to check again is due: the request is done and its day has passed. */
+export function recheckDue(request: Pick<Trackable, 'status' | 'recheckAt'>, today: string): boolean {
+  return request.status === 'completed' && typeof request.recheckAt === 'string' && today > request.recheckAt
+}
+
+/**
  * Why a request needs the person now, or `null` when it does not:
  *
  * - `asked`: the broker asked them for something
  * - `complain`: it is overdue, or was refused, and no complaint has been sent
  * - `regulator`: the complaint is past its due date, or was refused
  * - `draft`: it has not been sent yet
+ * - `recheck`: it is done, and the day to check that broker again has passed
  *
  * A request has one reason at most, the first of these that fits.
  */
-export type AttentionReason = 'asked' | 'complain' | 'regulator' | 'draft'
+export type AttentionReason = 'asked' | 'complain' | 'regulator' | 'draft' | 'recheck'
 
 export function attentionReason(request: Trackable, today: string): AttentionReason | null {
   if (request.status === 'draft') return 'draft'
   if (request.status === 'action_required') return 'asked'
   if (complaintOffered(request, today)) return 'complain'
   if (regulatorReady(request, today)) return 'regulator'
+  if (recheckDue(request, today)) return 'recheck'
   return null
 }
 
-/** The order of the "Needs your attention" list: most urgent first. */
-const ATTENTION_ORDER: readonly AttentionReason[] = ['asked', 'complain', 'regulator', 'draft']
+/** The order of the "Needs your attention" list: most urgent first. A reminder to check again is the least. */
+const ATTENTION_ORDER: readonly AttentionReason[] = ['asked', 'complain', 'regulator', 'draft', 'recheck']
 
 /** Sorts after every real date. */
 const NO_DATE = '9999-12-31'
@@ -218,6 +264,8 @@ function urgency(request: Trackable & { createdAt: string }, reason: AttentionRe
       return request.complaintDueAt ?? NO_DATE
     case 'draft':
       return request.createdAt
+    case 'recheck':
+      return request.recheckAt ?? NO_DATE
   }
 }
 
@@ -225,8 +273,8 @@ function urgency(request: Trackable & { createdAt: string }, reason: AttentionRe
  * The requests that need the person, most urgent first: those where the
  * broker asked for something, then overdue or refused requests (a
  * complaint to prepare), then complaints past their due date (the
- * regulator), then drafts not yet sent. Within each, the longest-standing
- * first.
+ * regulator), then drafts not yet sent, then done requests whose broker is
+ * due to be checked again. Within each, the longest-standing first.
  */
 export function attentionList<T extends Trackable & { createdAt: string }>(
   requests: readonly T[],
@@ -251,9 +299,9 @@ export interface StandingCounts {
   drafts: number
   /** With the broker, the organisation's complaint handler or the regulator, and not late. */
   waiting: number
-  /** The attention list without the drafts. */
+  /** The attention list without the drafts and without the reminders to check a broker again. */
   needsYou: number
-  /** Completed or closed. */
+  /** Completed or closed. A done request with a reminder to check again is still finished. */
   finished: number
 }
 

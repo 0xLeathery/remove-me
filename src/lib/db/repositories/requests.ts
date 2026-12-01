@@ -162,6 +162,7 @@ interface RequestRow {
   due_at: string | null
   complaint_sent_at: string | null
   complaint_due_at: string | null
+  parent_request_id: string | null
   created_at: string
   updated_at: string
 }
@@ -184,6 +185,11 @@ export interface RequestRecord {
   /** The day the complaint to the organisation was sent, and when its answer is due. */
   complaintSentAt: string | null
   complaintDueAt: string | null
+  /**
+   * The earlier request this one was prepared from, when it came from a
+   * reminder to check a broker again. Always the same person's.
+   */
+  parentRequestId: string | null
   createdAt: string
   updatedAt: string
 }
@@ -220,7 +226,7 @@ export interface NewRequest {
 
 const COLUMNS = `id, profile_id, broker_slug, kind, legal_basis, channel, status, ref_token,
   template_id, template_version, sealed, sent_at, due_at, complaint_sent_at, complaint_due_at,
-  created_at, updated_at`
+  parent_request_id, created_at, updated_at`
 
 function getRow(scope: ProfileVault, id: string): RequestRow | undefined {
   return getDb().get<RequestRow>(
@@ -247,6 +253,7 @@ async function toRecord(vault: ProfileVault, row: RequestRow): Promise<RequestRe
     dueAt: row.due_at,
     complaintSentAt: row.complaint_sent_at,
     complaintDueAt: row.complaint_due_at,
+    parentRequestId: row.parent_request_id,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }
@@ -257,13 +264,20 @@ export function refTokenExists(refToken: string): boolean {
   return getDb().get('SELECT 1 AS found FROM requests WHERE ref_token = ?', refToken) !== undefined
 }
 
-function insertDraft(profileId: string, id: string, input: NewRequest, sealed: string, now: string): void {
+function insertDraft(
+  profileId: string,
+  id: string,
+  input: NewRequest,
+  sealed: string,
+  now: string,
+  parentRequestId: string | null
+): void {
   const db = getDb()
   db.run(
     `INSERT INTO requests
        (id, profile_id, broker_slug, kind, legal_basis, channel, status, ref_token,
-        template_id, template_version, sealed, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?)`,
+        template_id, template_version, sealed, parent_request_id, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?)`,
     id,
     profileId,
     input.brokerSlug,
@@ -274,10 +288,63 @@ function insertDraft(profileId: string, id: string, input: NewRequest, sealed: s
     input.templateId,
     input.templateVersion,
     sealed,
+    parentRequestId,
     now,
     now
   )
   insertRequestEvent({ id: randomUUID(), requestId: id, type: 'created', occurredAt: now, sealed: null })
+}
+
+/**
+ * The earlier request a new draft is prepared from (a reminder to check a
+ * broker again): the request as the caller read it and judged it, and the
+ * event that goes on its history when the draft is made.
+ */
+export interface FollowedRequest {
+  request: RequestAsRead
+  event: { type: string; /** A date (`YYYY-MM-DD`). */ occurredAt: string }
+}
+
+/**
+ * Thrown by `createDraftOnce` when the request a draft follows has changed
+ * since it was read (or is not this profile's). Nothing was written.
+ */
+export class FollowedRequestChangedError extends Error {
+  constructor() {
+    super('The request this draft follows has changed since it was read')
+    this.name = 'FollowedRequestChangedError'
+  }
+}
+
+/** A timestamp for a row that was read with `updatedAt`: never the same again, so the change shows. */
+function laterThan(updatedAt: string): string {
+  const now = new Date().toISOString()
+  return now <= updatedAt ? new Date(Date.parse(updatedAt) + 1).toISOString() : now
+}
+
+/**
+ * **The one `UPDATE` of the `requests` table.** Writes only while the row
+ * is this profile's and still has the state and the timestamp it was read
+ * with. Call inside a transaction.
+ *
+ * @returns whether the row was written
+ */
+function updateIfUnchanged(
+  scope: ProfileVault,
+  current: RequestAsRead,
+  sets: readonly string[],
+  values: readonly (string | null)[]
+): boolean {
+  const result = getDb().run(
+    `UPDATE requests SET ${sets.join(', ')}
+      WHERE id = ? AND profile_id = ? AND status = ? AND updated_at = ?`,
+    ...values,
+    current.id,
+    scope.profileId,
+    current.status,
+    current.updatedAt
+  )
+  return result.changes === 1
 }
 
 /** The ID of this profile's open draft for a broker and kind (the oldest, if several), or `null`. */
@@ -299,11 +366,21 @@ export function findOpenDraft(scope: ProfileVault, brokerSlug: string, kind: str
  * written. The look and the write are one transaction, so of two calls made
  * together only one creates a draft.
  *
+ * With `follows`, the draft is linked to the earlier request it was
+ * prepared from (`parent_request_id`), and that request gets the event, in
+ * the same transaction and only while it is still as the caller read it:
+ * of two such calls made together, one makes the draft and the other
+ * finds it. When an open draft already exists it is given back as it is,
+ * unlinked, and nothing is recorded here.
+ *
+ * @throws FollowedRequestChangedError when `follows.request` has changed
+ *   since it was read; nothing is written
  * @throws when the reference code is already used, or the profile or broker does not exist
  */
 export async function createDraftOnce(
   vault: ProfileVault,
-  input: NewRequest
+  input: NewRequest,
+  follows?: FollowedRequest
 ): Promise<{ id: string; created: boolean }> {
   const existing = findOpenDraft(vault, input.brokerSlug, input.kind)
   if (existing) return { id: existing, created: false }
@@ -317,9 +394,40 @@ export async function createDraftOnce(
     // Sealing yielded to other requests: look again before writing.
     const raced = findOpenDraft(vault, input.brokerSlug, input.kind)
     if (raced) return { id: raced, created: false }
-    insertDraft(vault.profileId, id, input, sealed, now)
+    if (follows) {
+      // The earlier request gets a new timestamp with its event, so a second caller that read it is refused.
+      const touched = updateIfUnchanged(vault, follows.request, ['updated_at = ?'], [laterThan(follows.request.updatedAt)])
+      if (!touched) throw new FollowedRequestChangedError()
+    }
+    insertDraft(vault.profileId, id, input, sealed, now, follows?.request.id ?? null)
+    if (follows) {
+      insertRequestEvent({
+        id: randomUUID(),
+        requestId: follows.request.id,
+        type: follows.event.type,
+        occurredAt: follows.event.occurredAt,
+        sealed: null,
+      })
+    }
     return { id, created: true }
   })
+}
+
+/**
+ * The requests of this profile that were prepared from the reminder on
+ * one of its requests, oldest first: their IDs and reference codes. Empty
+ * when none was, or when the draft has since been discarded.
+ */
+export function listFollowUps(scope: ProfileVault, id: string): { id: string; refToken: string }[] {
+  return getDb()
+    .all<{ id: string; ref_token: string }>(
+      `SELECT id, ref_token FROM requests
+        WHERE parent_request_id = ? AND profile_id = ?
+        ORDER BY created_at, rowid`,
+      id,
+      scope.profileId
+    )
+    .map((row) => ({ id: row.id, refToken: row.ref_token }))
 }
 
 /**
@@ -500,8 +608,9 @@ export type RequestAsRead = Pick<RequestRecord, 'id' | 'status' | 'updatedAt'>
  * Applies one change to a request (a reply, a corrected date, a complaint,
  * a move to the regulator, a draft's new wording or address, a draft
  * recorded as sent) together with its event, if it has one, in one
- * transaction. **Every change to a stored request goes through here**:
- * there is no other `UPDATE` of the `requests` table.
+ * transaction. **Every change to a stored request goes through here** (the
+ * one other writer, a draft prepared from an earlier request, changes only
+ * that request's timestamp, by the same `UPDATE`: `updateIfUnchanged`).
  *
  * `current` is the request as the caller read it and judged it. Nothing is
  * written when the row has changed since: its state and its timestamp must
@@ -550,22 +659,12 @@ export async function writeRequest(
 
   // The timestamp is what tells a later caller that the row has changed,
   // so two changes within one millisecond must not share one.
-  let now = new Date().toISOString()
-  if (now <= current.updatedAt) now = new Date(Date.parse(current.updatedAt) + 1).toISOString()
+  const now = laterThan(current.updatedAt)
   set('updated_at', now)
 
   const db = getDb()
   return db.transaction(() => {
-    const result = db.run(
-      `UPDATE requests SET ${sets.join(', ')}
-        WHERE id = ? AND profile_id = ? AND status = ? AND updated_at = ?`,
-      ...values,
-      current.id,
-      vault.profileId,
-      current.status,
-      current.updatedAt
-    )
-    if (result.changes !== 1) return null
+    if (!updateIfUnchanged(vault, current, sets, values)) return null
     if (change.event) {
       insertRequestEvent({
         id: eventId,

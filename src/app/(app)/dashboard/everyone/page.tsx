@@ -4,6 +4,7 @@ import { listProfiles } from '@/lib/db/repositories/profiles'
 import { listEveryoneSummaries } from '@/lib/db/repositories/requests'
 import { getActiveProfile } from '@/lib/profile/guard'
 import { getRulePack, regimeOf } from '@/lib/registry'
+import { recheckDate } from '@/lib/requests/lifecycle'
 import { requireUnlocked } from '@/lib/vault'
 import { DashboardBoard } from '../dashboard-board'
 import { DashboardTabs } from '../dashboard-tabs'
@@ -30,9 +31,13 @@ export default async function EveryonePage() {
   if (people.length < 2) redirect('/dashboard')
 
   const owners = new Map(people.map((person) => [person.id, { profileId: person.id, firstName: person.firstName }]))
+  // The days before a done request's broker is checked again are those of each person's own rule pack.
+  const recheckDays = new Map(
+    people.map((person) => [person.id, getRulePack(regimeOf(person.jurisdiction))?.recheck_days ?? null])
+  )
   const requests = listEveryoneSummaries().flatMap(({ profileId, ...request }) => {
     const owner = owners.get(profileId)
-    return owner ? [{ ...request, owner }] : []
+    return owner ? [{ ...request, owner, recheckAt: recheckDate(request, recheckDays.get(profileId)) }] : []
   })
   // Two people may live under different laws: each row names its own person's regulator.
   const regulators = Object.fromEntries(

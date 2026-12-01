@@ -26,6 +26,7 @@ import {
   type MarkSentFailure,
   type RewriteLetterFailure,
 } from '@/lib/requests/prepare'
+import { dismissRecheck, prepareAgain, type PrepareAgainResult } from '@/lib/requests/recheck'
 import { updateRecipient, type UpdateRecipientResult } from '@/lib/requests/recipient'
 import { OUTCOME_MAX_LENGTH, markLodged, saveOutcome, type LodgedFailure } from '@/lib/requests/regulator'
 import {
@@ -50,6 +51,11 @@ export interface LetterState {
   stale?: boolean
   /** With `saved`: the request's new version, which the page's next write must carry. */
   version?: string
+  /**
+   * With `error`, from "Prepare a new request": the broker's own prepare
+   * form, where the person can choose what the app could not repeat.
+   */
+  prepareHref?: string
 }
 
 /*
@@ -637,4 +643,79 @@ export async function markLodgedAction(_previous: LetterState, formData: FormDat
 
   revalidateRequest(id.data)
   redirect(`/requests/${id.data}`)
+}
+
+const NO_REMINDER = `There is no reminder to answer on this request any more. ${STALE_PAGE}`
+
+const PREPARE_AGAIN_MESSAGES: Record<Exclude<Extract<PrepareAgainResult, { ok: false }>['reason'], 'not_found' | 'not_due'>, string> = {
+  not_offered:
+    'The registry no longer offers this kind of request to this broker the way the earlier one went, so this app has not written a new one.',
+  details_removed:
+    'The request you sent did not carry both your name and your contact email. A request this app writes always gives both, and it does not put back a detail you took out. No new request was written.',
+  no_correction:
+    'What this correction asked for was not kept apart from its letter, so it cannot be written again from here. No new request was written.',
+  no_profile: 'Your profile has no contact email, so the request cannot be written. Add one on the Profile page.',
+}
+
+/**
+ * "Prepare a new request", from the reminder to check a broker again: makes
+ * a normal draft for the same broker, kind and channel as the request that
+ * is done, linked to it, and opens it. Nothing is sent. The reminder does
+ * not return.
+ *
+ * When the entry no longer offers that kind by that channel (or the old
+ * request cannot be repeated as it was), nothing is made, the answer says
+ * so, and it carries the address of the broker's prepare form.
+ *
+ * Form fields: `id` (the request that is done), and `today`, the browser's
+ * own date, which decides whether the reminder is due.
+ */
+export async function prepareAgainAction(_previous: LetterState, formData: FormData): Promise<LetterState> {
+  const guard = await requireProfileForAction()
+  if (!guard.ok) return { error: guard.error }
+
+  const id = idSchema.safeParse(formData.get('id'))
+  if (!id.success) return { error: SENT_MESSAGES.not_found }
+
+  const clock = readClock(formData)
+  if (!clock) return { error: DEVICE_DATE_MESSAGE }
+
+  const result = await prepareAgain(guard.vault, id.data, clock)
+  if (!result.ok) {
+    if (!('brokerSlug' in result)) {
+      return { error: result.reason === 'not_found' ? SENT_MESSAGES.not_found : NO_REMINDER }
+    }
+    return {
+      error: result.brokerSlug
+        ? `${PREPARE_AGAIN_MESSAGES[result.reason]} You can prepare one yourself, and choose what it asks for and how it goes.`
+        : PREPARE_AGAIN_MESSAGES[result.reason],
+      ...(result.brokerSlug ? { prepareHref: `/brokers/${result.brokerSlug}/prepare` } : {}),
+    }
+  }
+
+  revalidateRequest(id.data)
+  redirect(`/requests/${result.id}`)
+}
+
+/**
+ * "Not needed", on the reminder to check a broker again: records that on
+ * the request, which stays done. The reminder does not return.
+ *
+ * Form fields: `id`, and `today`, the browser's own date.
+ */
+export async function dismissRecheckAction(_previous: LetterState, formData: FormData): Promise<LetterState> {
+  const guard = await requireProfileForAction()
+  if (!guard.ok) return { error: guard.error }
+
+  const id = idSchema.safeParse(formData.get('id'))
+  if (!id.success) return { error: SENT_MESSAGES.not_found }
+
+  const clock = readClock(formData)
+  if (!clock) return { error: DEVICE_DATE_MESSAGE }
+
+  const result = await dismissRecheck(guard.vault, id.data, clock)
+  if (!result.ok) return { error: result.reason === 'not_found' ? SENT_MESSAGES.not_found : NO_REMINDER }
+
+  revalidateRequest(id.data)
+  return { saved: true }
 }
