@@ -39,6 +39,7 @@ import { checkRecipient } from '@/lib/requests/recipient'
 import { NOTE_MAX_LENGTH, sentDateCorrectable } from '@/lib/requests/replies'
 import { eventLabel } from '@/lib/requests/timeline'
 import { getTemplateVersion } from '@/lib/requests/templates'
+import { contactEmailSince } from '@/lib/requests/recheck'
 import { versionOf } from '@/lib/requests/version'
 import { wordingChanged, wordingChecked } from '@/lib/requests/wording'
 import { requireProfile } from '@/lib/profile/guard'
@@ -266,6 +267,8 @@ async function requestPage(vault: ProfileVault, id: string) {
   // The two ends of "prepared again from a reminder", by reference code, for the timeline. Both are this person's.
   const follows = request.parentRequestId ? getRequestSummary(vault, request.parentRequestId)?.refToken : undefined
   const followedBy = listFollowUps(vault, request.id).map((followUp) => followUp.refToken)
+  // A draft made from a reminder: whether it gives another contact email than the earlier request gave.
+  const emailSince = request.status === 'draft' ? await contactEmailSince(vault, request) : null
 
   const disclosedBlock = (
     <div className="mt-6 max-w-2xl text-sm">
@@ -535,6 +538,14 @@ async function requestPage(vault: ProfileVault, id: string) {
         <p data-testid="request-follows" className="text-muted-foreground mt-4 max-w-2xl text-sm">
           You prepared this request to check {name} again, after request{' '}
           <span className="font-mono">{follows}</span>, which they said was done.
+          {emailSince && (
+            <span data-testid="request-follows-email">
+              {' '}
+              It gives the contact email you have now, <strong className="break-all">{emailSince.now}</strong>.
+              The earlier request gave <span className="break-all">{emailSince.earlier}</span>, so {name} will
+              see another address than before, and their reply will come to the one you have now.
+            </span>
+          )}
         </p>
       )}
 

@@ -32,6 +32,8 @@ import {
 import { formatPhone } from '@/lib/profile/phone'
 import type { ProfileVault } from '@/lib/profile/scope'
 import { getBroker, getRulePack, isVerified, regimeOf } from '@/lib/registry'
+import { isSealedValueError } from '@/lib/vault/core'
+import { webFormDisclosure } from './disclosed'
 import { EVENT_TYPES, recheckDate, recheckDue } from './lifecycle'
 import { prepareRequest, type Clock } from './prepare'
 
@@ -199,4 +201,50 @@ export async function prepareAgain(vault: ProfileVault, id: string, clock: Pick<
     await changeRequest(vault, request, { event: follows.event })
   }
   return { ok: true, id: prepared.id }
+}
+
+/** The contact email a stored record of what a request disclosed gives, or `null` when it gives none. */
+function recordedContactEmail(request: RequestRecord): string | null {
+  return request.letter.disclosed?.find((detail) => detail.label === 'Email')?.value ?? null
+}
+
+/**
+ * For a request that was prepared from a reminder: the contact email the
+ * earlier request gave and the one this request gives, **when they
+ * differ**; otherwise `null`.
+ *
+ * Every request is written from the mailbox the person has now, so a new
+ * request to the same broker can carry another address than the one that
+ * broker was given before, and replies will come to it. The details the
+ * person chose are carried over only when unchanged (`carriedIdentifierIds`);
+ * the contact email is always given, so its change is said instead, on the
+ * new request's page, before it is sent.
+ *
+ * `null` too when this request follows none, when the earlier request kept
+ * no record of what it disclosed (sent before records were kept), or when
+ * that request can no longer be read. Capitals do not make two addresses
+ * differ.
+ */
+export async function contactEmailSince(
+  vault: ProfileVault,
+  request: RequestRecord
+): Promise<{ earlier: string; now: string } | null> {
+  if (!request.parentRequestId) return null
+  let parent: RequestRecord | null
+  try {
+    parent = await getRequest(vault, request.parentRequestId)
+  } catch (error) {
+    if (isSealedValueError(error)) return null
+    throw error
+  }
+  const earlier = parent && recordedContactEmail(parent)
+  if (!earlier) return null
+
+  // A letter's list is sealed when it is written; a web-form draft gives the mailbox its guide shows now.
+  const now =
+    request.channel === 'web_form' && request.status === 'draft'
+      ? (await webFormDisclosure(vault, request)).contactEmail
+      : recordedContactEmail(request)
+  if (!now || now.trim().toLowerCase() === earlier.trim().toLowerCase()) return null
+  return { earlier, now }
 }

@@ -26,8 +26,12 @@ describe('eventLabel', () => {
     expect(eventLabel({ type: 'recheck_prepared' }, { ...letter, followedBy: ['RM-222222'] })).toBe(
       'You prepared a new request to check again: RM-222222'
     )
-    // The new draft was discarded since, or an open draft for the same broker was used.
-    expect(eventLabel({ type: 'recheck_prepared' }, letter)).toBe('You prepared a new request to check again')
+    // The new draft was discarded since (or an open draft for the same broker was used, which is not
+    // linked): no request is named, and none is said to exist.
+    for (const context of [letter, { ...letter, followedBy: [] }]) {
+      expect(eventLabel({ type: 'recheck_prepared' }, context)).toBe('You answered the reminder to check this broker again')
+      expect(eventLabel({ type: 'recheck_prepared' }, context)).not.toMatch(/new request|RM-/)
+    }
     expect(eventLabel({ type: 'recheck_dismissed' }, letter)).toBe('You said checking again is not needed')
   })
 

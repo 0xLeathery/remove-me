@@ -76,9 +76,13 @@ export function eventLabel(
     case 'escalated':
       return `You lodged a complaint with the ${context.regulator ?? 'regulator'}`
     case 'recheck_prepared':
+      // Only a request that is still there is named. Once the new draft has
+      // been discarded (or when an open draft for the same broker was used,
+      // which is not linked), the entry says what was done and no more: a
+      // discarded draft is not a request the person made.
       return context.followedBy?.length
         ? `You prepared a new request to check again: ${context.followedBy.join(', ')}`
-        : 'You prepared a new request to check again'
+        : 'You answered the reminder to check this broker again'
     case 'recheck_dismissed':
       return 'You said checking again is not needed'
     default:

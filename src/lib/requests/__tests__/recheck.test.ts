@@ -13,7 +13,7 @@ import {
   vault,
   type TestVault,
 } from '@/lib/db/repositories/__tests__/helpers'
-import { listProfileDetails, replacePhones } from '@/lib/db/repositories/identifiers'
+import { listProfileDetails, replaceEmails, replacePhones } from '@/lib/db/repositories/identifiers'
 import { createProfile, updateProfileJurisdiction } from '@/lib/db/repositories/profiles'
 import { listRequestEvents } from '@/lib/db/repositories/request-events'
 import {
@@ -28,7 +28,7 @@ import type { ProfileVault } from '@/lib/profile/scope'
 import { getRegistry, getRulePack, isVerified } from '@/lib/registry'
 import { FIXTURE_BROKER, useFixtureRegistry, type FixtureRegistry } from '@/test-support/registry'
 import { markSent, prepareRequest, type PrepareInput } from '../prepare'
-import { dismissRecheck, prepareAgain, recheckDaysFor, withRecheck } from '../recheck'
+import { contactEmailSince, dismissRecheck, prepareAgain, recheckDaysFor, withRecheck } from '../recheck'
 import { recordReply } from '../replies'
 
 let test: TestVault
@@ -325,6 +325,55 @@ describe('prepareAgain ("Prepare a new request")', () => {
     expect(new Set(made).size).toBe(1)
     expect(listRequestSummaries(vault)).toHaveLength(2)
     expect((await eventTypes(old.id)).filter((type) => type === 'recheck_prepared')).toHaveLength(1)
+  })
+
+  it('says when the new request gives another contact email than the old one gave', async () => {
+    const old = await done(181)
+    const earlier = old.letter.disclosed!.find((detail) => detail.label === 'Email')!.value
+    expect(earlier).toBe('zeb.quartermaine@example.test')
+
+    // The person has another mailbox now. The old address stays on the profile as an ordinary email.
+    await replaceEmails(vault, vault.profileId, [
+      { address: 'zq.new@example.test', isContact: true },
+      { address: earlier, isContact: false },
+    ])
+    const result = await prepareAgain(vault, old.id, clock)
+    if (!result.ok) throw new Error(result.reason)
+    const fresh = (await getRequest(vault, result.id))!
+    // The new letter is written from the mailbox they have now, as every request is.
+    expect(fresh.letter.body).toContain('zq.new@example.test')
+
+    expect(await contactEmailSince(vault, fresh)).toEqual({ earlier, now: 'zq.new@example.test' })
+    // The old request has nothing before it, and says nothing.
+    expect(await contactEmailSince(vault, (await getRequest(vault, old.id))!)).toBeNull()
+  })
+
+  it('says nothing about the contact email when it is the one the old request gave, however it was typed', async () => {
+    const old = await done(181)
+    await replaceEmails(vault, vault.profileId, [{ address: 'Zeb.Quartermaine@Example.TEST', isContact: true }])
+    const result = await prepareAgain(vault, old.id, clock)
+    if (!result.ok) throw new Error(result.reason)
+    expect(await contactEmailSince(vault, (await getRequest(vault, result.id))!)).toBeNull()
+  })
+
+  it('says nothing about the contact email for an old request that kept no record of one', async () => {
+    const old = await done(181)
+    await changeRequest(vault, old, { letter: { ...old.letter, disclosed: undefined } })
+    await replaceEmails(vault, vault.profileId, [{ address: 'zq.new@example.test', isContact: true }])
+    const result = await prepareAgain(vault, old.id, clock)
+    if (!result.ok) throw new Error(result.reason)
+    expect(await contactEmailSince(vault, (await getRequest(vault, result.id))!)).toBeNull()
+  })
+
+  it('tells the same of a web-form request, from what its guide shows now', async () => {
+    const old = await done(181, { brokerSlug: 'experian-au', channel: 'web_form' })
+    await replaceEmails(vault, vault.profileId, [{ address: 'zq.new@example.test', isContact: true }])
+    const result = await prepareAgain(vault, old.id, clock)
+    if (!result.ok) throw new Error(result.reason)
+    expect(await contactEmailSince(vault, (await getRequest(vault, result.id))!)).toEqual({
+      earlier: 'zeb.quartermaine@example.test',
+      now: 'zq.new@example.test',
+    })
   })
 
   it('keeps the reminder answered when the new draft is discarded', async () => {
