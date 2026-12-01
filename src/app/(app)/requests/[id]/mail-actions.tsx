@@ -1,9 +1,9 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState, type MouseEvent } from 'react'
 import { Download, Mail } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { MAILTO_MAX_LENGTH, buildEml, emlFileName, mailtoHref } from '@/lib/requests/mail'
+import { buildEml, emlFileName, mailtoLink } from '@/lib/requests/mail'
 
 interface MailActionsProps {
   /** The broker's address, from the request. */
@@ -19,24 +19,33 @@ interface MailActionsProps {
  * here in the browser from the subject and body on screen; the server is
  * not involved and nothing is sent.
  *
- * - "Open in mail app" is a `mailto:` link. It is the one place the letter
- *   leaves the page as part of an address, and only when the person clicks
- *   it. Long links are cut short by mail apps without warning, so beyond
- *   `MAILTO_MAX_LENGTH` characters the link is not offered at all.
+ * - "Open in mail app" is a `mailto:` link, followed only when the person
+ *   presses it. It always carries the broker's address and the subject. It
+ *   is the one place the letter itself can leave the page as part of an
+ *   address, and it does so only while the whole link is short enough to
+ *   arrive whole (`MAILTO_MAX_LENGTH`): mail apps cut longer links short
+ *   without warning. A longer letter, which is every letter as written,
+ *   is copied to the clipboard instead and the mail app is opened with the
+ *   address and subject, for the person to paste the letter in. If the
+ *   copy fails the mail app is not opened: an empty message with no letter
+ *   to paste would be a dead end.
  * - "Download .eml" saves an unsent message that mail apps open as a draft.
  */
 export function MailActions({ to, refToken, subject, body }: MailActionsProps) {
   const [message, setMessage] = useState('')
-  const href = mailtoHref(to, subject, body)
+  const link = mailtoLink(to, subject, body)
+  const anchor = useRef<HTMLAnchorElement>(null)
+  /** Set for the one press this component makes itself, once the letter is on the clipboard. */
+  const copied = useRef(false)
 
   const download = () => {
     try {
       const file = new Blob([buildEml({ to, subject, body })], { type: 'message/rfc822' })
       const url = URL.createObjectURL(file)
-      const link = document.createElement('a')
-      link.href = url
-      link.download = emlFileName(refToken)
-      link.click()
+      const saver = document.createElement('a')
+      saver.href = url
+      saver.download = emlFileName(refToken)
+      saver.click()
       // The browser has taken the file by now; do not keep the letter in memory under a URL.
       setTimeout(() => URL.revokeObjectURL(url), 10_000)
       setMessage('Saved. Open the file in your mail app, check it, and send it from there.')
@@ -45,12 +54,42 @@ export function MailActions({ to, refToken, subject, body }: MailActionsProps) {
     }
   }
 
+  const openMailApp = async (event: MouseEvent<HTMLAnchorElement>) => {
+    // A letter that fits travels in the link: an ordinary link, nothing to do.
+    if (!link || link.carriesBody) return
+    // The press made below, after the copy: let the browser follow the link.
+    if (copied.current) {
+      copied.current = false
+      return
+    }
+
+    event.preventDefault()
+    try {
+      // The body only: the subject is already in the link.
+      await navigator.clipboard.writeText(body)
+    } catch {
+      setMessage(
+        'The letter could not be copied in this browser, so your mail app was not opened. Use “Copy letter” or “Download .eml” instead.'
+      )
+      return
+    }
+    setMessage('Letter copied. Paste it into the message your mail app opens, check it, and send it from there.')
+    copied.current = true
+    anchor.current?.click()
+  }
+
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-3">
-        {href ? (
+        {link ? (
           <Button asChild variant="outline">
-            <a href={href} data-testid="mailto-link">
+            <a
+              ref={anchor}
+              href={link.href}
+              onClick={openMailApp}
+              data-testid="mailto-link"
+              aria-describedby={link.carriesBody ? undefined : 'mailto-copies'}
+            >
               <Mail aria-hidden="true" />
               Open in mail app
             </a>
@@ -66,14 +105,19 @@ export function MailActions({ to, refToken, subject, body }: MailActionsProps) {
           Download .eml
         </Button>
       </div>
-      {!href && (
-        <p id="mailto-unavailable" data-testid="mailto-unavailable" className="text-muted-foreground text-sm">
-          This letter is too long to hand to a mail app as a link (the limit is{' '}
-          {MAILTO_MAX_LENGTH.toLocaleString('en-AU')} characters once encoded, and mail apps cut
-          longer links short). Use “Copy letter” or “Download .eml” instead.
+      {link && !link.carriesBody && (
+        <p id="mailto-copies" data-testid="mailto-copies" className="text-muted-foreground text-sm">
+          This letter is too long to pass to your mail app, so it will be copied: paste it into the
+          message.
         </p>
       )}
-      <p role="status" aria-live="polite" className="text-muted-foreground text-sm empty:hidden">
+      {!link && (
+        <p id="mailto-unavailable" data-testid="mailto-unavailable" className="text-muted-foreground text-sm">
+          The broker’s address cannot be put into a link. Use “Copy letter” or “Download .eml”
+          instead.
+        </p>
+      )}
+      <p role="status" aria-live="polite" data-testid="mail-message" className="text-muted-foreground text-sm empty:hidden">
         {message}
       </p>
       <p className="text-muted-foreground text-sm">

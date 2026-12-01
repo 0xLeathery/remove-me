@@ -165,11 +165,41 @@ function query<T>(file: string, sql: string): T[] {
   }
 }
 
-/** Reads a mailto link back the way a mail app does. */
-function readMailto(href: string): { to: string; subject: string; body: string } {
-  const match = /^mailto:([^?]*)\?subject=([^&]*)&body=(.*)$/.exec(href)
-  if (!match) throw new Error('Not a mailto link with a subject and a body')
-  return { to: match[1], subject: decodeURIComponent(match[2]), body: decodeURIComponent(match[3]) }
+/** Reads a mailto link back the way a mail app does. `body` is absent when the link carries none. */
+function readMailto(href: string): { to: string; subject: string; body?: string } {
+  const match = /^mailto:([^?]*)\?subject=([^&]*)(?:&body=(.*))?$/.exec(href)
+  if (!match) throw new Error('Not a mailto link with a subject')
+  const read = { to: match[1], subject: decodeURIComponent(match[2]) }
+  return match[3] === undefined ? read : { ...read, body: decodeURIComponent(match[3]) }
+}
+
+interface MailtoPress {
+  href: string
+  /** True when the page itself stopped the browser from following the link. */
+  stopped: boolean
+}
+
+/**
+ * Records every press on a `mailto:` link that reaches the browser, and
+ * stops the browser from following it: these tests never open a mail app.
+ * The listener sits on `window`, after the page's own handlers have run,
+ * so `stopped` says what the page decided.
+ */
+async function watchMailto(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const store = window as unknown as { mailtoPresses: MailtoPress[] }
+    store.mailtoPresses = []
+    window.addEventListener('click', (event) => {
+      const target = event.target instanceof Element ? event.target.closest('a[href^="mailto:"]') : null
+      if (!target) return
+      store.mailtoPresses.push({ href: target.getAttribute('href') ?? '', stopped: event.defaultPrevented })
+      event.preventDefault()
+    })
+  })
+}
+
+function mailtoPresses(page: Page): Promise<MailtoPress[]> {
+  return page.evaluate(() => (window as unknown as { mailtoPresses: MailtoPress[] }).mailtoPresses)
 }
 
 /** Reads an .eml file: its headers (unfolded) and its quoted-printable body, decoded. */
@@ -553,17 +583,66 @@ test.describe('with the registry as shipped', () => {
     await expect(page.getByLabel('Letter')).toHaveValue(access.body)
   })
 
-  test('B-R5: "Open in mail app" carries a short letter and is off for a long one; the .eml has the right headers', async () => {
+  test('B-R5 (I4): "Open in mail app" always works: a long letter is copied and the mail app opened with recipient and subject, a short one travels in the link; the .eml has the right headers', async () => {
     await page.goto(access.url)
     await draftReady(page)
+    await watchMailto(page)
 
-    // The letter as written is too long for a link: the button is off and says what to use.
-    const mailButton = page.getByRole('button', { name: 'Open in mail app' })
-    await expect(mailButton).toBeDisabled()
-    await expect(page.getByTestId('mailto-link')).toHaveCount(0)
-    await expect(page.getByTestId('mailto-unavailable')).toContainText('too long')
-    await expect(page.getByTestId('mailto-unavailable')).toContainText('Use “Copy letter” or “Download .eml” instead.')
-    await page.screenshot({ path: evidence('B-R5a-mail-link-off-for-long-letter.png'), fullPage: true })
+    // The letter as written is too long for a link. The button is on all the same: its link
+    // carries the recipient and the subject only, and the line under it says what a press will do.
+    const link = page.getByTestId('mailto-link')
+    await expect(link).toBeVisible()
+    await expect(link).toHaveText('Open in mail app')
+    await expect(page.getByRole('button', { name: 'Open in mail app' })).toHaveCount(0)
+    const opening = `mailto:${EQUIFAX_EMAIL}?subject=${encodeURIComponent(access.subject)}`
+    await expect(link).toHaveAttribute('href', opening)
+    expect(readMailto(opening)).toEqual({ to: EQUIFAX_EMAIL, subject: access.subject })
+    for (const personal of [PERSONA.firstName, PERSONA.lastName, 'example.test']) {
+      expect(decodeURIComponent(opening), personal).not.toContain(personal)
+    }
+    await expect(page.getByTestId('mailto-copies')).toHaveText(
+      'This letter is too long to pass to your mail app, so it will be copied: paste it into the message.'
+    )
+    await expect(page.getByTestId('mailto-unavailable')).toHaveCount(0)
+    await expect(page.getByTestId('mail-message')).toBeHidden()
+    await page.screenshot({ path: evidence('B-R5a-mail-link-copies-long-letter.png'), fullPage: true })
+    await page.screenshot({ path: fixEvidence('I4-a-long-letter-before-pressing.png'), fullPage: true })
+
+    // Pressed: first the letter goes to the clipboard, then the link is followed.
+    await page.evaluate(() => navigator.clipboard.writeText('not the letter'))
+    await link.click()
+    await expect(page.getByTestId('mail-message')).toHaveText(
+      'Letter copied. Paste it into the message your mail app opens, check it, and send it from there.'
+    )
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(access.body)
+    await expect.poll(() => mailtoPresses(page)).toEqual([
+      { href: opening, stopped: true }, // the person's press: held back until the copy is done
+      { href: opening, stopped: false }, // then the page follows the link itself
+    ])
+    expect(page.url()).toBe(access.url)
+    await page.screenshot({ path: fixEvidence('I4-b-long-letter-copied-and-mail-app-opened.png'), fullPage: true })
+
+    // When the copy fails, it says so and the mail app is not opened.
+    await page.evaluate(() => {
+      Object.defineProperty(navigator.clipboard, 'writeText', {
+        configurable: true,
+        value: () => Promise.reject(new Error('refused for the test')),
+      })
+    })
+    await link.click()
+    await expect(page.getByTestId('mail-message')).toHaveText(
+      'The letter could not be copied in this browser, so your mail app was not opened. Use “Copy letter” or “Download .eml” instead.'
+    )
+    const afterFailure = await mailtoPresses(page)
+    expect(afterFailure).toHaveLength(3)
+    expect(afterFailure[2]).toEqual({ href: opening, stopped: true })
+    // Given a moment, still nothing followed the link.
+    await page.waitForTimeout(500)
+    expect(await mailtoPresses(page)).toHaveLength(3)
+    await page.screenshot({ path: fixEvidence('I4-c-copy-failed-mail-app-not-opened.png'), fullPage: true })
+    await page.evaluate(() => {
+      delete (navigator.clipboard as unknown as { writeText?: unknown }).writeText
+    })
 
     // The .eml is made in the browser from what is on screen.
     const requests: string[] = []
@@ -594,7 +673,7 @@ test.describe('with the registry as shipped', () => {
     expect(requests.filter((entry) => !entry.includes('blob:'))).toEqual([])
     expect(page.url()).toBe(access.url)
 
-    // A short letter: the link is offered and carries the recipient, the subject and the body.
+    // A short letter travels in the link itself: recipient, subject and body, and nothing is copied.
     const short = [
       'Dear Privacy Officer,',
       '',
@@ -606,35 +685,48 @@ test.describe('with the registry as shipped', () => {
       FULL_NAME,
     ].join('\n')
     await page.getByLabel('Letter').fill(short)
-    const link = page.getByTestId('mailto-link')
-    await expect(link).toBeVisible()
-    await expect(link).toHaveText('Open in mail app')
-    await expect(page.getByTestId('mailto-unavailable')).toHaveCount(0)
+    await expect(page.getByTestId('mailto-copies')).toHaveCount(0)
     const href = (await link.getAttribute('href')) ?? ''
     expect(href.length).toBeLessThanOrEqual(1800)
     expect(readMailto(href)).toEqual({ to: EQUIFAX_EMAIL, subject: access.subject, body: short.replace(/\n/g, '\r\n') })
+    await page.evaluate(() => navigator.clipboard.writeText('untouched'))
+    await link.click()
+    await expect.poll(async () => (await mailtoPresses(page)).length).toBe(4)
+    expect((await mailtoPresses(page))[3]).toEqual({ href, stopped: false })
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('untouched')
     await page.screenshot({ path: evidence('B-R5b-mail-link-on-for-short-letter.png'), fullPage: true })
+    await page.screenshot({ path: fixEvidence('I4-d-short-letter-travels-in-the-link.png'), fullPage: true })
 
-    // Just past the limit it is off again. The link is never followed here.
-    await page.getByLabel('Letter').fill(`${short}\n${'x'.repeat(1800)}`)
-    await expect(page.getByTestId('mailto-link')).toHaveCount(0)
-    await expect(mailButton).toBeDisabled()
+    // At exactly 1,800 characters the body is still in the link; one more and it is copied instead.
+    const room = 1800 - `${opening}&body=`.length
+    await page.getByLabel('Letter').fill('x'.repeat(room))
+    await expect(link).toHaveAttribute('href', `${opening}&body=${'x'.repeat(room)}`)
+    await expect(page.getByTestId('mailto-copies')).toHaveCount(0)
+    await page.getByLabel('Letter').fill('x'.repeat(room + 1))
+    await expect(link).toHaveAttribute('href', opening)
+    await expect(page.getByTestId('mailto-copies')).toBeVisible()
 
     // Nothing personal reached the address bar or the browser's storage.
+    expect(page.url()).toBe(access.url)
     expect(page.url()).not.toContain(PERSONA.lastName)
     expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0)
 
-    writeFileSync(
-      evidence('B-R5-mail.log'),
-      [
-        `Letter as written (${access.body.length} characters): "Open in mail app" is disabled, with the line telling the person to use Copy or the file.`,
-        `Download .eml: ${file.suggestedFilename()}, ${eml.length} bytes, ASCII only. Headers: ${JSON.stringify(message.headers)}`,
-        'The decoded body equals the letter on screen, with CRLF line endings. No request left the page while it was made.',
-        `Short letter (${short.length} characters): mailto link of ${href.length} characters; decoded, it gives the recipient ${EQUIFAX_EMAIL}, the subject and the body on screen.`,
-        'The mailto link was read from the page and not followed. The .eml was not opened in a mail app here.',
-        '',
-      ].join('\n')
-    )
+    const log = [
+      `Letter as written (${access.body.length} characters; with the body the link would be ${`${opening}&body=${encodeURIComponent(access.body.replace(/\n/g, '\r\n'))}`.length} characters, over the limit of 1,800).`,
+      `"Open in mail app" is a working link of ${opening.length} characters: ${opening}`,
+      'Under it, before it is pressed: "This letter is too long to pass to your mail app, so it will be copied: paste it into the message."',
+      'Pressed: the clipboard then held exactly the letter\'s body; the page held back the press, and after the copy followed the link itself (recipient and subject only).',
+      'With the clipboard refusing: "The letter could not be copied in this browser, so your mail app was not opened. ..." and the link was not followed.',
+      `Short letter (${short.length} characters): link of ${href.length} characters; decoded, it gives the recipient ${EQUIFAX_EMAIL}, the subject and the body on screen. Pressed: followed as an ordinary link; the clipboard was not touched.`,
+      'A body that brings the link to exactly 1,800 characters stays in the link; one character more and the body is left out and copied instead.',
+      `Download .eml: ${file.suggestedFilename()}, ${eml.length} bytes, ASCII only. Headers: ${JSON.stringify(message.headers)}`,
+      'The decoded body equals the letter on screen, with CRLF line endings. No request left the page while it was made.',
+      'The page address did not change, and localStorage and sessionStorage stayed empty.',
+      'Every mailto press was recorded and then stopped by the test: no mail app was opened here. The .eml was not opened in a mail app either.',
+      '',
+    ].join('\n')
+    writeFileSync(evidence('B-R5-mail.log'), log)
+    writeFileSync(fixEvidence('I4-mail.log'), log)
 
     // Leave the draft as it was.
     await page.reload()

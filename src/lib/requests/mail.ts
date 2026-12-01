@@ -3,16 +3,19 @@
  * made in the browser from the subject and body on screen. Neither sends
  * anything, and nothing here touches the server.
  *
- * - `mailtoHref`: a `mailto:` link. It exists only as the `href` of a link
- *   the person clicks; the browser passes it to the mail app.
+ * - `mailtoLink`: a `mailto:` link. It exists only as the `href` of a link
+ *   the person clicks; the browser passes it to the mail app. It always
+ *   carries the recipient and the subject, and the body only when the whole
+ *   link is short enough to arrive whole.
  * - `buildEml`: the text of an `.eml` file, which mail apps open as an
  *   unsent message (`X-Unsent: 1`). Offered as a download, so the letter is
  *   never part of a URL.
  */
 
 /**
- * The longest `mailto:` link offered. Mail apps and operating systems cut
- * longer links short without saying so, which would send half a letter.
+ * The longest `mailto:` link that carries a letter. Mail apps and operating
+ * systems cut longer links short without saying so, which would send half
+ * a letter, so a longer letter is left out of the link altogether.
  */
 export const MAILTO_MAX_LENGTH = 1800
 
@@ -25,16 +28,30 @@ function crlf(text: string): string {
   return text.replace(/\r\n?/g, '\n').replace(/\n/g, CRLF)
 }
 
+export interface MailtoLink {
+  /** The recipient and the subject, and the body when `carriesBody`. */
+  href: string
+  /**
+   * False when the body was left out because the whole link would be longer
+   * than `MAILTO_MAX_LENGTH`. The letter then has to reach the mail app
+   * another way (the clipboard).
+   */
+  carriesBody: boolean
+}
+
 /**
- * A `mailto:` link carrying the recipient, the subject and the body.
+ * A `mailto:` link to one recipient. It always carries the subject, which
+ * names the request and its reference code and nothing about the person.
+ * It carries the body too when the whole encoded link is at most
+ * `MAILTO_MAX_LENGTH` characters.
  *
- * @returns `null` when the encoded link would be longer than
- *   `MAILTO_MAX_LENGTH`, or `to` is not one plain address
+ * @returns `null` when `to` is not one plain address
  */
-export function mailtoHref(to: string, subject: string, body: string): string | null {
+export function mailtoLink(to: string, subject: string, body: string): MailtoLink | null {
   if (!SINGLE_ADDRESS.test(to)) return null
-  const href = `mailto:${to}?subject=${encodeURIComponent(subject.replace(/[\r\n]+/g, ' '))}&body=${encodeURIComponent(crlf(body))}`
-  return href.length <= MAILTO_MAX_LENGTH ? href : null
+  const opening = `mailto:${to}?subject=${encodeURIComponent(subject.replace(/[\r\n]+/g, ' '))}`
+  const whole = `${opening}&body=${encodeURIComponent(crlf(body))}`
+  return whole.length <= MAILTO_MAX_LENGTH ? { href: whole, carriesBody: true } : { href: opening, carriesBody: false }
 }
 
 const encoder = new TextEncoder()

@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { MAILTO_MAX_LENGTH, buildEml, emlFileName, mailtoHref } from '../mail'
+import { MAILTO_MAX_LENGTH, buildEml, emlFileName, mailtoLink } from '../mail'
+import { auApp12 } from '../templates/au-app12'
+import { auApp13 } from '../templates/au-app13'
+import { auApp7 } from '../templates/au-app7'
 
 const TO = 'customercomplaintsAU@equifax.com'
 const SUBJECT = 'Request under Australian Privacy Principle 7 (ref RM-7F3K2Q)'
@@ -50,33 +53,69 @@ function readEml(eml: string) {
   return { head, headers, rawBody: eml.slice(split + 4) }
 }
 
-describe('mailtoHref', () => {
-  it('carries the recipient, the subject and the body', () => {
-    const href = mailtoHref(TO, SUBJECT, BODY)
-    expect(href).not.toBeNull()
-    expect(readMailto(href!)).toEqual({ to: TO, subject: SUBJECT, body: BODY.replace(/\n/g, '\r\n') })
+describe('mailtoLink', () => {
+  it('carries the recipient, the subject and the body when the whole link fits', () => {
+    const link = mailtoLink(TO, SUBJECT, BODY)
+    expect(link?.carriesBody).toBe(true)
+    expect(readMailto(link!.href)).toEqual({ to: TO, subject: SUBJECT, body: BODY.replace(/\n/g, '\r\n') })
   })
 
   it('writes line breaks as CRLF and leaves nothing unescaped that could end a field', () => {
-    const href = mailtoHref(TO, 'A & B = C?', 'One\nTwo\r\nThree # four')!
-    expect(href).toBe(`mailto:${TO}?subject=A%20%26%20B%20%3D%20C%3F&body=One%0D%0ATwo%0D%0AThree%20%23%20four`)
+    expect(mailtoLink(TO, 'A & B = C?', 'One\nTwo\r\nThree # four')).toEqual({
+      href: `mailto:${TO}?subject=A%20%26%20B%20%3D%20C%3F&body=One%0D%0ATwo%0D%0AThree%20%23%20four`,
+      carriesBody: true,
+    })
   })
 
   it('keeps the recipient to one address', () => {
-    expect(mailtoHref('a@example.test?cc=b@example.test', 'S', 'B')).toBeNull()
-    expect(mailtoHref('a@example.test,b@example.test', 'S', 'B')).toBeNull()
-    expect(mailtoHref('a@example.test\r\nBcc: b@example.test', 'S', 'B')).toBeNull()
-    expect(mailtoHref('', 'S', 'B')).toBeNull()
+    expect(mailtoLink('a@example.test?cc=b@example.test', 'S', 'B')).toBeNull()
+    expect(mailtoLink('a@example.test,b@example.test', 'S', 'B')).toBeNull()
+    expect(mailtoLink('a@example.test\r\nBcc: b@example.test', 'S', 'B')).toBeNull()
+    expect(mailtoLink('', 'S', 'B')).toBeNull()
   })
 
-  it('is offered up to 1,800 characters and not beyond', () => {
+  it('carries the body up to 1,800 characters of link and not beyond', () => {
     expect(MAILTO_MAX_LENGTH).toBe(1800)
-    const fixed = mailtoHref(TO, SUBJECT, '')!.length
+    const fixed = mailtoLink(TO, SUBJECT, '')!.href.length
     const fits = 'x'.repeat(MAILTO_MAX_LENGTH - fixed)
-    expect(mailtoHref(TO, SUBJECT, fits)).toHaveLength(1800)
-    expect(mailtoHref(TO, SUBJECT, `${fits}x`)).toBeNull()
+    expect(mailtoLink(TO, SUBJECT, fits)).toMatchObject({ carriesBody: true })
+    expect(mailtoLink(TO, SUBJECT, fits)!.href).toHaveLength(1800)
+    expect(mailtoLink(TO, SUBJECT, `${fits}x`)).toMatchObject({ carriesBody: false })
     // The limit is on the link as encoded: a space costs three characters.
-    expect(mailtoHref(TO, SUBJECT, ' '.repeat(Math.ceil((MAILTO_MAX_LENGTH - fixed) / 3) + 1))).toBeNull()
+    const spaces = ' '.repeat(Math.ceil((MAILTO_MAX_LENGTH - fixed) / 3) + 1)
+    expect(mailtoLink(TO, SUBJECT, spaces)).toMatchObject({ carriesBody: false })
+  })
+
+  it('still carries the recipient and the subject, and nothing of the body, when the body does not fit', () => {
+    const long = `Dear Privacy Officer,\n\n${'My address is 12 Banksia Street. '.repeat(80)}\n\nZebediah Quartermaine`
+    const link = mailtoLink(TO, SUBJECT, long)
+    expect(link).toEqual({
+      href: `mailto:${TO}?subject=${encodeURIComponent(SUBJECT)}`,
+      carriesBody: false,
+    })
+    expect(link!.href).not.toMatch(/body=|Banksia|Zebediah|Quartermaine/)
+    expect(link!.href.length).toBeLessThanOrEqual(MAILTO_MAX_LENGTH)
+  })
+
+  // Why the link has to work without the body: the letters do not fit.
+  it.each([
+    ['au-app7', auApp7],
+    ['au-app12', auApp12],
+    ['au-app13', auApp13],
+  ])('opens every letter as written (%s) with the recipient and subject only', (_id, template) => {
+    const { subject, body } = template.render({
+      ref: 'RM-7F3K2Q',
+      date: '2026-12-01',
+      recipientName: 'Equifax Australia Marketing Services Pty Limited',
+      fullName: 'Zebediah Quartermaine',
+      contactEmail: 'zeb.quartermaine@example.test',
+      responseDays: 30,
+      correction: 'You list my street number as 21. It should say 12.',
+    })
+    const link = mailtoLink(TO, subject, body)
+    expect(link).toEqual({ href: `mailto:${TO}?subject=${encodeURIComponent(subject)}`, carriesBody: false })
+    // The subject names the request and its reference code, never the person.
+    expect(decodeURIComponent(link!.href)).not.toMatch(/Zebediah|Quartermaine|example\.test|street number/)
   })
 })
 
