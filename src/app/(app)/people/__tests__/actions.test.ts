@@ -36,6 +36,7 @@ import { createVault, lockVault, sessionPerson } from '@/lib/vault/core'
 import { form, jar, pageMark, revalidated, useTestDataDir, type TestDataDir } from '@/test-support/next-mocks'
 import { readFileSync } from 'node:fs'
 import { getDbPath } from '@/lib/db'
+import { markOneOffDoneAction } from '../../other-actions/actions'
 import { addPersonAction, removePersonAction, switchProfileAction } from '../actions'
 
 const TODAY = todayIso()
@@ -343,6 +344,27 @@ describe('removePersonAction', () => {
     expect(countProfiles()).toBe(2)
     expect(await active()).toBe('Zebediah')
     expect(revalidated).toEqual([])
+  })
+
+  it('leaves the others’ records alone when a mark of the removed person arrives with, or after, the removal', async () => {
+    const hersPage = mark()!
+    const his = rowsOf(zebediah.id)
+    const done = () => markOneOffDoneAction({}, form({ action: 'do-not-call-register', date: TODAY, today: TODAY }, { person: hersPage }))
+
+    // In the same moment, from another tab of hers: whichever lands first, nothing of his changes
+    // and no record is left for someone who is not in the vault.
+    const [removed, marked] = await Promise.all([redirectOf(removePersonAction({}, form({ firstName: 'Marigold' }))), done()])
+    expect(removed).toBe('REDIRECT:/dashboard')
+    expect(marked.saved === true || typeof marked.error === 'string').toBe(true)
+    expect(rowsOf(zebediah.id)).toBe(his)
+    expect(rowsOf(marigold.id)).toBe('[[],[],[],[],[]]')
+
+    // And afterwards: her page's mark is nobody's now. It is not recorded for the person who is left.
+    expect(await done()).toEqual({ error: PERSON_CHANGED })
+    expect(rowsOf(zebediah.id)).toBe(his)
+    expect(getDb().all("SELECT key FROM settings WHERE key LIKE 'one_off_actions:%'")).toEqual([
+      { key: `one_off_actions:${zebediah.id}` },
+    ])
   })
 
   it('takes no ID: only the person the session works on can be removed', async () => {

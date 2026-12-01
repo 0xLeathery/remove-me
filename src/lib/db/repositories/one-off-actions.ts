@@ -50,12 +50,19 @@ export function removeDoneActions(scope: ProfileVault): void {
  * is still as it was read; when another write got in first, the whole
  * step is done again from what is stored now. Two marks made at the same
  * moment are therefore both kept.
+ *
+ * The same transaction checks that the profile is still in the vault. The
+ * row is tied to its person only by the ID in its key (no foreign key), so
+ * a mark that arrives while that person is being removed would otherwise
+ * leave a row that belongs to nobody.
+ *
+ * @returns false, and nothing is written, when the profile is no longer in the vault
  */
 export async function setActionDone(
   vault: ProfileVault,
   actionId: string,
   doneOn: string | null
-): Promise<void> {
+): Promise<boolean> {
   const key = rowKey(vault.profileId)
   const db = getDb()
   const read = () => db.get<{ sealed: string | null }>('SELECT sealed FROM settings WHERE key = ?', key)?.sealed ?? null
@@ -67,9 +74,11 @@ export async function setActionDone(
     else done[actionId] = { doneOn }
     const sealed = Object.keys(done).length === 0 ? null : await vault.seal('settings', key, done)
 
-    const written = db.transaction(() => {
-      // Sealing yielded to other requests: look again before writing.
-      if (read() !== before) return false
+    const outcome = db.transaction((): 'written' | 'changed' | 'gone' => {
+      // Sealing yielded to other requests: the person may have been removed meanwhile.
+      if (!db.get('SELECT 1 AS found FROM profiles WHERE id = ?', vault.profileId)) return 'gone'
+      // Or another mark of theirs written: look again before writing.
+      if (read() !== before) return 'changed'
       if (sealed === null) {
         db.run('DELETE FROM settings WHERE key = ?', key)
       } else {
@@ -81,9 +90,10 @@ export async function setActionDone(
           new Date().toISOString()
         )
       }
-      return true
+      return 'written'
     })
-    if (written) return
+    if (outcome === 'written') return true
+    if (outcome === 'gone') return false
   }
   throw new Error('The one-off actions could not be saved: the record kept changing')
 }

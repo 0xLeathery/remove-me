@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { getDb } from '@/lib/db'
 import { getDoneActions, setActionDone } from '../one-off-actions'
-import { createProfile } from "../profiles"
+import { createProfile, removeProfile } from "../profiles"
 import { MINIMAL_PROFILE, SECOND_PROFILE, actingAs, containsText, createTestVault, vault, type TestVault } from './helpers'
 
 let test: TestVault
@@ -68,6 +68,38 @@ describe('one-off actions', () => {
     expect(await getDoneActions(second)).toEqual({})
     expect(await getDoneActions(vault)).toEqual({ 'do-not-call-register': { doneOn: '2026-11-20' } })
     expect(rows()).toHaveLength(1)
+  })
+
+  it('writes nothing for a person who is no longer in the vault', async () => {
+    const second = actingAs(await createProfile(vault, SECOND_PROFILE, { after: 1 }))
+    await setActionDone(vault, 'do-not-call-register', '2026-11-20')
+    const before = rows()
+
+    // She is removed while a mark of hers is on its way: it finds nobody to be recorded for.
+    expect(removeProfile(second)).toBe('removed')
+    expect(await setActionDone(second, 'do-not-call-register', '2026-11-25')).toBe(false)
+    expect(await setActionDone(second, 'do-not-call-register', null)).toBe(false)
+
+    // No row for her, and the first person's is as it was.
+    expect(rows()).toEqual(before)
+    expect(await setActionDone(vault, 'another-register', '2026-11-21')).toBe(true)
+  })
+
+  it('writes nothing when the person is removed while their mark is being sealed', async () => {
+    const second = actingAs(await createProfile(vault, SECOND_PROFILE, { after: 1 }))
+    const before = rows()
+
+    // The removal lands after the write has read the row and before its transaction.
+    const slow = {
+      ...second,
+      seal: async (...args: Parameters<typeof second.seal>) => {
+        const sealed = await second.seal(...args)
+        expect(removeProfile(second)).toBe('removed')
+        return sealed
+      },
+    }
+    expect(await setActionDone(slow, 'do-not-call-register', '2026-11-25')).toBe(false)
+    expect(rows()).toEqual(before)
   })
 
   it('seals which action and which day; that a row exists, and when it was last written, can be read in the file', async () => {

@@ -37,7 +37,12 @@ export async function listOneOffActions(vault: ProfileVault, profile: Person): P
   return actions.map((action) => ({ action, doneOn: done[action.id]?.doneOn ?? null }))
 }
 
-export type MarkDoneFailure = 'unknown_action' | 'invalid_date' | 'future_date'
+export type MarkDoneFailure =
+  | 'unknown_action'
+  | 'invalid_date'
+  | 'future_date'
+  /** The person is no longer in the vault (removed a moment ago, from another tab). Nothing was written. */
+  | 'person_gone'
 
 /**
  * Marks an action as done on `date`. The date may be long ago; it may not
@@ -54,7 +59,7 @@ export async function markActionDone(
   if (!actionsFor(profile).some((action) => action.id === actionId)) return { ok: false, reason: 'unknown_action' }
   if (!isIsoDate(date)) return { ok: false, reason: 'invalid_date' }
   if (date > addDays(serverToday, 1)) return { ok: false, reason: 'future_date' }
-  await setActionDone(vault, actionId, date)
+  if (!(await setActionDone(vault, actionId, date))) return { ok: false, reason: 'person_gone' }
   return { ok: true }
 }
 
@@ -63,8 +68,8 @@ export async function clearActionDone(
   vault: ProfileVault,
   profile: Person,
   actionId: string
-): Promise<{ ok: true } | { ok: false; reason: 'unknown_action' }> {
+): Promise<{ ok: true } | { ok: false; reason: 'unknown_action' | 'person_gone' }> {
   if (!actionsFor(profile).some((action) => action.id === actionId)) return { ok: false, reason: 'unknown_action' }
-  await setActionDone(vault, actionId, null)
+  if (!(await setActionDone(vault, actionId, null))) return { ok: false, reason: 'person_gone' }
   return { ok: true }
 }

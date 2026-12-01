@@ -16,6 +16,7 @@ const MESSAGES: Record<MarkDoneFailure | 'no_profile', string> = {
   unknown_action: 'That action is not one this app lists for where you live.',
   invalid_date: 'Enter the date you did it.',
   future_date: 'The date cannot be in the future.',
+  person_gone: 'This person is no longer in the vault, so nothing was recorded. Reload the page.',
 }
 
 function text(value: FormDataEntryValue | null): string {
