@@ -177,9 +177,10 @@ test('R3: a second browser without the cookie is sent to /unlock while the vault
     await stranger.close()
   }
 
-  // The first browser is still in.
-  await page.goto('/dashboard')
+  // The first browser is still in, and its pages are marked as not to be stored.
+  const response = await page.goto('/dashboard')
   await expect(page).toHaveURL(/\/dashboard$/)
+  expect(response?.headers()['cache-control']).toContain('no-store')
   await page.screenshot({ path: evidence('R3-first-browser-still-unlocked.png') })
 })
 
