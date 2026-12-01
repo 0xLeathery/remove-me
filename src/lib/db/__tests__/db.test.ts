@@ -1,0 +1,287 @@
+import { mkdtempSync, rmSync, existsSync, statSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { closeDb, dbFileExists, getDataDir, getDb, getDbPath } from '../index'
+import { migrate, migrations } from '../migrations'
+
+let dir: string
+const savedEnv = process.env.REMOVE_ME_DATA_DIR
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'remove-me-db-'))
+  process.env.REMOVE_ME_DATA_DIR = dir
+})
+
+afterEach(() => {
+  closeDb()
+  rmSync(dir, { recursive: true, force: true })
+  if (savedEnv === undefined) delete process.env.REMOVE_ME_DATA_DIR
+  else process.env.REMOVE_ME_DATA_DIR = savedEnv
+})
+
+describe('data directory', () => {
+  it('uses REMOVE_ME_DATA_DIR and the file name remove-me.db', () => {
+    expect(getDataDir()).toBe(dir)
+    expect(getDbPath()).toBe(join(dir, 'remove-me.db'))
+  })
+
+  it('defaults to ./data when the variable is unset', () => {
+    delete process.env.REMOVE_ME_DATA_DIR
+    expect(getDataDir()).toBe(join(process.cwd(), 'data'))
+  })
+})
+
+describe('getDb', () => {
+  it('does not create the file until first use', () => {
+    expect(dbFileExists()).toBe(false)
+    expect(existsSync(getDbPath())).toBe(false)
+    getDb()
+    expect(dbFileExists()).toBe(true)
+  })
+
+  it('creates a missing data directory', () => {
+    process.env.REMOVE_ME_DATA_DIR = join(dir, 'nested', 'data')
+    getDb()
+    expect(existsSync(join(dir, 'nested', 'data', 'remove-me.db'))).toBe(true)
+  })
+
+  it('keeps the database file private to the owner', () => {
+    getDb()
+    expect(statSync(getDbPath()).mode & 0o077).toBe(0)
+  })
+
+  it('returns the same handle on every call and keeps it on globalThis', () => {
+    const first = getDb()
+    expect(getDb()).toBe(first)
+    const slot = (globalThis as Record<symbol, unknown>)[Symbol.for('remove-me.db')]
+    expect(slot).toBeTruthy()
+  })
+
+  it('turns foreign keys on and uses the DELETE journal mode', () => {
+    const db = getDb()
+    expect(db.get<{ foreign_keys: number }>('PRAGMA foreign_keys')?.foreign_keys).toBe(1)
+    expect(db.get<{ journal_mode: string }>('PRAGMA journal_mode')?.journal_mode).toBe('delete')
+  })
+
+  it('reopens after closeDb and keeps the data', () => {
+    getDb().run("INSERT INTO settings (key, value, updated_at) VALUES ('k', 'v', 'now')")
+    closeDb()
+    expect(getDb().get<{ value: string }>("SELECT value FROM settings WHERE key = 'k'")?.value).toBe('v')
+  })
+
+  it('opens a different file when the data directory changes', () => {
+    getDb().run("INSERT INTO settings (key, value, updated_at) VALUES ('k', 'v', 'now')")
+    const other = mkdtempSync(join(tmpdir(), 'remove-me-db-'))
+    try {
+      process.env.REMOVE_ME_DATA_DIR = other
+      expect(getDb().get("SELECT value FROM settings WHERE key = 'k'")).toBeUndefined()
+    } finally {
+      closeDb()
+      rmSync(other, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('adapter', () => {
+  it('runs, gets and lists rows with positional parameters', () => {
+    const db = getDb()
+    const result = db.run(
+      'INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)',
+      'a',
+      '1',
+      'now'
+    )
+    expect(result.changes).toBe(1)
+    db.run('INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)', 'b', '2', 'now')
+    expect(db.get<{ value: string }>('SELECT value FROM settings WHERE key = ?', 'b')?.value).toBe('2')
+    expect(db.all<{ key: string }>('SELECT key FROM settings ORDER BY key').map((r) => r.key)).toEqual([
+      'a',
+      'b',
+    ])
+    expect(db.get('SELECT value FROM settings WHERE key = ?', 'missing')).toBeUndefined()
+  })
+
+  it('commits a transaction and returns its result', () => {
+    const db = getDb()
+    const value = db.transaction(() => {
+      db.run("INSERT INTO settings (key, value, updated_at) VALUES ('a', '1', 'now')")
+      return 42
+    })
+    expect(value).toBe(42)
+    expect(db.all('SELECT key FROM settings')).toHaveLength(1)
+  })
+
+  it('rolls a transaction back when the callback throws', () => {
+    const db = getDb()
+    expect(() =>
+      db.transaction(() => {
+        db.run("INSERT INTO settings (key, value, updated_at) VALUES ('a', '1', 'now')")
+        throw new Error('boom')
+      })
+    ).toThrow('boom')
+    expect(db.all('SELECT key FROM settings')).toHaveLength(0)
+  })
+})
+
+describe('migrations', () => {
+  it('brings a new database to the latest version', () => {
+    const db = getDb()
+    expect(db.get<{ user_version: number }>('PRAGMA user_version')?.user_version).toBe(
+      migrations.length
+    )
+  })
+
+  it('creates every table in the data model', () => {
+    const names = getDb()
+      .all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+      .map((r) => r.name)
+    expect(names).toEqual([
+      'brokers',
+      'identifiers',
+      'profiles',
+      'request_events',
+      'requests',
+      'settings',
+      'vault_meta',
+    ])
+  })
+
+  it('applies only the migrations that are missing and is safe to repeat', () => {
+    const raw = new DatabaseSync(':memory:')
+    const steps = [
+      'CREATE TABLE one (id INTEGER PRIMARY KEY)',
+      'CREATE TABLE two (id INTEGER PRIMARY KEY)',
+    ]
+    expect(migrate(raw, steps.slice(0, 1))).toBe(1)
+    expect(migrate(raw, steps)).toBe(2)
+    expect(migrate(raw, steps)).toBe(2)
+    const tables = raw
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+      .all()
+      .map((r) => r.name)
+    expect(tables).toEqual(['one', 'two'])
+    raw.close()
+  })
+
+  it('leaves the version unchanged when a migration fails', () => {
+    const raw = new DatabaseSync(':memory:')
+    expect(() =>
+      migrate(raw, ['CREATE TABLE one (id INTEGER PRIMARY KEY)', 'CREATE TABLE one (broken'])
+    ).toThrow()
+    expect(raw.prepare('PRAGMA user_version').get()?.user_version).toBe(1)
+    raw.close()
+  })
+
+  it('refuses a database written by a newer version of the app', () => {
+    const raw = new DatabaseSync(':memory:')
+    raw.exec('PRAGMA user_version = 99')
+    expect(() => migrate(raw, ['CREATE TABLE one (id INTEGER PRIMARY KEY)'])).toThrow(/newer/)
+    raw.close()
+  })
+})
+
+describe('schema rules', () => {
+  const now = '2026-12-01T00:00:00.000Z'
+
+  function seedProfile(id = 'p1') {
+    getDb().run(
+      'INSERT INTO profiles (id, jurisdiction, sealed, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
+      id,
+      'AU-QLD',
+      'sealed',
+      now,
+      now
+    )
+  }
+
+  it('allows only one vault_meta row', () => {
+    const db = getDb()
+    const insert = () =>
+      db.run(
+        `INSERT INTO vault_meta (id, kdf, kdf_params, salt, wrapped_dek, recovery_wrapped_dek, key_version, created_at)
+         VALUES (?, 'scrypt', '{}', 's', 'w', 'r', 1, ?)`,
+        1,
+        now
+      )
+    insert()
+    expect(insert).toThrow()
+    expect(() =>
+      db.run(
+        `INSERT INTO vault_meta (id, kdf, kdf_params, salt, wrapped_dek, recovery_wrapped_dek, key_version, created_at)
+         VALUES (2, 'scrypt', '{}', 's', 'w', 'r', 1, ?)`,
+        now
+      )
+    ).toThrow()
+  })
+
+  it('enforces the identifier foreign key and kinds, and cascades on profile delete', () => {
+    const db = getDb()
+    const insert = (id: string, profileId: string, kind: string) =>
+      db.run(
+        'INSERT INTO identifiers (id, profile_id, kind, sealed, is_contact_mailbox, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?)',
+        id,
+        profileId,
+        kind,
+        'sealed',
+        now,
+        now
+      )
+    expect(() => insert('i0', 'nobody', 'email')).toThrow()
+    seedProfile()
+    insert('i1', 'p1', 'email')
+    expect(() => insert('i2', 'p1', 'fax')).toThrow()
+    db.run('DELETE FROM profiles WHERE id = ?', 'p1')
+    expect(db.all('SELECT id FROM identifiers')).toHaveLength(0)
+  })
+
+  it('accepts only the documented request states and unique reference codes', () => {
+    const db = getDb()
+    seedProfile()
+    db.run(
+      "INSERT INTO brokers (slug, source, data, content_hash, verify_status, created_at, updated_at) VALUES ('b1', 'registry', '{}', 'h', 'verified', ?, ?)",
+      now,
+      now
+    )
+    const insert = (id: string, status: string, ref: string) =>
+      db.run(
+        `INSERT INTO requests (id, profile_id, broker_slug, kind, legal_basis, channel, status, ref_token,
+           template_id, template_version, sealed, created_at, updated_at)
+         VALUES (?, 'p1', 'b1', 'stop_marketing', 'APP 7', 'post', ?, ?, 'au-app7', 1, 'sealed', ?, ?)`,
+        id,
+        status,
+        ref,
+        now,
+        now
+      )
+    insert('r1', 'draft', 'RM-AAAAAA')
+    expect(() => insert('r2', 'deleted', 'RM-BBBBBB')).toThrow()
+    expect(() => insert('r3', 'draft', 'RM-AAAAAA')).toThrow()
+  })
+
+  it('keeps request events append-only', () => {
+    const db = getDb()
+    seedProfile()
+    db.run(
+      "INSERT INTO brokers (slug, source, data, content_hash, verify_status, created_at, updated_at) VALUES ('b1', 'registry', '{}', 'h', 'verified', ?, ?)",
+      now,
+      now
+    )
+    db.run(
+      `INSERT INTO requests (id, profile_id, broker_slug, kind, legal_basis, channel, status, ref_token,
+         template_id, template_version, sealed, created_at, updated_at)
+       VALUES ('r1', 'p1', 'b1', 'stop_marketing', 'APP 7', 'post', 'draft', 'RM-AAAAAA', 'au-app7', 1, 'sealed', ?, ?)`,
+      now,
+      now
+    )
+    db.run(
+      "INSERT INTO request_events (id, request_id, type, occurred_at, created_at) VALUES ('e1', 'r1', 'created', ?, ?)",
+      now,
+      now
+    )
+    expect(() => db.run("UPDATE request_events SET type = 'edited' WHERE id = 'e1'")).toThrow(
+      /append-only/
+    )
+  })
+})

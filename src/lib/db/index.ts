@@ -1,0 +1,146 @@
+/**
+ * The app's single SQLite database (`node:sqlite`), behind a small adapter.
+ *
+ * - Opened lazily by `getDb()` on first use, never at import, so `next build`
+ *   and module loading never touch the disk.
+ * - One handle per process, kept on `globalThis` so every bundle (route
+ *   handlers, server components, server actions) and every dev-mode reload
+ *   shares it.
+ * - The file is `remove-me.db` in `REMOVE_ME_DATA_DIR` (default `./data`).
+ *
+ * Repositories call `getDb()` inside each function. Personal data goes only
+ * into `sealed` columns, sealed by `src/lib/vault`.
+ */
+import 'server-only'
+import { chmodSync, existsSync, mkdirSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
+import { migrate } from './migrations'
+
+export const DB_FILE_NAME = 'remove-me.db'
+
+export type SqlValue = SQLInputValue
+
+export interface RunResult {
+  changes: number
+  lastInsertRowid: number
+}
+
+/** The adapter repositories use. All calls are synchronous. */
+export interface Db {
+  /** Runs one or more statements that take no parameters and return nothing. */
+  exec(sql: string): void
+  /** Runs one statement with positional `?` parameters. */
+  run(sql: string, ...params: SqlValue[]): RunResult
+  /** Returns the first row, or `undefined` when there is none. */
+  get<T = Record<string, unknown>>(sql: string, ...params: SqlValue[]): T | undefined
+  /** Returns every row. */
+  all<T = Record<string, unknown>>(sql: string, ...params: SqlValue[]): T[]
+  /** Runs `fn` in a transaction: commits when it returns, rolls back when it throws. Do not nest. */
+  transaction<T>(fn: () => T): T
+}
+
+interface OpenDatabase {
+  path: string
+  raw: DatabaseSync
+  db: Db
+}
+
+const SLOT = Symbol.for('remove-me.db')
+const store = globalThis as { [SLOT]?: OpenDatabase }
+
+/** The directory holding the database: `REMOVE_ME_DATA_DIR`, default `./data`. */
+export function getDataDir(): string {
+  const configured = process.env.REMOVE_ME_DATA_DIR?.trim()
+  return resolve(configured ? configured : 'data')
+}
+
+/** Absolute path of the database file. */
+export function getDbPath(): string {
+  return join(getDataDir(), DB_FILE_NAME)
+}
+
+/**
+ * Whether the database file exists on disk. Does not open or create it, so
+ * it is safe to call when deciding if a vault has been set up.
+ */
+export function dbFileExists(): boolean {
+  return existsSync(getDbPath())
+}
+
+function wrap(raw: DatabaseSync): Db {
+  return {
+    exec(sql) {
+      raw.exec(sql)
+    },
+    run(sql, ...params) {
+      const result = raw.prepare(sql).run(...params)
+      return {
+        changes: Number(result.changes),
+        lastInsertRowid: Number(result.lastInsertRowid),
+      }
+    },
+    get<T>(sql: string, ...params: SqlValue[]) {
+      return raw.prepare(sql).get(...params) as T | undefined
+    },
+    all<T>(sql: string, ...params: SqlValue[]) {
+      return raw.prepare(sql).all(...params) as T[]
+    },
+    transaction(fn) {
+      raw.exec('BEGIN IMMEDIATE')
+      try {
+        const result = fn()
+        raw.exec('COMMIT')
+        return result
+      } catch (error) {
+        raw.exec('ROLLBACK')
+        throw error
+      }
+    },
+  }
+}
+
+function open(path: string): OpenDatabase {
+  mkdirSync(getDataDir(), { recursive: true, mode: 0o700 })
+  const raw = new DatabaseSync(path)
+  try {
+    // The file holds ciphertext, but there is no reason for other local
+    // accounts to read it. Not every filesystem supports modes.
+    try {
+      chmodSync(path, 0o600)
+    } catch {}
+    raw.exec('PRAGMA journal_mode = DELETE')
+    raw.exec('PRAGMA foreign_keys = ON')
+    migrate(raw)
+  } catch (error) {
+    raw.close()
+    throw error
+  }
+  return { path, raw, db: wrap(raw) }
+}
+
+/**
+ * Returns the shared database, opening it (and creating the data directory,
+ * the file and the schema) on first use.
+ */
+export function getDb(): Db {
+  const path = getDbPath()
+  const current = store[SLOT]
+  if (current && current.path === path) return current.db
+  if (current) closeDb()
+
+  const opened = open(path)
+  store[SLOT] = opened
+  return opened.db
+}
+
+/**
+ * Closes the shared database if it is open. The next `getDb()` reopens it.
+ * Needed before the file is deleted or replaced.
+ */
+export function closeDb(): void {
+  const current = store[SLOT]
+  if (!current) return
+  delete store[SLOT]
+  current.raw.close()
+}
