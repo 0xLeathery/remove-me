@@ -41,6 +41,8 @@ const EQUIFAX = 'equifax-marketing-au'
 const EQUIFAX_LEGAL = 'Equifax Australia Marketing Services Pty Limited'
 const EQUIFAX_EMAIL = 'customercomplaintsAU@equifax.com'
 const ADDRESS = '12 Banksia Street, Paddington QLD 4064, Australia'
+// A letter's list keeps each address's own first line, place and postcode beside its one line (as-sent.ts).
+const ADDRESS_FIELDS = { line1: '12 Banksia Street', locality: 'Paddington', postcode: '4064' }
 const REASON = 'You said you hold nothing about me, but your marketing letters keep arriving.'
 
 beforeEach(async () => {
@@ -159,7 +161,7 @@ describe('prepareComplaint', () => {
 
     const sent = await stored(prepared.id)
     expect(sent.letter.body).toContain(`Address: ${ADDRESS}\n`)
-    expect(sent.letter.disclosed).toContainEqual({ label: 'Address', value: ADDRESS })
+    expect(sent.letter.disclosed).toContainEqual({ label: 'Address', value: ADDRESS, address: ADDRESS_FIELDS })
 
     await prepareComplaint(vault, prepared.id, {}, clock)
     const body = (await stored(prepared.id)).letter.complaint!.body

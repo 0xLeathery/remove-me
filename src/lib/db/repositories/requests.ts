@@ -44,6 +44,16 @@ export interface DisclosedDetail {
   /** `Name`, `Email`, `Former name`, `Other email`, `Phone` or `Address`. */
   label: string
   value: string
+  /**
+   * For an address in a letter written since M4: its first line, its
+   * suburb, town or city, and its postcode, as the profile held them apart
+   * when the letter was written. `value` is the same address on one line,
+   * from which the first line cannot be told when it has a comma in it
+   * ("Unit 3, 7 Wattle Lane"). Recording a letter as sent judges whether
+   * the address is still in its text by these (`src/lib/requests/as-sent.ts`).
+   * Absent on a record written before, and on a web form's list.
+   */
+  address?: { line1: string; locality: string; postcode?: string }
 }
 
 /**

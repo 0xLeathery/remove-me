@@ -178,6 +178,84 @@ describe('stillDisclosed', () => {
     expect(labels(LETTER.replace(PHONE.value, written))).not.toContain('Phone')
   })
 
+  describe('an address sealed with its own first line (letters written since M4)', () => {
+    // "Unit 3, 7 Wattle Lane" is one first line, with a comma in it. Read from the one-line
+    // form, the first line was taken to be "Unit 3".
+    const UNIT = {
+      label: 'Address',
+      value: 'Unit 3, 7 Wattle Lane, Newtown NSW 2042, Australia',
+      address: { line1: 'Unit 3, 7 Wattle Lane', locality: 'Newtown', postcode: '2042' },
+    }
+    const letter = (written: string, detail: { label: string; value: string } = UNIT) =>
+      labels(`Name: ${NAME.value}\nAddress: ${written}\n\nYours faithfully`, [detail])
+
+    it.each([
+      ['as the letter wrote it', 'Unit 3, 7 Wattle Lane, Newtown NSW 2042, Australia'],
+      ['the comma inside the first line taken out', 'Unit 3 7 Wattle Lane, Newtown NSW 2042'],
+      ['the country and the state taken off', 'Unit 3, 7 Wattle Lane, Newtown 2042'],
+      ['wrapped over lines, in capitals', 'UNIT 3\n7 WATTLE LANE\nNEWTOWN NSW 2042'],
+    ])('is still there with %s', (_how, written) => {
+      expect(letter(written)).toEqual(['Address'])
+    })
+
+    it.each([
+      ['the street taken out, the unit left', 'Unit 3, Newtown NSW 2042, Australia'],
+      ['the unit taken out, the street left', '7 Wattle Lane, Newtown NSW 2042, Australia'],
+      ['another unit', 'Unit 4, 7 Wattle Lane, Newtown NSW 2042, Australia'],
+      ['another street number', 'Unit 3, 17 Wattle Lane, Newtown NSW 2042, Australia'],
+      ['the first line written another way', '3/7 Wattle Lane, Newtown NSW 2042, Australia'],
+      ['the postcode taken out', 'Unit 3, 7 Wattle Lane, Newtown NSW, Australia'],
+      ['the whole address taken out', ''],
+    ])('is not there with %s', (_how, written) => {
+      expect(letter(written)).toEqual([])
+    })
+
+    it('is what tells it from the same value without one: an older record is read from its one line, as before', () => {
+      const older = { label: UNIT.label, value: UNIT.value }
+      // With the street taken out and the unit left: the older reading takes "Unit 3" for the first line.
+      expect(letter('Unit 3, Newtown NSW 2042, Australia', older)).toEqual(['Address'])
+      expect(letter('Unit 3, Newtown NSW 2042, Australia', UNIT)).toEqual([])
+      // And both agree on an address whose first line has no comma.
+      const plainLine = { ...ADDRESS, address: { line1: '12 Banksia Street', locality: 'Paddington', postcode: '4064' } }
+      for (const written of ['12 Banksia Street, Paddington QLD 4064', 'Paddington QLD 4064, Australia', '12 Banksia Street, Paddington']) {
+        expect(letter(written, plainLine), written).toEqual(letter(written, ADDRESS))
+      }
+    })
+
+    it('does not let a second line, the state or the country decide', () => {
+      const flat = {
+        label: 'Address',
+        value: '9 Quay Street, Flat 2, Bristol BS1 4DJ, United Kingdom',
+        address: { line1: '9 Quay Street', locality: 'Bristol', postcode: 'BS1 4DJ' },
+      }
+      expect(letter('9 Quay Street, Bristol BS1 4DJ', flat)).toEqual(['Address'])
+      expect(letter('Flat 2, Bristol BS1 4DJ', flat)).toEqual([])
+      expect(letter('9 Quay Street, Flat 2, Bristol BS1', flat)).toEqual([])
+    })
+
+    it('takes the first line and the first word of the place when the address has no postcode', () => {
+      const noPostcode = {
+        label: 'Address',
+        value: 'The Old Forge, Mill Lane, Kinsale Cork, Ireland',
+        address: { line1: 'The Old Forge, Mill Lane', locality: 'Kinsale Cork' },
+      }
+      expect(letter('The Old Forge, Mill Lane, Kinsale', noPostcode)).toEqual(['Address'])
+      expect(letter('The Old Forge, Kinsale Cork, Ireland', noPostcode)).toEqual([])
+      expect(letter('The Old Forge, Mill Lane, Ireland', noPostcode)).toEqual([])
+    })
+
+    it('keeps the structure on the details it gives back, so a complaint is judged the same way', () => {
+      const kept = stillDisclosed(`Address: ${UNIT.value}`, [UNIT])
+      expect(kept).toEqual([UNIT])
+      expect(stillDisclosed('Address: Unit 3, Newtown NSW 2042', kept)).toEqual([])
+    })
+
+    it('falls back to the one line when the structure holds no first line', () => {
+      const odd = { ...UNIT, address: { line1: '  ', locality: '' } }
+      expect(letter('Unit 3, Newtown NSW 2042, Australia', odd)).toEqual(['Address'])
+    })
+  })
+
   it('finds a phone number that follows other digits on the line before', () => {
     const sent = LETTER.replace(`Phone: ${PHONE.value}`, 'Customer number 2024\n0491 570 156')
     expect(labels(sent)).toContain('Phone')

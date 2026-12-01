@@ -91,6 +91,8 @@ describe('disclosedDetails', () => {
 
 const clock = { today: '2026-12-01', serverToday: '2026-12-01' }
 const ADDRESS = '12 Banksia Street, Paddington QLD 4064, Australia'
+// A letter's list keeps each address's own first line, place and postcode beside its one line (as-sent.ts).
+const ADDRESS_FIELDS = { line1: '12 Banksia Street', locality: 'Paddington', postcode: '4064' }
 
 describe('disclosedRecord', () => {
 
@@ -102,7 +104,7 @@ describe('disclosedRecord', () => {
       list: [
         { label: 'Name', value: 'Zebediah Quartermaine' },
         { label: 'Email', value: PERSONA.email },
-        { label: 'Address', value: ADDRESS },
+        { label: 'Address', value: ADDRESS, address: ADDRESS_FIELDS },
       ],
     }
     expect(await disclosedRecord(vault, made)).toEqual(inLetter)
@@ -146,7 +148,7 @@ describe('disclosedRecord', () => {
         { label: 'Name', value: 'Zebediah Quartermaine' },
         { label: 'Email', value: PERSONA.email },
         { label: 'Phone', value: '+61 491 570 156' },
-        { label: 'Address', value: ADDRESS },
+        { label: 'Address', value: ADDRESS, address: ADDRESS_FIELDS },
       ],
     })
   })
@@ -179,6 +181,7 @@ describe('disclosedRecord', () => {
 
 describe('checkLetterDetails', () => {
   const NEW_ADDRESS = '99 Wattle Road, Paddington QLD 4064, Australia'
+  const NEW_ADDRESS_FIELDS = { ...ADDRESS_FIELDS, line1: '99 Wattle Road' }
   const moveHouse = () =>
     replaceAddresses(vault, profileId, [{ ...PERSONA.address, id: details.addresses[0].id, line1: '99 Wattle Road' }])
   const again = async (made: RequestRecord) => (await getRequest(vault, made.id))!
@@ -198,13 +201,13 @@ describe('checkLetterDetails', () => {
         { label: 'Name', value: 'Zebediah Quartermaine' },
         { label: 'Email', value: PERSONA.email },
         { label: 'Phone', value: '+61 491 570 156' },
-        { label: 'Address', value: ADDRESS },
+        { label: 'Address', value: ADDRESS, address: ADDRESS_FIELDS },
       ],
       now: [
         { label: 'Name', value: 'Zebediah Quartermaine' },
         { label: 'Email', value: PERSONA.email },
         { label: 'Phone', value: '+61 491 570 156' },
-        { label: 'Address', value: NEW_ADDRESS },
+        { label: 'Address', value: NEW_ADDRESS, address: NEW_ADDRESS_FIELDS },
       ],
     })
   })

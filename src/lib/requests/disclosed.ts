@@ -268,7 +268,17 @@ export async function letterDisclosure(
       { label: 'Email', value: mailbox.value },
       ...otherEmails.map((item) => ({ label: 'Other email', value: item.value })),
       ...phones.map((item) => ({ label: 'Phone', value: formatPhone(item.value) })),
-      ...addresses.map((item) => ({ label: 'Address', value: item.value })),
+      // With the first line, the place and the postcode as the profile holds them apart:
+      // the record of what a sent letter carried is judged by them (`as-sent.ts`).
+      ...addresses.map((item) => ({
+        label: 'Address',
+        value: item.value,
+        address: {
+          line1: item.address.line1,
+          locality: item.address.locality,
+          ...(item.address.postcode ? { postcode: item.address.postcode } : {}),
+        },
+      })),
     ],
     identifierIds: [mailbox.id, ...[...formerNames, ...otherEmails, ...phones, ...addresses].map((item) => item.id)],
     fullName,

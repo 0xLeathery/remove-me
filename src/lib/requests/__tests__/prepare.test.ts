@@ -48,6 +48,9 @@ const FULL_NAME = 'Zebediah Quartermaine'
 const CORRECTION = 'You list my street number as 21. It should say 12.'
 const ADDRESS = '12 Banksia Street, Paddington QLD 4064, Australia'
 const NEW_ADDRESS = '99 Wattle Road, Paddington QLD 4064, Australia'
+// A letter's list keeps each address's own first line, place and postcode beside its one line (as-sent.ts).
+const ADDRESS_FIELDS = { line1: '12 Banksia Street', locality: 'Paddington', postcode: '4064' }
+const NEW_ADDRESS_FIELDS = { ...ADDRESS_FIELDS, line1: '99 Wattle Road' }
 
 function input(overrides: Partial<PrepareInput> = {}): PrepareInput {
   return { brokerSlug: EQUIFAX, kind: 'stop_marketing', channel: 'email', today: TODAY, ...overrides }
@@ -296,7 +299,7 @@ describe('prepareRequest', () => {
       { label: 'Email', value: PERSONA.email },
       { label: 'Other email', value: PERSONA.oldEmail },
       { label: 'Phone', value: '+61 491 570 156' },
-      { label: 'Address', value: ADDRESS },
+      { label: 'Address', value: ADDRESS, address: ADDRESS_FIELDS },
     ])
     // Line for line what the letter says.
     expect(request.letter.body).toContain(
@@ -717,7 +720,7 @@ describe('markSent', () => {
     expect((await getRequest(vault, result.id))?.letter.disclosed).toEqual([
       { label: 'Name', value: FULL_NAME },
       { label: 'Email', value: PERSONA.email },
-      { label: 'Address', value: ADDRESS },
+      { label: 'Address', value: ADDRESS, address: ADDRESS_FIELDS },
     ])
   })
 
@@ -746,7 +749,7 @@ describe('markSent', () => {
       { label: 'Former name', value: PERSONA.formerName },
       { label: 'Email', value: PERSONA.email },
       { label: 'Phone', value: '+61 491 570 156' },
-      { label: 'Address', value: ADDRESS },
+      { label: 'Address', value: ADDRESS, address: ADDRESS_FIELDS },
     ])
     // The record and the letter say the same thing, and neither has what the letter never carried.
     for (const detail of sent.letter.disclosed!) expect(sent.letter.body).toContain(`${detail.label}: ${detail.value}\n`)
@@ -855,8 +858,55 @@ describe('markSent', () => {
     expect((await getRequest(vault, result.id))?.letter.disclosed).toEqual([
       { label: 'Name', value: FULL_NAME },
       { label: 'Email', value: PERSONA.email },
-      { label: 'Address', value: ADDRESS },
+      { label: 'Address', value: ADDRESS, address: ADDRESS_FIELDS },
     ])
+  })
+
+  describe('an address whose first line has a comma in it', () => {
+    const UNIT_LINE = 'Unit 3, 7 Wattle Lane'
+    const UNIT = 'Unit 3, 7 Wattle Lane, Paddington QLD 4064, Australia'
+    // The street taken out by hand, the unit left: the letter no longer gives the address.
+    const streetOut = (body: string) => body.replace(`Address: ${UNIT}`, 'Address: Unit 3, Paddington QLD 4064, Australia')
+
+    async function unitLetter() {
+      const { profile, details } = await fullProfile()
+      await replaceAddresses(vault, profile.id, [{ ...PERSONA.address, id: details.addresses[0].id, line1: UNIT_LINE }])
+      const { result, request } = await prepared({ identifierIds: [details.addresses[0].id] })
+      expect(request.letter.body).toContain(`Address: ${UNIT}\n`)
+      return { id: result.id, request }
+    }
+
+    it('is judged by its own first line, which the letter seals with its list', async () => {
+      const { id, request } = await unitLetter()
+      expect(request.letter.disclosed?.at(-1)).toEqual({
+        label: 'Address',
+        value: UNIT,
+        address: { ...ADDRESS_FIELDS, line1: UNIT_LINE },
+      })
+
+      const body = streetOut(request.letter.body)
+      expect(await markSent(vault, id, { sentDate: TODAY, subject: request.letter.subject, body }, clock)).toEqual({ ok: true })
+      expect((await getRequest(vault, id))?.letter.disclosed?.map((detail) => detail.label)).toEqual(['Name', 'Email'])
+    })
+
+    it('is read from its one line, as before, on a letter whose list was sealed before M4', async () => {
+      const { id, request } = await unitLetter()
+      const older = {
+        ...request.letter,
+        disclosed: request.letter.disclosed!.map(({ label, value }) => ({ label, value })),
+      }
+      await changeRequest(vault, request, { letter: older })
+      const draft = (await getRequest(vault, id))!
+
+      const body = streetOut(draft.letter.body)
+      expect(await markSent(vault, id, { sentDate: TODAY, subject: draft.letter.subject, body }, clock)).toEqual({ ok: true })
+      // The older reading takes "Unit 3" for the first line, so the address stays on the record.
+      expect((await getRequest(vault, id))?.letter.disclosed).toEqual([
+        { label: 'Name', value: FULL_NAME },
+        { label: 'Email', value: PERSONA.email },
+        { label: 'Address', value: UNIT },
+      ])
+    })
   })
 
   it('always records the name and the contact email: the letter is the person’s, and sent from that mailbox', async () => {
@@ -982,7 +1032,7 @@ describe('rewriteLetter', () => {
       { label: 'Name', value: FULL_NAME },
       { label: 'Email', value: PERSONA.email },
       { label: 'Phone', value: '+61 491 570 156' },
-      { label: 'Address', value: NEW_ADDRESS },
+      { label: 'Address', value: NEW_ADDRESS, address: NEW_ADDRESS_FIELDS },
     ]
     const expected = auApp7.render({
       ref: request.refToken,
@@ -1033,7 +1083,7 @@ describe('rewriteLetter', () => {
     expect(letter.disclosed).toEqual([
       { label: 'Name', value: FULL_NAME },
       { label: 'Email', value: PERSONA.email },
-      { label: 'Address', value: NEW_ADDRESS },
+      { label: 'Address', value: NEW_ADDRESS, address: NEW_ADDRESS_FIELDS },
     ])
     expect(letter.identifierIds).toEqual([details.emails[0].id, details.addresses[0].id])
     expect(letter.body).not.toMatch(/Phone:/)

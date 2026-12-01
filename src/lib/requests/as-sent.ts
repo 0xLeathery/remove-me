@@ -17,10 +17,16 @@
  * - An **address** is still carried when its first line and its postcode
  *   are both in the text, or, for an address with no postcode, its first
  *   line and the first word of its suburb, town or city. The country, the
- *   state or region, the commas and the line breaks do not decide it:
- *   taking ", Australia" off the line, adding a comma or wrapping the
- *   address over three lines leaves it on the record; taking the street
- *   line out removes it.
+ *   state or region, a second line, the commas and the line breaks do not
+ *   decide it: taking ", Australia" off the line, adding a comma or
+ *   wrapping the address over three lines leaves it on the record; taking
+ *   the street line out removes it.
+ *
+ *   The first line is the address's own first line as the person entered
+ *   it on their profile ("Unit 3, 7 Wattle Lane" is one first line), which
+ *   a letter written since M4 seals with its list. A record written before
+ *   holds the address on one line only, and its first line is then taken
+ *   to be the text before the first comma ("Unit 3"), as it was.
  * - A **phone number** matches on its digits, in any usual spelling of
  *   the same number: with or without spaces and brackets, with `+` or `00`
  *   and the country code, or the way it is dialled inside its country.
@@ -34,6 +40,14 @@
  *
  * What the rule does not do:
  *
+ * - It does not know a first line that was written another way. "3/7
+ *   Wattle Lane" for "Unit 3, 7 Wattle Lane" is, to the rule, the address
+ *   taken out: the words must be the same words in the same order.
+ * - It does not notice a name the person deleted from the letter, or a
+ *   contact email they changed by hand: those two always stay on the
+ *   record, and so go into a complaint.
+ * - A removed former name, like a removed address, counts as carried when
+ *   a longer one that contains it stayed.
  * - It does not tell two details apart by where they are in the letter.
  *   When an address was taken out, and its first line and postcode are
  *   also part of a longer address that stayed, both stay on the record.
@@ -49,6 +63,8 @@ import { parsePhoneNumberFromString } from 'libphonenumber-js'
 interface Detail {
   label: string
   value: string
+  /** An address's own first line, place and postcode, when the list holds them (letters written since M4). */
+  address?: { line1: string; locality: string; postcode?: string }
 }
 
 /** Unicode spellings made one, invisible characters taken out. Line breaks stay. */
@@ -120,6 +136,11 @@ function emailAppears(text: string, value: string): boolean {
  * [postcode], country`. The postcode is whatever ends the place part and
  * has a digit in it (`4064`, `BS1 4DJ`).
  *
+ * This reading is for a record that holds the address on one line only
+ * (written before M4). It cannot know where a first line with a comma in
+ * it ends, and takes the text before the first comma. A list that carries
+ * the address's own fields is judged by those (`structuredKeys`).
+ *
  * `null` when the value holds no first line.
  */
 function addressKeys(value: string): { firstLine: string; place: string | null } | null {
@@ -139,8 +160,23 @@ function addressKeys(value: string): { firstLine: string; place: string | null }
   return { firstLine: parts[0], place: postcode.length > 0 ? postcode.join(' ') : (tokens[0] ?? null) }
 }
 
-function addressAppears(value: string, textWords: string): boolean {
-  const keys = addressKeys(value)
+/**
+ * The same two keys from the address's own fields, for a detail that
+ * carries them: the first line as the person entered it, commas and all,
+ * and the postcode, or without one the first word of the suburb, town or
+ * city. `null` when the fields hold no first line (then the one-line form
+ * is read instead).
+ */
+function structuredKeys(address: NonNullable<Detail['address']>): { firstLine: string; place: string | null } | null {
+  if (words(address.line1).length === 0) return null
+  const postcode = address.postcode?.trim() ?? ''
+  if (words(postcode).length > 0) return { firstLine: address.line1, place: postcode }
+  const firstWord = words(address.locality).split(' ')[0]
+  return { firstLine: address.line1, place: firstWord.length > 0 ? firstWord : null }
+}
+
+function addressAppears(detail: Detail, textWords: string): boolean {
+  const keys = (detail.address && structuredKeys(detail.address)) ?? addressKeys(detail.value)
   if (!keys) return false
   return hasWords(textWords, keys.firstLine) && (keys.place === null || hasWords(textWords, keys.place))
 }
@@ -194,7 +230,7 @@ function detailAppears(detail: Detail, text: Searched): boolean {
     case 'Phone':
       return phonePatterns(plain(detail.value)).some((pattern) => pattern.test(text.plain))
     case 'Address':
-      return addressAppears(detail.value, text.words)
+      return addressAppears(detail, text.words)
     case 'Other email':
       return emailAppears(text.flat, flat(detail.value))
     default:
