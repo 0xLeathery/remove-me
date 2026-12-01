@@ -92,7 +92,15 @@ export const brokerSchema = z
     name: text,
     legal_name: text.optional(),
     domains: z.array(text).min(1),
-    category: z.enum(['people_search', 'marketing', 'financial', 'recruitment', 'risk_mitigation']),
+    category: z.enum([
+      'people_search',
+      'marketing',
+      'financial',
+      'recruitment',
+      'risk_mitigation',
+      'business_contacts',
+      'property',
+    ]),
     jurisdictions: z.array(text).min(1),
     channels: z.array(channelSchema).min(1),
     /** The kinds of request the broker acts on. A verified entry lists at least one. */

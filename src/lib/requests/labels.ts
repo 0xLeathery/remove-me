@@ -78,6 +78,8 @@ export const CATEGORY_LABELS: Record<string, string> = {
   financial: 'Financial data',
   recruitment: 'Recruitment',
   risk_mitigation: 'Risk and identity checks',
+  business_contacts: 'Business contact data',
+  property: 'Property data',
 }
 
 export function categoryLabel(category: string): string {
