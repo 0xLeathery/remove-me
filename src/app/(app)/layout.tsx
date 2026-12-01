@@ -1,3 +1,4 @@
+import { Fragment } from 'react'
 import Link from 'next/link'
 import { VaultWatch } from '@/components/vault/vault-watch'
 import { listProfiles } from '@/lib/db/repositories/profiles'
@@ -33,6 +34,14 @@ const navigation = [
  * (a switch, a person added or removed, a changed name) marks the layout
  * to be read afresh, and `VaultWatch` is given the mark of the choice this
  * page was rendered under, to notice a switch made in another tab.
+ *
+ * Every screen is also started afresh when that mark changes (the `key`
+ * around `children`): a switch made in this tab leaves nothing the browser
+ * was holding for the person before. A card left in edit mode, an open
+ * dialog and a half-typed box are closed and emptied, not carried over
+ * under the next person's name. (Each page hands the mark to its own forms
+ * itself, see `PersonPage`; the server refuses a write whose mark is not
+ * the session's.)
  *
  * While nobody has confirmed that the vault's recovery key was saved, every
  * screen carries a warning under the header. It is worked out here, from
@@ -78,7 +87,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       {recoveryKeyPending() && <RecoveryKeyWarning />}
 
       <main className="container mx-auto px-4 py-8">
-        <VaultWatch person={person}>{children}</VaultWatch>
+        <VaultWatch person={person}>
+          {/* A new choice of person starts the screen afresh: see the note above. */}
+          <Fragment key={person}>{children}</Fragment>
+        </VaultWatch>
       </main>
     </div>
   )
