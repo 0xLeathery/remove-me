@@ -24,6 +24,7 @@ import * as appActions from '@/app/(app)/actions'
 import * as brokerActions from '@/app/(app)/brokers/actions'
 import * as onboardingActions from '@/app/(app)/onboarding/actions'
 import * as otherActions from '@/app/(app)/other-actions/actions'
+import * as peopleActions from '@/app/(app)/people/actions'
 import * as profileActions from '@/app/(app)/profile/actions'
 import * as requestActions from '@/app/(app)/requests/actions'
 import * as settingsActions from '@/app/(app)/settings/actions'
@@ -229,6 +230,25 @@ const OWN: Record<string, () => Promise<unknown>> = {
     otherActions.markOneOffDoneAction({}, form({ action: REGISTER, date: addDays(TODAY, -3), today: TODAY })),
   // He has marked it as done; she has not. Taking "her" mark off must leave his.
   'other-actions/clearOneOffDoneAction': () => otherActions.clearOneOffDoneAction({}, form({ action: REGISTER })),
+  // A third person, added while she is active.
+  'people/addPersonAction': () =>
+    peopleActions.addPersonAction(
+      {
+        name,
+        formerNames: [],
+        place: { country: 'AU', region: 'NSW' },
+        addresses: [],
+        phones: [],
+        emails: [{ address: 'changed@example.test', isContact: true }],
+      },
+      2
+    ),
+  // It is the active person who goes, whoever the form names: she types her own name and sends his ID.
+  'people/removePersonAction': () =>
+    peopleActions.removePersonAction({}, form({ firstName: 'Marigold', profile: zebediah.id, id: zebediah.id })),
+  // Switching is allowed to anyone who has unlocked the vault. It changes who is shown and not one row.
+  'people/switchProfileAction': () =>
+    peopleActions.switchProfileAction({}, form({ profile: zebediah.id, from: 'requests', request: herDraftId })),
   'profile/saveNameAction': () => profileActions.saveNameAction(name),
   'profile/saveJurisdictionAction': () => profileActions.saveJurisdictionAction({ country: 'AU', region: 'VIC' }),
   'profile/saveAddressesAction': async () => {
@@ -477,6 +497,12 @@ const REPOSITORY: Record<string, () => Promise<void>> = {
     expect(requestsRepository.discardDraft(hers, draftId)).toBe(false)
     expect(await getRequest(his, draftId)).not.toBeNull()
   },
+  'requests/removeAllRequests': async () => {
+    // Part of removing a person: with her handle it is her requests that go, and none of his.
+    expect(getDb().transaction(() => requestsRepository.removeAllRequests(hers))).toBe(1)
+    expect(requestsRepository.listRequestSummaries(hers)).toEqual([])
+    expect(requestsRepository.listRequestSummaries(his)).toHaveLength(6)
+  },
   // The four writers are given his request exactly as he would read it: a true copy of its state and version.
   'requests/writeRequest': async () => {
     const current = (await getRequest(his, sentId))!
@@ -559,6 +585,7 @@ describe('the lists above', () => {
       brokers: brokerActions,
       onboarding: onboardingActions,
       'other-actions': otherActions,
+      people: peopleActions,
       profile: profileActions,
       requests: requestActions,
       settings: settingsActions,

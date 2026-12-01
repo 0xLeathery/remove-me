@@ -132,6 +132,10 @@ function open(path: string): OpenDatabase {
     hardenConnection(raw)
     raw.exec('PRAGMA journal_mode = DELETE')
     raw.exec('PRAGMA foreign_keys = ON')
+    // What is deleted is overwritten with zeros, not just marked as free:
+    // a discarded draft, and a person removed from the vault, leave nothing
+    // in the file's unused space (their rows' plaintext columns included).
+    raw.exec('PRAGMA secure_delete = ON')
     migrate(raw)
   } catch (error) {
     raw.close()

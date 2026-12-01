@@ -343,6 +343,28 @@ export function discardDraft(scope: ProfileVault, id: string): boolean {
   })
 }
 
+/**
+ * Removes every request of this profile, sent ones included, with their
+ * history: part of removing a person from the vault. **Call it only inside
+ * the transaction that removes the profile** (`removeProfile`); nothing
+ * else may remove a request that was sent.
+ *
+ * The history goes first (the append-only rule on `request_events` stops
+ * changes, not removal, as for a discarded draft). The requests go in one
+ * statement, so a request and the earlier request it follows
+ * (`parent_request_id`), which are always the same person's, go together.
+ *
+ * @returns how many requests were removed
+ */
+export function removeAllRequests(scope: ProfileVault): number {
+  const db = getDb()
+  db.run(
+    'DELETE FROM request_events WHERE request_id IN (SELECT id FROM requests WHERE profile_id = ?)',
+    scope.profileId
+  )
+  return db.run('DELETE FROM requests WHERE profile_id = ?', scope.profileId).changes
+}
+
 /** One of this profile's requests with its letter, or `null`. */
 export async function getRequest(vault: ProfileVault, id: string): Promise<RequestRecord | null> {
   const row = getRow(vault, id)

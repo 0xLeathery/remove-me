@@ -21,6 +21,7 @@ import * as appActions from '@/app/(app)/actions'
 import * as brokerActions from '@/app/(app)/brokers/actions'
 import * as onboardingActions from '@/app/(app)/onboarding/actions'
 import * as otherActions from '@/app/(app)/other-actions/actions'
+import * as peopleActions from '@/app/(app)/people/actions'
 import * as profileActions from '@/app/(app)/profile/actions'
 import * as requestActions from '@/app/(app)/requests/actions'
 import * as settingsActions from '@/app/(app)/settings/actions'
@@ -28,7 +29,7 @@ import * as setupActions from '@/app/setup/actions'
 import * as unlockActions from '@/app/unlock/actions'
 import { addDays, todayIso } from '@/lib/dates'
 import { closeDb, getDb, getDbPath } from '@/lib/db'
-import { FULL_PROFILE, PERSONA, vault } from '@/lib/db/repositories/__tests__/helpers'
+import { FULL_PROFILE, PERSONA, SECOND_PROFILE, vault } from '@/lib/db/repositories/__tests__/helpers'
 import { setActionDone } from '@/lib/db/repositories/one-off-actions'
 import { createProfile, updateProfileName } from '@/lib/db/repositories/profiles'
 import { changeRequest, getRequest } from '@/lib/db/repositories/requests'
@@ -51,6 +52,7 @@ let sentRequestId: string
 let complaintRequestId: string
 /** A request whose complaint was sent 35 days ago: the regulator's complaint can be prepared. */
 let lodgeableRequestId: string
+let secondProfileId: string
 
 const name = { firstName: 'Changed', middleName: '', lastName: 'Name' }
 const address = { ...PERSONA.address, line2: '', line1: '1 Changed Street' }
@@ -86,6 +88,23 @@ const ACTIONS: Record<string, () => Promise<unknown>> = {
   // The action is marked as done in `beforeEach`, so a call let through would take the mark off.
   'other-actions/clearOneOffDoneAction': () =>
     otherActions.clearOneOffDoneAction({}, form({ action: 'do-not-call-register' })),
+  // A second person is added in `beforeEach`: a call let through would switch to them,
+  'people/switchProfileAction': () => peopleActions.switchProfileAction({}, form({ profile: secondProfileId, from: 'requests' })),
+  // add a third,
+  'people/addPersonAction': () =>
+    peopleActions.addPersonAction(
+      {
+        name,
+        formerNames: [],
+        place: { country: 'AU', region: 'NSW' },
+        addresses: [],
+        phones: [],
+        emails: [{ address: 'changed@example.test', isContact: true }],
+      },
+      2
+    ),
+  // or remove the first, who is the active person of the session.
+  'people/removePersonAction': () => peopleActions.removePersonAction({}, form({ firstName: 'Zeb' })),
   'profile/saveNameAction': () => profileActions.saveNameAction(name),
   'profile/saveJurisdictionAction': () => profileActions.saveJurisdictionAction({ country: 'AU', region: 'NSW' }),
   'profile/saveAddressesAction': () => profileActions.saveAddressesAction([address]),
@@ -234,6 +253,7 @@ beforeEach(async () => {
   if (!complained.ok) throw new Error(complained.reason)
   // After the letters were written: the draft now carries a name the profile no longer gives.
   await updateProfileName(vault, profile.id, { firstName: 'Zeb', lastName: PERSONA.lastName })
+  secondProfileId = (await createProfile(vault, SECOND_PROFILE, { after: 1 })).id
   revalidated.length = 0
 })
 
@@ -296,6 +316,7 @@ describe('the list above', () => {
       brokers: brokerActions,
       onboarding: onboardingActions,
       'other-actions': otherActions,
+      people: peopleActions,
       profile: profileActions,
       requests: requestActions,
       settings: settingsActions,
@@ -328,6 +349,7 @@ describe('the list above', () => {
         '(app)/brokers/actions.ts',
         '(app)/onboarding/actions.ts',
         '(app)/other-actions/actions.ts',
+        '(app)/people/actions.ts',
         '(app)/profile/actions.ts',
         '(app)/requests/actions.ts',
         '(app)/settings/actions.ts',

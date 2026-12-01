@@ -14,6 +14,7 @@
 import 'server-only'
 import { randomUUID } from 'node:crypto'
 import { getDb } from '@/lib/db'
+import type { ProfileVault } from '@/lib/profile/scope'
 import { MAX_PROFILES, type Address, type ProfileName } from '@/lib/profile/types'
 import type { UnlockedVault } from '@/lib/vault'
 import {
@@ -28,6 +29,8 @@ import {
   type IdentifierKind,
   type SealedIdentifier,
 } from './identifiers'
+import { removeDoneActions } from './one-off-actions'
+import { removeAllRequests } from './requests'
 
 interface ProfileRow {
   id: string
@@ -271,4 +274,36 @@ export function updateProfileJurisdiction(profileId: string, jurisdiction: strin
     profileId
   )
   return result.changes === 1
+}
+
+/**
+ * Removes one person from the vault for good: their profile, every detail,
+ * every request with its history (sent ones included), and their record of
+ * one-off actions. One transaction: all of it goes, or none of it.
+ *
+ * - The last person is never removed. A vault without a profile is what
+ *   "Delete everything" is for. The count is taken inside the transaction,
+ *   so two removals made together cannot empty the vault between them.
+ * - Whose rows go is the handle's profile and nothing else: every statement
+ *   carries that one ID.
+ * - What is removed is overwritten in the file (`secure_delete`, set when
+ *   the database is opened), not just marked as free.
+ *
+ * Whether the person asking may do this (they typed the first name) is the
+ * caller's to check: `src/lib/profile/remove.ts`.
+ *
+ * @returns `removed`, or why not: `last` (the only person left) or
+ *   `not_found` (already gone)
+ */
+export function removeProfile(scope: ProfileVault): 'removed' | 'last' | 'not_found' {
+  const db = getDb()
+  return db.transaction(() => {
+    if (!db.get('SELECT 1 AS found FROM profiles WHERE id = ?', scope.profileId)) return 'not_found'
+    if (countProfiles() <= 1) return 'last'
+    removeAllRequests(scope)
+    removeDoneActions(scope)
+    db.run('DELETE FROM identifiers WHERE profile_id = ?', scope.profileId)
+    db.run('DELETE FROM profiles WHERE id = ?', scope.profileId)
+    return 'removed'
+  })
 }

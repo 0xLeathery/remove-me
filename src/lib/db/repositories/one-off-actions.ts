@@ -32,6 +32,15 @@ export async function getDoneActions(vault: ProfileVault): Promise<DoneActions> 
 }
 
 /**
+ * Removes this profile's record of what it has done: part of removing a
+ * person from the vault. Synchronous, for use inside that transaction
+ * (`removeProfile`).
+ */
+export function removeDoneActions(scope: ProfileVault): void {
+  getDb().run('DELETE FROM settings WHERE key = ?', rowKey(scope.profileId))
+}
+
+/**
  * Marks an action as done by this profile on `doneOn`, or, with `null`, takes the mark off.
  * The row goes when nothing is marked any more.
  *

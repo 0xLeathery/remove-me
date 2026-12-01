@@ -1,0 +1,167 @@
+'use server'
+
+import { revalidatePath } from 'next/cache'
+import { redirect } from 'next/navigation'
+import {
+  ProfileExistsError,
+  ProfileLimitError,
+  ProfilesChangedError,
+  createProfile,
+  getProfileById,
+} from '@/lib/db/repositories/profiles'
+import { getRequestSummary } from '@/lib/db/repositories/requests'
+import { requireProfileForAction } from '@/lib/profile/guard'
+import { removePerson, type RemovePersonFailure } from '@/lib/profile/remove'
+import { MAX_PROFILES, type SaveResult } from '@/lib/profile/types'
+import { fieldErrors, profileInputSchema } from '@/lib/validation/profile'
+import { chooseProfile, requireUnlockedForAction } from '@/lib/vault'
+
+/*
+ * The household's own actions: who is in the vault, and whose profile the
+ * session works on.
+ *
+ * One passphrase opens everyone's details, so anyone who has unlocked the
+ * vault may switch to, add or remove a person. What these actions guard is
+ * that nothing happens by accident or by a stale page: a person is removed
+ * only by their first name, and added only to the vault as the page read it.
+ */
+
+export interface PeopleState {
+  done?: boolean
+  error?: string
+}
+
+function text(value: FormDataEntryValue | null): string {
+  return typeof value === 'string' ? value.slice(0, 200) : ''
+}
+
+/**
+ * Where a switch lands: the list page of the section it was made from.
+ * Never a page of one request or one broker, which belongs to the person
+ * (or the country) that was being shown.
+ */
+const SECTIONS: Record<string, string> = {
+  dashboard: '/dashboard',
+  brokers: '/brokers',
+  requests: '/requests',
+  'other-actions': '/other-actions',
+  profile: '/profile',
+  settings: '/settings',
+  people: '/settings',
+}
+
+/**
+ * Switches whose profile this session works on, then shows the same kind
+ * of page for that person.
+ *
+ * The choice is kept in the server's memory beside the vault's key. The
+ * page it redirects to has no ID of a person in its address, and nothing is
+ * written to a cookie or a file. Every page is marked to be read afresh,
+ * so none can show the person who was active before; pages left open in
+ * other tabs notice the switch and read themselves again (`VaultWatch`).
+ *
+ * Form fields:
+ * - `profile`: the ID of the profile to switch to.
+ * - `from`: the section the switch was made from (`requests`, `brokers`,
+ *   ...), the first part of the page's address. Unknown values go to the
+ *   dashboard.
+ * - `request` (optional, from a row of the dashboard's "Everyone"): a
+ *   request of that person to open. It is opened only when it is theirs.
+ */
+export async function switchProfileAction(_previous: PeopleState, formData: FormData): Promise<PeopleState> {
+  const guard = await requireUnlockedForAction()
+  if (!guard.ok) return { error: guard.error }
+
+  const profileId = text(formData.get('profile'))
+  const target = profileId.length > 0 ? await getProfileById(guard.vault, profileId) : null
+  if (!target || !(await chooseProfile(target.id))) {
+    return { error: 'That person is not in this vault. Reload the page to see who is.' }
+  }
+  revalidatePath('/', 'layout')
+
+  let destination = SECTIONS[text(formData.get('from'))] ?? '/dashboard'
+  const requestId = text(formData.get('request'))
+  if (requestId.length > 0) {
+    // Looked up as the person now active: anyone else's request is not found, and is not opened.
+    const person = await requireProfileForAction()
+    const theirs = person.ok && person.profile.id === target.id && getRequestSummary(person.vault, requestId) !== null
+    destination = theirs ? `/requests/${requestId}` : '/requests'
+  }
+  redirect(destination)
+}
+
+/**
+ * "Add a person": saves everything the wizard collected as one more
+ * profile, in one transaction, and makes that person the active one.
+ *
+ * @param input the wizard's entries as typed, as for the first profile.
+ *   Validated here; the browser's own check is not trusted. Nothing is logged.
+ * @param held how many people the vault held when the page was opened. A
+ *   person is added only while it still holds that many, so a button
+ *   pressed twice, or the same form in two tabs, adds one person.
+ */
+export async function addPersonAction(input: unknown, held: unknown): Promise<SaveResult> {
+  const guard = await requireUnlockedForAction()
+  if (!guard.ok) return { ok: false, error: guard.error }
+
+  if (typeof held !== 'number' || !Number.isInteger(held) || held < 1) {
+    return { ok: false, error: 'Open “Add a person” from Settings and try again.' }
+  }
+  const parsed = profileInputSchema.safeParse(input)
+  if (!parsed.success) {
+    return { ok: false, error: 'Some entries need another look.', fieldErrors: fieldErrors(parsed.error) }
+  }
+
+  try {
+    const added = await createProfile(guard.vault, parsed.data, { after: held })
+    await chooseProfile(added.id)
+  } catch (error) {
+    if (error instanceof ProfileLimitError) {
+      return { ok: false, error: `This vault already holds ${MAX_PROFILES} people, which is the most it takes.` }
+    }
+    if (error instanceof ProfilesChangedError || error instanceof ProfileExistsError) {
+      return {
+        ok: false,
+        error:
+          'The people in this vault changed while you were filling this in. Nobody was added. Check Settings before you try again.',
+      }
+    }
+    throw error
+  }
+
+  revalidatePath('/', 'layout')
+  return { ok: true }
+}
+
+const REMOVE_MESSAGES: Record<RemovePersonFailure, string> = {
+  name_mismatch: 'Type this person’s first name exactly as it is shown to remove them.',
+  last_person:
+    'This is the only person in the vault, so they cannot be removed. To remove everything, use “Delete everything” in Settings.',
+  not_found: 'This person is no longer in the vault. Reload the page.',
+}
+
+/**
+ * "Remove this person": removes the **active** person from the vault with
+ * everything of theirs (profile, details, requests and their history,
+ * one-off record), in one transaction. Nobody else's rows are touched, and
+ * no broker is told anything.
+ *
+ * The form names nobody: who goes is whoever the session works on, and
+ * only when the first name typed is theirs, compared here on the server.
+ * The last person in a vault cannot be removed. Afterwards the session
+ * works on the first person who is left.
+ *
+ * Form fields: `firstName`, as typed.
+ */
+export async function removePersonAction(_previous: PeopleState, formData: FormData): Promise<PeopleState> {
+  const guard = await requireProfileForAction()
+  if (!guard.ok) return { error: guard.error }
+
+  const result = await removePerson(guard.vault, text(formData.get('firstName')))
+  if (!result.ok) return { error: REMOVE_MESSAGES[result.reason] }
+
+  // Back to the first person created, under a new mark: every open page reads itself again.
+  await chooseProfile(null)
+  revalidatePath('/', 'layout')
+  return { done: true }
+}
