@@ -17,7 +17,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
 export const REPO_ROOT = resolve(__dirname, '..', '..')
-export const EVIDENCE_DIR = join(REPO_ROOT, '.evidence', 'm1')
+export const EVIDENCE_DIR = join(REPO_ROOT, '.evidence', 'm2')
 export const PORT = Number(process.env.E2E_PORT ?? 3917)
 export const HOST = '127.0.0.1'
 export const BASE_URL = `http://${HOST}:${PORT}`

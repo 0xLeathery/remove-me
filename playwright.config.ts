@@ -6,7 +6,7 @@ import { BASE_URL } from './e2e/support/app'
  *
  * Each spec file starts its own production server on a spare port with a
  * temporary data directory (see `e2e/support/app.ts`), so the files run one
- * at a time. Screenshots and logs are written to `.evidence/m1/`.
+ * at a time. Screenshots and logs are written to `.evidence/m2/`.
  */
 export default defineConfig({
   testDir: './e2e',
