@@ -87,7 +87,7 @@ src/lib/registry/   loads and checks the registry files and serves brokers from 
 src/lib/requests/   letter templates, reference codes, preparing a request, mail hand-offs, due dates
 registry/           one file per broker, one rule pack per legal regime
 test-fixtures/      a made-up broker for tests only (not a real company, never shipped)
-scripts/            build and start helpers, the registry check, and the one-off seed conversion
+scripts/            build and start helpers, and the registry check
 Dockerfile, compose.yaml   container packaging (not yet verified)
 e2e/                end-to-end tests (Playwright)
 extras/             parked modules, outside the build (see extras/README.md)
