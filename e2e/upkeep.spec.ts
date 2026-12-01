@@ -383,7 +383,7 @@ test('A-R4: with the scripts held back the letter box, the reply form and the ou
     // 1. The letter box.
     let hold = holdScripts(slow)
     await slow.goto(draft, { waitUntil: 'commit' })
-    const group = slow.getByRole('group', { name: 'The letter' })
+    const group = slow.getByRole('group', { name: 'Request: wording and sending' })
     await expect(group).toHaveJSProperty('disabled', true)
     for (const box of [slow.getByLabel('Subject'), letterBox(slow), slow.getByLabel('Date sent')]) await expect(box).toBeDisabled()
     await expect(slow.getByRole('button', { name: 'Save changes' })).toBeDisabled()
@@ -399,7 +399,7 @@ test('A-R4: with the scripts held back the letter box, the reply form and the ou
     await expect(slow.getByText('Changes saved.')).toBeVisible()
     await slow.reload()
     await expect(letterBox(slow)).toHaveValue(`${stored}\n\nTyped once the scripts had loaded.`)
-    log.push('Letter editor: the group "The letter" (subject, letter, date, Save changes, I\'ve sent it) was disabled and took no typing while the scripts were held; once they loaded, a sentence was typed, saved and still there after a reload.')
+    log.push('Letter editor: the group "Request: wording and sending" (subject, letter, date, Save changes, I\'ve sent it) was disabled and took no typing while the scripts were held; once they loaded, a sentence was typed, saved and still there after a reload.')
 
     // 2. The reply form.
     hold = holdScripts(slow)
@@ -459,7 +459,7 @@ test('A-R4: with JavaScript off, each of those pages says that the app needs Jav
     const note = still.getByTestId('needs-javascript')
     const seen: string[] = []
     for (const [path, group, shot] of [
-      [`/requests/${draft}`, 'The letter', 'A-R4d-no-javascript-letter.png'],
+      [`/requests/${draft}`, 'Request: wording and sending', 'A-R4d-no-javascript-letter.png'],
       [`/requests/${sent}`, 'Record what happened', 'A-R4e-no-javascript-reply-form.png'],
       [`/requests/${sent}/regulator`, 'After you have lodged it', 'A-R4f-no-javascript-oaic-page.png'],
     ] as const) {

@@ -70,7 +70,8 @@ const VARIANTS = {
     save: saveDraftAction,
     sent: markSentAction,
     label: 'Letter',
-    group: 'The letter',
+    // Without the word "letter": a test, or a screen reader's search, for the box called "Letter" finds one thing.
+    group: 'Request: wording and sending',
     legend: 'After you have sent it',
     help: 'This app does not send anything. Send the letter yourself, then record the date here so the reply can be tracked.',
     sentButton: 'I’ve sent it',
@@ -79,7 +80,7 @@ const VARIANTS = {
     save: saveComplaintAction,
     sent: markComplaintSentAction,
     label: 'Complaint',
-    group: 'The complaint',
+    group: 'Complaint: wording and sending',
     legend: 'After you have sent the complaint',
     help: 'This app does not send anything. Send the complaint yourself, then record the date here: its reply is due from that day.',
     sentButton: 'I’ve sent the complaint',
