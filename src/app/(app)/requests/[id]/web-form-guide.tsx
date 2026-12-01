@@ -1,13 +1,16 @@
 'use client'
 
 import { useActionState, useState } from 'react'
+import { ScriptFields } from '@/components/forms/script-fields'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { withArticle } from '@/lib/requests/labels'
+import { VERSION_FIELD } from '@/lib/requests/version'
 import { useHydrated } from '@/lib/use-hydrated'
 import { useToday } from '@/lib/use-today'
 import { markSubmittedAction, type LetterState } from '../actions'
+import { ChangedElsewhere } from './changed-elsewhere'
 import { CopyValueButton } from './copy-value-button'
 
 /** One field of the broker's form, with what the person chose to put in it. */
@@ -31,6 +34,13 @@ export interface GuideDetail {
 
 interface WebFormGuideProps {
   id: string
+  /**
+   * The request as the page read it (`versionOf`). It goes back with "I've
+   * submitted it"; the server records nothing when the request has changed
+   * since. Unlike the letter editor this page holds no wording of its own:
+   * what it shows and the version come from the same render.
+   */
+  version: string
   brokerName: string
   /**
    * True when the web form is the only way the broker's entry gives for
@@ -61,6 +71,7 @@ const initialState: LetterState = {}
  */
 export function WebFormGuide({
   id,
+  version,
   brokerName,
   onlyChannel,
   asks,
@@ -203,8 +214,11 @@ export function WebFormGuide({
       <form action={formAction} method="post">
         <input type="hidden" name="id" value={id} />
         <input type="hidden" name="today" value={today} />
-        <fieldset className="rounded-xl border p-6">
-          <legend className="px-2 text-sm font-semibold">{asks ? '4' : '3'}. After you have submitted it</legend>
+        <input type="hidden" name={VERSION_FIELD} value={version} />
+        <ScriptFields labelledBy="submitted-legend" className="rounded-xl border p-6">
+          <legend id="submitted-legend" className="px-2 text-sm font-semibold">
+            {asks ? '4' : '3'}. After you have submitted it
+          </legend>
           <p className="text-muted-foreground text-sm">
             Record the date you submitted the form. The reply is then due after the usual time,
             and the dashboard shows when it is late.
@@ -226,9 +240,10 @@ export function WebFormGuide({
             </Button>
           </div>
           <p role="alert" aria-live="assertive" className="text-destructive mt-3 min-h-5 text-sm">
-            {!pending ? state.error : ''}
+            {!pending && !state.stale ? state.error : ''}
           </p>
-        </fieldset>
+          {!pending && state.stale && state.error && <ChangedElsewhere message={state.error} />}
+        </ScriptFields>
       </form>
     </div>
   )

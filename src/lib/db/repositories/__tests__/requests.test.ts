@@ -145,7 +145,7 @@ describe('createDraftOnce', () => {
 
   it('makes a new draft once the earlier one has been sent', async () => {
     const first = await createDraftOnce(vault, newRequest())
-    await markRequestSent(vault, first.id, { sentAt: '2026-12-01', dueAt: '2026-12-31' })
+    await markRequestSent(vault, (await getRequest(vault, first.id))!, { sentAt: '2026-12-01', dueAt: '2026-12-31' })
     expect(findOpenDraft(profileId, 'equifax-marketing-au', 'stop_marketing')).toBeNull()
 
     const second = await createDraftOnce(vault, newRequest({ refToken: 'RM-222222' }))
@@ -178,7 +178,7 @@ describe('discardDraft', () => {
 
   it('never removes a request that has been sent, or one that does not exist', async () => {
     const created = await createRequest(vault, newRequest())
-    await markRequestSent(vault, created.id, { sentAt: '2026-12-01', dueAt: '2026-12-31' })
+    await markRequestSent(vault, created, { sentAt: '2026-12-01', dueAt: '2026-12-31' })
     expect(discardDraft(created.id)).toBe(false)
     expect((await getRequest(vault, created.id))?.status).toBe('sent')
     expect(await listRequestEvents(vault, created.id)).toHaveLength(2)
@@ -189,9 +189,27 @@ describe('discardDraft', () => {
 describe('saveDraftLetter', () => {
   it('replaces the subject and body of a draft and keeps the rest', async () => {
     const created = await createRequest(vault, newRequest())
-    expect(await saveDraftLetter(vault, created.id, { subject: 'New subject', body: 'New body' })).toBe(true)
+    const version = await saveDraftLetter(vault, created, { subject: 'New subject', body: 'New body' })
     const found = await getRequest(vault, created.id)
     expect(found?.letter).toEqual({ ...LETTER, subject: 'New subject', body: 'New body' })
+    // What it gives back is the row's new timestamp: the version the next write must carry.
+    expect(version).toBe(found?.updatedAt)
+    expect(version! > created.updatedAt).toBe(true)
+  })
+
+  it('writes nothing when the draft has changed since it was read: the older copy loses', async () => {
+    const created = await createRequest(vault, newRequest())
+    // Another tab saves first.
+    expect(await saveDraftLetter(vault, created, { subject: 'Theirs', body: 'Their words' })).not.toBeNull()
+    const theirs = await getRequest(vault, created.id)
+
+    // `created` is now an older copy of the row.
+    expect(await saveDraftLetter(vault, created, { subject: 'Mine', body: 'My older words' })).toBeNull()
+    expect(await getRequest(vault, created.id)).toEqual(theirs)
+
+    // Read again, and the save goes through.
+    expect(await saveDraftLetter(vault, theirs!, { subject: 'Mine', body: 'My words' })).not.toBeNull()
+    expect((await getRequest(vault, created.id))?.letter.body).toBe('My words')
   })
 
   it('has no letter to change on a web-form request', async () => {
@@ -199,14 +217,17 @@ describe('saveDraftLetter', () => {
       vault,
       newRequest({ channel: 'web_form', letter: { ...LETTER, subject: '', body: '' } })
     )
-    expect(await saveDraftLetter(vault, created.id, { subject: 'A letter', body: 'A letter' })).toBe(false)
+    expect(await saveDraftLetter(vault, created, { subject: 'A letter', body: 'A letter' })).toBeNull()
     expect((await getRequest(vault, created.id))?.letter.body).toBe('')
   })
 
   it('does not change a request that has been sent', async () => {
     const created = await createRequest(vault, newRequest())
-    await markRequestSent(vault, created.id, { sentAt: '2026-12-01', dueAt: '2026-12-31' })
-    expect(await saveDraftLetter(vault, created.id, { subject: 'Late', body: 'Late' })).toBe(false)
+    await markRequestSent(vault, created, { sentAt: '2026-12-01', dueAt: '2026-12-31' })
+    // With the copy read before it was sent, and with a fresh one.
+    expect(await saveDraftLetter(vault, created, { subject: 'Late', body: 'Late' })).toBeNull()
+    const sent = (await getRequest(vault, created.id))!
+    expect(await saveDraftLetter(vault, sent, { subject: 'Late', body: 'Late' })).toBeNull()
     expect((await getRequest(vault, created.id))?.letter.subject).toBe(LETTER.subject)
   })
 })
@@ -215,7 +236,7 @@ describe('markRequestSent', () => {
   it('moves a draft to sent with its dates and records the event', async () => {
     const created = await createRequest(vault, newRequest())
     expect(
-      await markRequestSent(vault, created.id, { sentAt: '2026-12-01', dueAt: '2026-12-31' })
+      await markRequestSent(vault, created, { sentAt: '2026-12-01', dueAt: '2026-12-31' })
     ).toBe(true)
 
     expect(await getRequest(vault, created.id)).toMatchObject({
@@ -233,7 +254,7 @@ describe('markRequestSent', () => {
 
   it('snapshots the wording that was sent', async () => {
     const created = await createRequest(vault, newRequest())
-    await markRequestSent(vault, created.id, {
+    await markRequestSent(vault, created, {
       sentAt: '2026-12-01',
       dueAt: '2026-12-31',
       subject: 'Edited subject',
@@ -248,13 +269,35 @@ describe('markRequestSent', () => {
 
   it('happens once', async () => {
     const created = await createRequest(vault, newRequest())
-    await markRequestSent(vault, created.id, { sentAt: '2026-12-01', dueAt: '2026-12-31' })
+    await markRequestSent(vault, created, { sentAt: '2026-12-01', dueAt: '2026-12-31' })
     expect(
-      await markRequestSent(vault, created.id, { sentAt: '2026-12-05', dueAt: '2027-01-04' })
+      await markRequestSent(vault, created, { sentAt: '2026-12-05', dueAt: '2027-01-04' })
     ).toBe(false)
+    const sent = (await getRequest(vault, created.id))!
+    expect(await markRequestSent(vault, sent, { sentAt: '2026-12-05', dueAt: '2027-01-04' })).toBe(false)
     expect((await getRequest(vault, created.id))?.sentAt).toBe('2026-12-01')
     expect(await listRequestEvents(vault, created.id)).toHaveLength(2)
-    expect(await markRequestSent(vault, 'missing', { sentAt: '2026-12-01', dueAt: '2026-12-31' })).toBe(false)
+    expect(
+      await markRequestSent(vault, { ...created, id: 'missing' }, { sentAt: '2026-12-01', dueAt: '2026-12-31' })
+    ).toBe(false)
+  })
+
+  it('sends nothing from an older copy of a draft that has changed since: no state, no wording, no event', async () => {
+    const created = await createRequest(vault, newRequest())
+    // The letter is replaced in another tab (written again, or saved).
+    await saveDraftLetter(vault, created, { subject: 'Newer subject', body: 'Newer body' })
+    const newer = await getRequest(vault, created.id)
+
+    expect(
+      await markRequestSent(vault, created, {
+        sentAt: '2026-12-01',
+        dueAt: '2026-12-31',
+        subject: 'Older subject',
+        body: 'Older body',
+      })
+    ).toBe(false)
+    expect(await getRequest(vault, created.id)).toEqual(newer)
+    expect((await listRequestEvents(vault, created.id)).map((event) => event.type)).toEqual(['created'])
   })
 })
 
@@ -265,7 +308,7 @@ describe('markRequestSent with what it disclosed', () => {
       { label: 'Name', value: 'Zebediah Quartermaine' },
       { label: 'Email', value: PERSONA.email },
     ]
-    await markRequestSent(vault, created.id, { sentAt: '2026-12-01', dueAt: '2026-12-31', disclosed })
+    await markRequestSent(vault, created, { sentAt: '2026-12-01', dueAt: '2026-12-31', disclosed })
     expect((await getRequest(vault, created.id))?.letter.disclosed).toEqual(disclosed)
   })
 
@@ -276,13 +319,13 @@ describe('markRequestSent with what it disclosed', () => {
     ]
     const base = newRequest()
     const created = await createRequest(vault, { ...base, letter: { ...base.letter, disclosed: inLetter } })
-    await markRequestSent(vault, created.id, { sentAt: '2026-12-01', dueAt: '2026-12-31', body: 'My own words.' })
+    await markRequestSent(vault, created, { sentAt: '2026-12-01', dueAt: '2026-12-31', body: 'My own words.' })
     expect((await getRequest(vault, created.id))?.letter).toMatchObject({ body: 'My own words.', disclosed: inLetter })
   })
 
   it('leaves a request sent without one as it was', async () => {
     const created = await createRequest(vault, newRequest())
-    await markRequestSent(vault, created.id, { sentAt: '2026-12-01', dueAt: '2026-12-31' })
+    await markRequestSent(vault, created, { sentAt: '2026-12-01', dueAt: '2026-12-31' })
     expect((await getRequest(vault, created.id))?.letter).not.toHaveProperty('disclosed')
   })
 })
@@ -290,7 +333,7 @@ describe('markRequestSent with what it disclosed', () => {
 describe('changeRequest', () => {
   async function sent() {
     const created = await createRequest(vault, newRequest())
-    await markRequestSent(vault, created.id, { sentAt: '2026-10-01', dueAt: '2026-10-31' })
+    await markRequestSent(vault, created, { sentAt: '2026-10-01', dueAt: '2026-10-31' })
     return (await getRequest(vault, created.id))!
   }
 
@@ -393,7 +436,7 @@ describe('changeRequest', () => {
 describe('listRequestSummaries', () => {
   it('gives each request its complaint dates and the kinds and dates of its events, and no notes', async () => {
     const created = await createRequest(vault, newRequest())
-    await markRequestSent(vault, created.id, { sentAt: '2026-10-01', dueAt: '2026-10-31' })
+    await markRequestSent(vault, created, { sentAt: '2026-10-01', dueAt: '2026-10-31' })
     const request = (await getRequest(vault, created.id))!
     await changeRequest(vault, request, {
       status: 'refused',
@@ -460,7 +503,7 @@ describe('request events', () => {
 describe('the database file', () => {
   it('holds none of the letter or the persona in readable form', async () => {
     const created = await createRequest(vault, newRequest())
-    await markRequestSent(vault, created.id, { sentAt: '2026-12-01', dueAt: '2026-12-31' })
+    await markRequestSent(vault, created, { sentAt: '2026-12-01', dueAt: '2026-12-31' })
     await appendRequestEvent(vault, {
       requestId: created.id,
       type: 'note',

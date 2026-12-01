@@ -14,14 +14,17 @@ import { changeRequest, getRequest, type RequestRecord } from '@/lib/db/reposito
 import { getBroker, getRegistry, getRulePack } from '@/lib/registry'
 import { FIXTURE_BROKER, useFixtureRegistry, type FixtureRegistry } from '@/test-support/registry'
 import {
+  checkComplaintRecipient,
+  complaintDetails,
   complaintRecipient,
   discardComplaint,
   markComplaintSent,
   prepareComplaint,
   saveComplaintDraft,
   staleComplaintReply,
+  updateComplaintRecipient,
 } from '../complaint'
-import { markSent, prepareRequest, type PrepareInput } from '../prepare'
+import { markSent, prepareRequest, saveDraft, type PrepareInput } from '../prepare'
 import { recordReply } from '../replies'
 import { auComplaint } from '../templates/au-complaint'
 
@@ -288,9 +291,37 @@ describe('staleComplaintReply', () => {
     ).toEqual({ type: 'action_required', occurredAt: '2026-12-03' })
   })
 
-  it('is nothing for a complaint that answers a reply: its basis still agrees with the timeline', () => {
+  it('is nothing for a complaint that answers the latest reply', () => {
+    const answersOne = { basis: 'unsatisfactory', repliesAnswered: 1 } as const
+    expect(staleComplaintReply(answersOne, [sent, { type: 'refused', occurredAt: '2026-11-25' }])).toBeNull()
+    // What the person did themselves is not a reply from the organisation.
     expect(
-      staleComplaintReply({ basis: 'unsatisfactory' }, [sent, { type: 'refused', occurredAt: '2026-11-25' }])
+      staleComplaintReply(answersOne, [
+        sent,
+        { type: 'action_required', occurredAt: '2026-11-25' },
+        { type: 'action_done', occurredAt: '2026-11-26' },
+      ])
+    ).toBeNull()
+  })
+
+  it('is the later reply, for a complaint that answers an earlier one', () => {
+    const later = { type: 'refused', occurredAt: '2026-12-02' }
+    expect(
+      staleComplaintReply({ basis: 'unsatisfactory', repliesAnswered: 1 }, [
+        sent,
+        { type: 'acknowledged', occurredAt: '2026-11-03' },
+        later,
+      ])
+    ).toEqual(later)
+  })
+
+  it('cannot tell for a complaint written before the replies it answers were counted', () => {
+    expect(
+      staleComplaintReply({ basis: 'unsatisfactory' }, [
+        sent,
+        { type: 'acknowledged', occurredAt: '2026-11-03' },
+        { type: 'refused', occurredAt: '2026-12-02' },
+      ])
     ).toBeNull()
   })
 })
@@ -307,8 +338,30 @@ describe('complaintRecipient', () => {
     })
     expect(post.letter.recipient.postalAddress).toBeTruthy()
 
-    // Even when the registry has since changed or lost the entry: the same recipient as the request.
-    expect(complaintRecipient(post, null)).toEqual({ channel: 'post', recipient: post.letter.recipient })
+  })
+
+  it('is still where the request went when the entry\'s address has changed since: the complaint\'s page says so', async () => {
+    const email = await stored(await sentRequest({ brokerSlug: FIXTURE_BROKER.slug, channel: 'email' }))
+    entry().channels = [{ type: 'email', address: 'requests@example.test' }]
+    expect(complaintRecipient(email, getBroker(FIXTURE_BROKER.slug))).toEqual({
+      channel: 'email',
+      recipient: { name: FIXTURE_BROKER.legalName, email: FIXTURE_BROKER.email },
+    })
+  })
+
+  it('is nothing for a letter whose broker has left the registry, is no longer verified, or no longer gives that channel', async () => {
+    const email = await stored(await sentRequest({ brokerSlug: FIXTURE_BROKER.slug, channel: 'email' }))
+    expect(complaintRecipient(email, null)).toBeNull()
+
+    entry().channels = entry().channels.filter((channel) => channel.type !== 'email')
+    expect(complaintRecipient(email, getBroker(FIXTURE_BROKER.slug))).toBeNull()
+    expect(await prepareComplaint(vault, email.id, {}, clock)).toEqual({ ok: false, reason: 'recipient_unavailable' })
+    expect((await stored(email.id)).letter.complaint).toBeUndefined()
+
+    fixture.cleanup()
+    fixture = useFixtureRegistry()
+    entry().verification = { status: 'unverified', origin: 'A test' }
+    expect(complaintRecipient(email, getBroker(FIXTURE_BROKER.slug))).toBeNull()
   })
 
   it('is the entry\'s email address for a request that went through a web form', async () => {
@@ -368,7 +421,8 @@ describe('saveComplaintDraft and discardComplaint', () => {
     await prepareComplaint(vault, id, {}, clock)
     const written = (await stored(id)).letter.complaint!.templateBody
 
-    expect(await saveComplaintDraft(vault, id, { subject: 'Mine', body: 'My own complaint.' })).toBe(true)
+    const saved = await saveComplaintDraft(vault, id, { subject: 'Mine', body: 'My own complaint.' })
+    expect(saved).toEqual({ ok: true, version: (await stored(id)).updatedAt })
     expect((await stored(id)).letter.complaint).toMatchObject({
       subject: 'Mine',
       body: 'My own complaint.',
@@ -376,14 +430,42 @@ describe('saveComplaintDraft and discardComplaint', () => {
     })
   })
 
+  it('refuses a page that read the request before it was changed elsewhere, and writes nothing', async () => {
+    const id = await sentRequest()
+    await prepareComplaint(vault, id, {}, clock)
+    const asTabTwoReadIt = await stored(id)
+    // In another tab the complaint is saved with other words.
+    await saveComplaintDraft(vault, id, { subject: 'Theirs', body: 'Their complaint.' }, asTabTwoReadIt.updatedAt)
+    const theirs = await stored(id)
+
+    expect(
+      await saveComplaintDraft(vault, id, { subject: 'Mine', body: 'My older complaint.' }, asTabTwoReadIt.updatedAt)
+    ).toEqual({ ok: false, reason: 'changed_elsewhere' })
+    expect(
+      await markComplaintSent(
+        vault,
+        id,
+        { sentDate: TODAY, subject: 'Mine', body: 'My older complaint.', version: asTabTwoReadIt.updatedAt },
+        clock
+      )
+    ).toEqual({ ok: false, reason: 'changed_elsewhere' })
+    expect(await stored(id)).toEqual(theirs)
+    expect((await listRequestEvents(vault, id)).map((event) => event.type)).toEqual(['created', 'sent'])
+
+    expect(
+      await markComplaintSent(vault, id, { sentDate: TODAY, subject: 'Theirs', body: 'Their complaint.', version: theirs.updatedAt }, clock)
+    ).toEqual({ ok: true })
+  })
+
   it('has nothing to change without a complaint, or once it has been sent', async () => {
     const id = await sentRequest()
-    expect(await saveComplaintDraft(vault, id, { subject: 'Mine', body: 'Mine' })).toBe(false)
+    expect(await saveComplaintDraft(vault, id, { subject: 'Mine', body: 'Mine' })).toEqual({ ok: false, reason: 'not_draft' })
+    expect(await saveComplaintDraft(vault, 'missing', { subject: 'Mine', body: 'Mine' })).toEqual({ ok: false, reason: 'not_found' })
     expect(await discardComplaint(vault, id)).toBe(false)
 
     await prepareComplaint(vault, id, {}, clock)
     await markComplaintSent(vault, id, { sentDate: TODAY }, clock)
-    expect(await saveComplaintDraft(vault, id, { subject: 'Mine', body: 'Mine' })).toBe(false)
+    expect(await saveComplaintDraft(vault, id, { subject: 'Mine', body: 'Mine' })).toEqual({ ok: false, reason: 'not_draft' })
     expect(await discardComplaint(vault, id)).toBe(false)
     expect((await stored(id)).letter.complaint?.subject).toContain('Privacy complaint')
   })
@@ -569,14 +651,35 @@ describe('markComplaintSent', () => {
     expect(await markComplaintSent(vault, id, { sentDate: '2026-12-03' }, later)).toEqual({ ok: true })
   })
 
-  it('still sends a complaint that answers a reply when another reply follows it', async () => {
+  it('refuses a complaint that answers a reply once a later reply is recorded: it names the earlier one', async () => {
     const later = { today: '2026-12-03', serverToday: '2026-12-03' }
     const id = await sentRequest()
     await recordReply(vault, id, { kind: 'acknowledged', date: '2026-11-03' }, clock)
     await prepareComplaint(vault, id, { reason: REASON }, clock)
-    await recordReply(vault, id, { kind: 'action_required', date: '2026-12-02' }, later)
+    expect((await stored(id)).letter.complaint).toMatchObject({ basis: 'unsatisfactory', repliesAnswered: 1 })
+    expect((await stored(id)).letter.complaint?.body).toContain('You responded on 3 November 2026')
 
+    // Something the person did is not a reply: the complaint still stands.
+    await recordReply(vault, id, { kind: 'action_required', date: '2026-12-02' }, later)
+    const before = await stored(id)
+    expect(await markComplaintSent(vault, id, { sentDate: '2026-12-03' }, later)).toEqual({ ok: false, reason: 'stale' })
+    expect(await stored(id)).toEqual(before)
+
+    // Discarded and prepared again, it answers the later reply.
+    expect(await discardComplaint(vault, id)).toBe(true)
+    expect(await prepareComplaint(vault, id, { reason: REASON }, later)).toEqual({ ok: true, created: true })
+    const complaint = (await stored(id)).letter.complaint!
+    expect(complaint.repliesAnswered).toBe(2)
+    expect(complaint.body).toContain('You responded on 2 December 2026')
     expect(await markComplaintSent(vault, id, { sentDate: '2026-12-03' }, later)).toEqual({ ok: true })
+  })
+
+  it('still sends a complaint that answers a reply when all that followed is the person\'s own "I\'ve dealt with that"', async () => {
+    const id = await sentRequest()
+    await recordReply(vault, id, { kind: 'action_required', date: '2026-11-03' }, clock)
+    await prepareComplaint(vault, id, { reason: REASON }, clock)
+    await recordReply(vault, id, { kind: 'action_done', date: '2026-11-04' }, clock)
+    expect(await markComplaintSent(vault, id, { sentDate: TODAY }, clock)).toEqual({ ok: true })
   })
 
   it('happens once, and only for a complaint that exists', async () => {
@@ -594,5 +697,170 @@ describe('markComplaintSent', () => {
     const id = await drafted()
     await recordReply(vault, id, { kind: 'completed', date: TODAY }, clock)
     expect(await markComplaintSent(vault, id, { sentDate: TODAY }, clock)).toEqual({ ok: false, reason: 'not_allowed' })
+  })
+})
+
+describe('what a complaint discloses', () => {
+  const sentClock = { today: SENT, serverToday: SENT }
+
+  /** A letter with the address and the phone, sent after the address line was taken out by hand. */
+  async function sentWithoutAddress(): Promise<string> {
+    const prepared = await prepareRequest(vault, {
+      brokerSlug: EQUIFAX,
+      kind: 'stop_marketing',
+      channel: 'email',
+      identifierIds: [details.addresses[0].id, details.phones[0].id],
+      today: SENT,
+    })
+    if (!prepared.ok) throw new Error(prepared.reason)
+    const draft = await stored(prepared.id)
+    expect(draft.letter.body).toContain(`Address: ${ADDRESS}\n`)
+    const body = draft.letter.body.replace(`Address: ${ADDRESS}\n`, '')
+    expect(await markSent(vault, prepared.id, { sentDate: SENT, subject: draft.letter.subject, body }, sentClock)).toEqual({
+      ok: true,
+    })
+    return prepared.id
+  }
+
+  it('carries no address when the person took the address out of the letter they sent', async () => {
+    const id = await sentWithoutAddress()
+    expect((await stored(id)).letter.disclosed?.map((detail) => detail.label)).toEqual(['Name', 'Email', 'Phone'])
+
+    expect(await prepareComplaint(vault, id, {}, clock)).toEqual({ ok: true, created: true })
+    const complaint = (await stored(id)).letter.complaint!
+    expect(complaint.body).toContain(`Name: Zebediah Quartermaine\nEmail: ${PERSONA.email}\nPhone: +61 491 570 156\n\nI am writing to make`)
+    expect(complaint.body).not.toMatch(/Address:|Banksia|Paddington/)
+  })
+
+  it('records, when the complaint is sent, the details still in its own text', async () => {
+    const id = await sentWithoutAddress()
+    await prepareComplaint(vault, id, {}, clock)
+    const complaint = (await stored(id)).letter.complaint!
+    // While it is a draft it has no record of its own: it shows what the request disclosed.
+    expect(complaint.disclosed).toBeUndefined()
+
+    const body = complaint.body.replace('Phone: +61 491 570 156\n', '')
+    expect(await markComplaintSent(vault, id, { sentDate: TODAY, subject: complaint.subject, body }, clock)).toEqual({ ok: true })
+
+    const sent = await stored(id)
+    expect(sent.letter.complaint?.disclosed).toEqual([
+      { label: 'Name', value: 'Zebediah Quartermaine' },
+      { label: 'Email', value: PERSONA.email },
+    ])
+    // The request's own record is what the request carried, and is not changed by the complaint.
+    expect(sent.letter.disclosed?.map((detail) => detail.label)).toEqual(['Name', 'Email', 'Phone'])
+  })
+
+  it('records the whole list for a complaint sent as it was written', async () => {
+    const id = await sentRequest({ identifierIds: [details.addresses[0].id] })
+    await prepareComplaint(vault, id, {}, clock)
+    await markComplaintSent(vault, id, { sentDate: TODAY }, clock)
+    const sent = await stored(id)
+    expect(sent.letter.complaint?.disclosed).toEqual(sent.letter.disclosed)
+    expect(sent.letter.complaint?.disclosed).toHaveLength(3)
+  })
+
+  it('will not put back a name or a contact email the person took out of the letter: it writes no complaint', async () => {
+    const prepared = await prepareRequest(vault, { brokerSlug: EQUIFAX, kind: 'access', channel: 'email', today: SENT })
+    if (!prepared.ok) throw new Error(prepared.reason)
+    // Sent in the person's own words, without the contact email anywhere in it.
+    await saveDraft(vault, prepared.id, { subject: 'Access request', body: 'Please send me what you hold.\n\nZebediah Quartermaine' })
+    expect(await markSent(vault, prepared.id, { sentDate: SENT }, sentClock)).toEqual({ ok: true })
+    expect((await stored(prepared.id)).letter.disclosed).toEqual([{ label: 'Name', value: 'Zebediah Quartermaine' }])
+
+    expect(await complaintDetails(vault, await stored(prepared.id))).toBeNull()
+    expect(await prepareComplaint(vault, prepared.id, {}, clock)).toEqual({ ok: false, reason: 'details_removed' })
+    const after = await stored(prepared.id)
+    expect(after.letter.complaint).toBeUndefined()
+    expect(after.letter.body).not.toContain(PERSONA.email)
+  })
+})
+
+describe('a complaint whose recipient the registry no longer gives', () => {
+  const entry = () => getRegistry().brokers.find((broker) => broker.slug === FIXTURE_BROKER.slug)!
+  const NEW_EMAIL = 'requests@example.test'
+  const NEW_ADDRESS = 'Example Data Pty Ltd\nPO Box 7\nSydney NSW 2000'
+
+  async function drafted(channel: 'email' | 'post' | 'web_form'): Promise<string> {
+    const id = await sentRequest({ brokerSlug: FIXTURE_BROKER.slug, channel })
+    expect(await prepareComplaint(vault, id, {}, clock)).toEqual({ ok: true, created: true })
+    return id
+  }
+  const check = async (id: string) => checkComplaintRecipient(await stored(id), getBroker(FIXTURE_BROKER.slug))
+
+  it('finds nothing to say while the complaint goes where the entry says', async () => {
+    expect(await check(await drafted('email'))).toEqual({ state: 'current' })
+    // Nothing to check without a complaint, or once it has gone.
+    const none = await sentRequest({ brokerSlug: FIXTURE_BROKER.slug, channel: 'post', kind: 'access' })
+    expect(await check(none)).toEqual({ state: 'current' })
+  })
+
+  it('gives both addresses when the entry has changed since the request was sent, and takes the new one when asked', async () => {
+    const id = await sentRequest({ brokerSlug: FIXTURE_BROKER.slug, channel: 'email' })
+    entry().channels = [{ type: 'email', address: NEW_EMAIL }]
+    // Prepared after the change: it starts with the address the request went to, and says so.
+    expect(await prepareComplaint(vault, id, {}, clock)).toEqual({ ok: true, created: true })
+    expect(await check(id)).toEqual({
+      state: 'changed',
+      what: 'email address',
+      stored: FIXTURE_BROKER.email,
+      current: NEW_EMAIL,
+    })
+    // It can still be sent where the request went: the page shows both and the person decides.
+
+    expect(await updateComplaintRecipient(vault, id)).toEqual({ ok: true, letterUpdated: true })
+    const after = await stored(id)
+    expect(after.letter.complaint?.recipient).toEqual({ name: FIXTURE_BROKER.legalName, email: NEW_EMAIL })
+    // Where the request itself went is a record, and stays.
+    expect(after.letter.recipient.email).toBe(FIXTURE_BROKER.email)
+    expect(await check(id)).toEqual({ state: 'current' })
+    expect(await updateComplaintRecipient(vault, id)).toEqual({ ok: false, reason: 'nothing_to_update' })
+  })
+
+  it('puts a new postal address at the top of the complaint too, unless the person has changed that part', async () => {
+    const id = await drafted('post')
+    entry().channels = [{ type: 'post', address: NEW_ADDRESS }]
+    expect(await updateComplaintRecipient(vault, id)).toEqual({ ok: true, letterUpdated: true })
+    const complaint = (await stored(id)).letter.complaint!
+    expect(complaint.recipient.postalAddress).toBe(NEW_ADDRESS)
+    expect(complaint.body).toContain(`Privacy Officer\n${FIXTURE_BROKER.legalName}\nPO Box 7\nSydney NSW 2000\n\nDear`)
+    expect(complaint.templateBody).toBe(complaint.body)
+    expect(complaint.body).not.toContain('London')
+
+    const other = await sentRequest({ brokerSlug: FIXTURE_BROKER.slug, channel: 'post', kind: 'access' })
+    await prepareComplaint(vault, other, {}, clock)
+    await saveComplaintDraft(vault, other, { subject: 'Mine', body: 'My own complaint, to your London office.' })
+    entry().channels = [{ type: 'post', address: 'Example Data Pty Ltd\nPO Box 9\nPerth WA 6000' }]
+    expect(await updateComplaintRecipient(vault, other)).toEqual({ ok: true, letterUpdated: false })
+    expect((await stored(other)).letter.complaint?.body).toBe('My own complaint, to your London office.')
+  })
+
+  it('cannot be sent, or given another address, once the entry no longer gives its channel or is no longer verified', async () => {
+    const id = await drafted('email')
+    const before = await stored(id)
+    entry().channels = entry().channels.filter((channel) => channel.type !== 'email')
+    expect(await check(id)).toEqual({ state: 'unavailable', reason: 'channel_gone' })
+    expect(await markComplaintSent(vault, id, { sentDate: TODAY }, clock)).toEqual({
+      ok: false,
+      reason: 'recipient_unavailable',
+    })
+    expect(await updateComplaintRecipient(vault, id)).toEqual({ ok: false, reason: 'unavailable' })
+
+    entry().verification = { status: 'unverified', origin: 'A test' }
+    expect(await check(id)).toEqual({ state: 'unavailable', reason: 'unverified' })
+    expect(await markComplaintSent(vault, id, { sentDate: TODAY }, clock)).toEqual({
+      ok: false,
+      reason: 'recipient_unavailable',
+    })
+    expect(await stored(id)).toEqual(before)
+    // It can still be thrown away.
+    expect(await discardComplaint(vault, id)).toBe(true)
+  })
+
+  it('checks the complaint of a web-form request against the entry\'s letter addresses the same way', async () => {
+    const id = await drafted('web_form')
+    expect(await check(id)).toEqual({ state: 'current' })
+    entry().channels = [{ type: 'email', address: NEW_EMAIL }, ...entry().channels.filter((channel) => channel.type !== 'email')]
+    expect(await check(id)).toMatchObject({ state: 'changed', stored: FIXTURE_BROKER.email, current: NEW_EMAIL })
   })
 })

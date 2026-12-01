@@ -2,6 +2,7 @@
 
 import { useActionState, useState } from 'react'
 import Link from 'next/link'
+import { ScriptFields } from '@/components/forms/script-fields'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
@@ -22,12 +23,20 @@ interface ComplaintOfferProps {
   standing: Trackable
   /** A complaint has been prepared and not yet recorded as sent. */
   hasDraft: boolean
-  /** That complaint says no response came, and a reply has been recorded since it was written. */
+  /** A reply has been recorded since that complaint was written, so what it says about their response is out of date. */
   draftStale: boolean
   /** The organisation has responded, so the complaint needs the person's own reason. */
   needsReason: boolean
-  /** Whether there is an email or postal address a written complaint can go to. */
+  /** Whether there is a checked email or postal address a written complaint can go to. */
   hasAddress: boolean
+  /** The request went through the broker's web form, so a complaint needs another address from the entry. */
+  viaForm: boolean
+  /**
+   * The letter that was sent did not carry both the person's name and
+   * their contact email (they took one out by hand). The complaint needs
+   * both and the app does not put back what was taken out, so it writes none.
+   */
+  detailsRemoved: boolean
   /** The page the entry's contact details were read from: the company's privacy policy. */
   policyUrl: string | null
   /** The regulator, as the rule pack names it, and the days the organisation is given to answer. */
@@ -54,6 +63,8 @@ export function ComplaintOffer({
   draftStale,
   needsReason,
   hasAddress,
+  viaForm,
+  detailsRemoved,
   policyUrl,
   regulator,
   responseDays,
@@ -97,8 +108,9 @@ export function ComplaintOffer({
         </p>
         {draftStale && (
           <p role="note" data-testid="complaint-draft-stale" className="mt-1">
-            <strong>A reply was recorded after it was written.</strong> It still says that no response
-            came, so it can no longer be recorded as sent. Open it to discard it and prepare a new one.
+            <strong>A reply was recorded after it was written.</strong> What it says about their
+            response is out of date, so it can no longer be recorded as sent. Open it to discard it
+            and prepare a new one.
           </p>
         )}
         <p className="mt-1">
@@ -112,12 +124,25 @@ export function ComplaintOffer({
 
   if (!complaintOffered(standing, today)) return null
 
+  if (detailsRemoved) {
+    return (
+      <p role="note" data-testid="complaint-details-removed" className="mt-4 max-w-2xl rounded-lg border p-4 text-sm">
+        <strong>This app cannot write the complaint to {brokerName} for you.</strong> The letter you sent
+        did not carry both your name and your contact email. The complaint this app writes is signed
+        with your name and asks for the answer at your contact email, and the app does not put back a
+        detail you took out of your letter. You can still complain to {brokerName} in your own words.
+      </p>
+    )
+  }
+
   if (!hasAddress) {
     return (
       <p role="note" data-testid="complaint-no-address" className="mt-4 max-w-2xl rounded-lg border p-4 text-sm">
-        <strong>There is no address for a written complaint to {brokerName}.</strong> Its entry in the
-        registry gives only its web form, and a complaint is a letter. Look for an email or postal
-        address for complaints in the company’s privacy policy
+        <strong>There is no {viaForm ? '' : 'checked '}address for a written complaint to {brokerName}.</strong>{' '}
+        {viaForm
+          ? 'Its entry in the registry gives only its web form, and a complaint is a letter.'
+          : 'The registry no longer gives the address this request went to: the company has left the registry, its entry is no longer verified, or it no longer takes requests that way.'}{' '}
+        Look for an email or postal address for complaints in the company’s privacy policy
         {policyUrl ? (
           <>
             :{' '}
@@ -137,43 +162,46 @@ export function ComplaintOffer({
     <form action={formAction} method="post" className="mt-4 max-w-2xl rounded-xl border p-6">
       <input type="hidden" name="id" value={id} />
       <input type="hidden" name="today" value={today} />
-      <p className="text-sm">
-        {standing.status === 'refused'
-          ? `${brokerName} refused this request.`
-          : `${brokerName} has not resolved this request in time.`}{' '}
-        The next step is a written complaint to {brokerName} itself: the regulator ({regulator}) expects
-        you to complain to the organisation first and to give it {responseDays} days to answer. This app
-        writes the complaint for you to read, change and send yourself.
-      </p>
+      {/* Off until the page's scripts have loaded: the reason's box is filled in by script. */}
+      <ScriptFields label={`Prepare a complaint to ${brokerName}`}>
+        <p className="text-sm">
+          {standing.status === 'refused'
+            ? `${brokerName} refused this request.`
+            : `${brokerName} has not resolved this request in time.`}{' '}
+          The next step is a written complaint to {brokerName} itself: the regulator ({regulator}) expects
+          you to complain to the organisation first and to give it {responseDays} days to answer. This app
+          writes the complaint for you to read, change and send yourself.
+        </p>
 
-      {needsReason && (
-        <div className="mt-4 space-y-2">
-          <Label htmlFor="complaintReason">Why their response does not resolve your request</Label>
-          <textarea
-            id="complaintReason"
-            name="reason"
-            rows={4}
-            maxLength={reasonMaxLength}
-            className="border-input focus-visible:border-ring focus-visible:ring-ring/50 w-full rounded-md border bg-transparent px-3 py-2 text-sm shadow-xs outline-none focus-visible:ring-[3px]"
-            value={reason}
-            onChange={(event) => {
-              setReason(event.target.value)
-              noteTyping()
-            }}
-          />
-          <p className="text-muted-foreground text-xs">
-            It goes into the complaint as you write it, after “your response does not resolve my
-            request:”. Up to {reasonMaxLength.toLocaleString('en-AU')} characters.
-          </p>
-        </div>
-      )}
+        {needsReason && (
+          <div className="mt-4 space-y-2">
+            <Label htmlFor="complaintReason">Why their response does not resolve your request</Label>
+            <textarea
+              id="complaintReason"
+              name="reason"
+              rows={4}
+              maxLength={reasonMaxLength}
+              className="border-input focus-visible:border-ring focus-visible:ring-ring/50 w-full rounded-md border bg-transparent px-3 py-2 text-sm shadow-xs outline-none focus-visible:ring-[3px]"
+              value={reason}
+              onChange={(event) => {
+                setReason(event.target.value)
+                noteTyping()
+              }}
+            />
+            <p className="text-muted-foreground text-xs">
+              It goes into the complaint as you write it, after “your response does not resolve my
+              request:”. Up to {reasonMaxLength.toLocaleString('en-AU')} characters.
+            </p>
+          </div>
+        )}
 
-      <Button type="submit" className="mt-4" disabled={pending || !hydrated}>
-        {pending ? 'Preparing…' : `Prepare a complaint to ${brokerName}`}
-      </Button>
-      <p role="alert" aria-live="assertive" className="text-destructive mt-3 min-h-5 text-sm">
-        {!pending ? state.error : ''}
-      </p>
+        <Button type="submit" className="mt-4" disabled={pending || !hydrated}>
+          {pending ? 'Preparing…' : `Prepare a complaint to ${brokerName}`}
+        </Button>
+        <p role="alert" aria-live="assertive" className="text-destructive mt-3 min-h-5 text-sm">
+          {!pending ? state.error : ''}
+        </p>
+      </ScriptFields>
     </form>
   )
 }

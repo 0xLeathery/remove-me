@@ -62,6 +62,20 @@ export interface RequestComplaint {
   basis: 'no_response' | 'unsatisfactory'
   /** For `unsatisfactory`: why the answer does not resolve the request, in the person's words. */
   reason?: string
+  /**
+   * For `unsatisfactory`: how many replies from the organisation were on
+   * the timeline when the complaint was written. The complaint answers the
+   * last of them; once there are more it is out of date. Absent on
+   * complaints written before this was counted.
+   */
+  repliesAnswered?: number
+  /**
+   * What the complaint disclosed: of the details it was written with (the
+   * request's own record), those still in its text when it was recorded as
+   * sent. Absent while it is a draft, and on complaints sent before this
+   * was kept.
+   */
+  disclosed?: DisclosedDetail[]
   /** The response time the complaint states, used for its due date. */
   responseDays: number
 }
@@ -367,76 +381,6 @@ export function listRequestSummaries(): RequestSummary[] {
   }))
 }
 
-/**
- * Replaces the subject and body of a draft letter.
- * @returns false when the request does not exist, is no longer a draft, or
- *   is a web-form request (which has no letter)
- */
-export async function saveDraftLetter(
-  vault: UnlockedVault,
-  id: string,
-  wording: { subject: string; body: string }
-): Promise<boolean> {
-  const row = getRow(id)
-  if (!row || row.status !== 'draft' || row.channel === 'web_form') return false
-
-  const letter = await vault.open<RequestLetter>('requests', row.id, row.sealed)
-  const sealed = await vault.seal('requests', row.id, { ...letter, ...wording })
-  const result = getDb().run(
-    "UPDATE requests SET sealed = ?, updated_at = ? WHERE id = ? AND status = 'draft'",
-    sealed,
-    new Date().toISOString(),
-    id
-  )
-  return result.changes === 1
-}
-
-/**
- * Moves a draft to `sent`, with its sent and due dates, the final wording
- * (when given), what it disclosed (when given; otherwise the list already
- * sealed with the draft stays) and a `sent` event, in one transaction.
- * @returns false when the request does not exist or is no longer a draft
- */
-export async function markRequestSent(
-  vault: UnlockedVault,
-  id: string,
-  input: { sentAt: string; dueAt: string; subject?: string; body?: string; disclosed?: DisclosedDetail[] }
-): Promise<boolean> {
-  const row = getRow(id)
-  if (!row || row.status !== 'draft') return false
-
-  const letter = await vault.open<RequestLetter>('requests', row.id, row.sealed)
-  const sealed = await vault.seal('requests', row.id, {
-    ...letter,
-    subject: input.subject ?? letter.subject,
-    body: input.body ?? letter.body,
-    ...(input.disclosed ? { disclosed: input.disclosed } : {}),
-  })
-
-  const db = getDb()
-  return db.transaction(() => {
-    const result = db.run(
-      `UPDATE requests
-          SET status = 'sent', sent_at = ?, due_at = ?, sealed = ?, updated_at = ?
-        WHERE id = ? AND status = 'draft'`,
-      input.sentAt,
-      input.dueAt,
-      sealed,
-      new Date().toISOString(),
-      id
-    )
-    if (result.changes !== 1) return false
-    insertRequestEvent({
-      id: randomUUID(),
-      requestId: id,
-      type: 'sent',
-      occurredAt: input.sentAt,
-      sealed: null,
-    })
-    return true
-  })
-}
-
 /** What `changeRequest` may change. Anything left out stays as it is. */
 export interface RequestChange {
   status?: RequestStatus
@@ -458,25 +402,33 @@ export interface RequestChange {
   }
 }
 
+/** A request as a caller read it: what an optimistic write compares the row with. */
+export type RequestAsRead = Pick<RequestRecord, 'id' | 'status' | 'updatedAt'>
+
 /**
  * Applies one change to a request (a reply, a corrected date, a complaint,
- * a move to the regulator, a draft's new address) together with its event,
- * if it has one, in one transaction.
+ * a move to the regulator, a draft's new wording or address, a draft
+ * recorded as sent) together with its event, if it has one, in one
+ * transaction. **Every change to a stored request goes through here**:
+ * there is no other `UPDATE` of the `requests` table.
  *
  * `current` is the request as the caller read it and judged it. Nothing is
  * written when the row has changed since: its state and its timestamp must
- * still be the ones in `current`.
+ * still be the ones in `current`. So of two writers that read the same
+ * row, the second is refused, whatever each of them changes.
  *
  * This applies what it is given. The rules for which change is allowed
  * are the caller's (`src/lib/requests/lifecycle.ts`).
  *
- * @returns false when the request is gone or has changed since it was read
+ * @returns the row's new timestamp (its new version, see
+ *   `src/lib/requests/version.ts`), or `null` when the request is gone or
+ *   has changed since it was read
  */
-export async function changeRequest(
+export async function writeRequest(
   vault: UnlockedVault,
-  current: Pick<RequestRecord, 'id' | 'status' | 'updatedAt'>,
+  current: RequestAsRead,
   change: RequestChange
-): Promise<boolean> {
+): Promise<string | null> {
   // Seal first: sealing is asynchronous, the transaction is not.
   const sets: string[] = []
   const values: (string | null)[] = []
@@ -516,7 +468,7 @@ export async function changeRequest(
       current.status,
       current.updatedAt
     )
-    if (result.changes !== 1) return false
+    if (result.changes !== 1) return null
     if (change.event) {
       insertRequestEvent({
         id: eventId,
@@ -526,6 +478,64 @@ export async function changeRequest(
         sealed: eventSealed,
       })
     }
-    return true
+    return now
+  })
+}
+
+/**
+ * `writeRequest`, for a caller that only needs to know whether it happened.
+ *
+ * @returns false when the request is gone or has changed since it was read
+ */
+export async function changeRequest(
+  vault: UnlockedVault,
+  current: RequestAsRead,
+  change: RequestChange
+): Promise<boolean> {
+  return (await writeRequest(vault, current, change)) !== null
+}
+
+/**
+ * Replaces the subject and body of a draft letter, as an optimistic write:
+ * `current` is the draft as the caller read it.
+ *
+ * @returns the draft's new timestamp, or `null` when it is no longer a
+ *   draft, is a web-form request (which has no letter), or has changed
+ *   since it was read
+ */
+export async function saveDraftLetter(
+  vault: UnlockedVault,
+  current: RequestAsRead & Pick<RequestRecord, 'channel' | 'letter'>,
+  wording: { subject: string; body: string }
+): Promise<string | null> {
+  if (current.status !== 'draft' || current.channel === 'web_form') return null
+  return writeRequest(vault, current, { letter: { ...current.letter, ...wording } })
+}
+
+/**
+ * Moves a draft to `sent`, with its sent and due dates, the final wording
+ * (when given), what it disclosed (when given; otherwise the list already
+ * sealed with the draft stays) and a `sent` event, in one transaction and
+ * as an optimistic write: `current` is the draft as the caller read it.
+ *
+ * @returns false when it is no longer a draft, or has changed since it was read
+ */
+export async function markRequestSent(
+  vault: UnlockedVault,
+  current: RequestAsRead & Pick<RequestRecord, 'letter'>,
+  input: { sentAt: string; dueAt: string; subject?: string; body?: string; disclosed?: DisclosedDetail[] }
+): Promise<boolean> {
+  if (current.status !== 'draft') return false
+  return changeRequest(vault, current, {
+    status: 'sent',
+    sentAt: input.sentAt,
+    dueAt: input.dueAt,
+    letter: {
+      ...current.letter,
+      subject: input.subject ?? current.letter.subject,
+      body: input.body ?? current.letter.body,
+      ...(input.disclosed ? { disclosed: input.disclosed } : {}),
+    },
+    event: { type: 'sent', occurredAt: input.sentAt },
   })
 }

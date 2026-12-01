@@ -55,6 +55,11 @@ let lodgeableRequestId: string
 const name = { firstName: 'Changed', middleName: '', lastName: 'Name' }
 const address = { ...PERSONA.address, line2: '', line1: '1 Changed Street' }
 
+/** The version a page that has just read this request would send back with a write. */
+function version(id: string): string {
+  return getDb().get<{ updated_at: string }>('SELECT updated_at FROM requests WHERE id = ?', id)?.updated_at ?? ''
+}
+
 /** Every action that needs the session, with a call that would change something if it were let through. */
 const ACTIONS: Record<string, () => Promise<unknown>> = {
   'app/lockAction': () => appActions.lockAction(),
@@ -89,14 +94,27 @@ const ACTIONS: Record<string, () => Promise<unknown>> = {
     profileActions.saveEmailsAction([{ address: 'changed@example.test', isContact: true }]),
   'profile/saveFormerNamesAction': () => profileActions.saveFormerNamesAction([{ name: 'Changed Name' }]),
   'requests/saveDraftAction': () =>
-    requestActions.saveDraftAction({}, form({ id: requestId, subject: 'Changed', body: 'Changed' })),
+    requestActions.saveDraftAction(
+      {},
+      form({ id: requestId, subject: 'Changed', body: 'Changed', version: version(requestId) })
+    ),
   'requests/markSentAction': () =>
     requestActions.markSentAction(
       {},
-      form({ id: requestId, subject: 'Changed', body: 'Changed', sentDate: todayIso(), today: todayIso() })
+      form({
+        id: requestId,
+        subject: 'Changed',
+        body: 'Changed',
+        sentDate: todayIso(),
+        today: todayIso(),
+        version: version(requestId),
+      })
     ),
   'requests/markSubmittedAction': () =>
-    requestActions.markSubmittedAction({}, form({ id: formRequestId, sentDate: todayIso(), today: todayIso() })),
+    requestActions.markSubmittedAction(
+      {},
+      form({ id: formRequestId, sentDate: todayIso(), today: todayIso(), version: version(formRequestId) })
+    ),
   'requests/discardDraftAction': () => requestActions.discardDraftAction({}, form({ id: requestId })),
   'requests/recordReplyAction': () =>
     requestActions.recordReplyAction(
@@ -111,12 +129,25 @@ const ACTIONS: Record<string, () => Promise<unknown>> = {
   'requests/prepareComplaintAction': () =>
     requestActions.prepareComplaintAction({}, form({ id: sentRequestId, today: todayIso() })),
   'requests/saveComplaintAction': () =>
-    requestActions.saveComplaintAction({}, form({ id: complaintRequestId, subject: 'Changed', body: 'Changed' })),
+    requestActions.saveComplaintAction(
+      {},
+      form({ id: complaintRequestId, subject: 'Changed', body: 'Changed', version: version(complaintRequestId) })
+    ),
   'requests/markComplaintSentAction': () =>
     requestActions.markComplaintSentAction(
       {},
-      form({ id: complaintRequestId, subject: 'Changed', body: 'Changed', sentDate: todayIso(), today: todayIso() })
+      form({
+        id: complaintRequestId,
+        subject: 'Changed',
+        body: 'Changed',
+        sentDate: todayIso(),
+        today: todayIso(),
+        version: version(complaintRequestId),
+      })
     ),
+  // The complaint's address is changed in `beforeEach`, so a call let through would rewrite it.
+  'requests/updateComplaintRecipientAction': () =>
+    requestActions.updateComplaintRecipientAction({}, form({ id: complaintRequestId })),
   'requests/discardComplaintAction': () => requestActions.discardComplaintAction({}, form({ id: complaintRequestId })),
   'requests/saveOutcomeAction': () =>
     requestActions.saveOutcomeAction({}, form({ id: lodgeableRequestId, outcome: 'Changed', today: todayIso() })),
@@ -151,6 +182,19 @@ async function staleRecipient(id: string): Promise<void> {
   })
 }
 
+/** The same for a complaint that has not been sent. */
+async function staleComplaintRecipient(id: string): Promise<void> {
+  const request = await getRequest(vault, id)
+  const complaint = request?.letter.complaint
+  if (!request || !complaint) throw new Error('No such complaint')
+  await changeRequest(vault, request, {
+    letter: {
+      ...request.letter,
+      complaint: { ...complaint, recipient: { ...complaint.recipient, email: 'earlier@example.test' } },
+    },
+  })
+}
+
 /** Everything in the database, to compare before and after. */
 function snapshot(): string {
   const db = getDb()
@@ -182,6 +226,7 @@ beforeEach(async () => {
   await markSent(vault, complaintRequestId, { sentDate: addDays(todayIso(), -45) }, clock)
   const complaint = await prepareComplaint(vault, complaintRequestId, {}, clock)
   if (!complaint.ok) throw new Error(complaint.reason)
+  await staleComplaintRecipient(complaintRequestId)
   lodgeableRequestId = await prepare('contactout-au', 'email')
   await markSent(vault, lodgeableRequestId, { sentDate: addDays(todayIso(), -90) }, clock)
   await prepareComplaint(vault, lodgeableRequestId, {}, clock)

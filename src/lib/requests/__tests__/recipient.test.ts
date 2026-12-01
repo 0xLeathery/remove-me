@@ -143,8 +143,8 @@ describe('updateRecipient', () => {
 
   it('leaves an edited letter alone and says the address in it is still the old one', async () => {
     const request = await draft('post')
-    const { saveDraftLetter } = await import('@/lib/db/repositories/requests')
-    await saveDraftLetter(vault, request.id, { subject: 'Mine', body: 'To whom it may concern, at your London office.' })
+    const { saveDraft } = await import('../prepare')
+    await saveDraft(vault, request.id, { subject: 'Mine', body: 'To whom it may concern, at your London office.' })
     moveChannels()
 
     expect(await updateRecipient(vault, request.id)).toEqual({ ok: true, letterUpdated: false })

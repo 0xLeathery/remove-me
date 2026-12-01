@@ -13,7 +13,8 @@ import { getRequest, listRequestSummaries } from '@/lib/db/repositories/requests
 import { prepareRequest } from '@/lib/requests/prepare'
 import { SESSION_COOKIE } from '@/lib/vault'
 import { createVault, lockVault } from '@/lib/vault/core'
-import { form, jar, revalidated, useTestDataDir, type TestDataDir } from '@/test-support/next-mocks'
+import { CHANGED_ELSEWHERE } from '@/lib/requests/version'
+import { form as plainForm, jar, revalidated, useTestDataDir, type TestDataDir } from '@/test-support/next-mocks'
 import { getRegistry } from '@/lib/registry'
 import { useFixtureRegistry, type FixtureRegistry } from '@/test-support/registry'
 import {
@@ -30,6 +31,7 @@ import {
   saveComplaintAction,
   saveDraftAction,
   saveOutcomeAction,
+  updateComplaintRecipientAction,
   updateRecipientAction,
 } from '../actions'
 
@@ -72,6 +74,20 @@ function entry(slug: string) {
   return getRegistry().brokers.find((broker) => broker.slug === slug)!
 }
 
+/** The version a page that has just read this request would send back with a write. */
+function versionNow(id: string): string {
+  return getDb().get<{ updated_at: string }>('SELECT updated_at FROM requests WHERE id = ?', id)?.updated_at ?? ''
+}
+
+/**
+ * The form a page posts. Unless the test gives a `version` of its own, the
+ * form carries the request's version as it is now: a page that has just
+ * been loaded.
+ */
+function form(fields: Record<string, string>): FormData {
+  return plainForm({ ...(fields.id && fields.version === undefined ? { version: versionNow(fields.id) } : {}), ...fields })
+}
+
 async function redirectOf(call: Promise<unknown>): Promise<string> {
   try {
     const state = (await call) as { error?: string }
@@ -84,13 +100,41 @@ async function redirectOf(call: Promise<unknown>): Promise<string> {
 const wording = (fields: Record<string, string> = {}) =>
   form({ id: letterId, subject: 'A subject', body: 'My own words.', today: TODAY, sentDate: TODAY, ...fields })
 
+/** A letter in the person's own words that still gives their name and contact email. */
+const SIGNED = 'My own words.\n\nZebediah Quartermaine\nzeb.quartermaine@example.test'
+
 describe('saveDraftAction', () => {
   it('saves the edited subject and body', async () => {
-    expect(await saveDraftAction({}, wording({ body: 'Line one.\r\nLine two.' }))).toEqual({ saved: true })
-    expect((await getRequest(vault, letterId))?.letter).toMatchObject({
+    const saved = await saveDraftAction({}, wording({ body: 'Line one.\r\nLine two.' }))
+    const stored = await getRequest(vault, letterId)
+    // With the version the page's next write must carry.
+    expect(saved).toEqual({ saved: true, version: stored?.updatedAt })
+    expect(stored?.letter).toMatchObject({
       subject: 'A subject',
       body: 'Line one.\nLine two.',
     })
+  })
+
+  it('saves nothing from a page that read the draft before it was changed elsewhere, and says so', async () => {
+    const asTabTwoReadIt = versionNow(letterId)
+    // The first tab saves.
+    const first = await saveDraftAction({}, wording({ body: 'The first tab.' }))
+    expect(first.saved).toBe(true)
+    const stored = await getRequest(vault, letterId)
+    revalidated.length = 0
+
+    // The second tab still holds the version it was loaded with.
+    expect(await saveDraftAction({}, wording({ body: 'The second tab.', version: asTabTwoReadIt }))).toEqual({
+      error: CHANGED_ELSEWHERE,
+      stale: true,
+    })
+    // And so does a form with no version at all.
+    expect(await saveDraftAction({}, wording({ version: '' }))).toEqual({ error: CHANGED_ELSEWHERE, stale: true })
+    expect(await getRequest(vault, letterId)).toEqual(stored)
+    expect(revalidated).toEqual([])
+
+    // The first tab goes on with the version its save gave back.
+    expect((await saveDraftAction({}, wording({ body: 'The first tab again.', version: first.version! }))).saved).toBe(true)
   })
 
   it('refuses a body that is empty, only white space, or only characters that cannot be seen', async () => {
@@ -116,6 +160,21 @@ describe('markSentAction', () => {
       dueAt: addDays(TODAY, 30),
       letter: { subject: 'A subject', body: 'My own words.' },
     })
+  })
+
+  it('records nothing from a page that read the draft before it was changed elsewhere, and says so', async () => {
+    const asTabTwoReadIt = versionNow(letterId)
+    await saveDraftAction({}, wording({ body: 'The newer letter.' }))
+    const stored = await getRequest(vault, letterId)
+
+    for (const version of [asTabTwoReadIt, '']) {
+      expect(await markSentAction({}, wording({ body: 'The older letter.', version }))).toEqual({
+        error: CHANGED_ELSEWHERE,
+        stale: true,
+      })
+    }
+    expect(await getRequest(vault, letterId)).toEqual(stored)
+    expect((await listRequestEvents(vault, letterId)).map((event) => event.type)).toEqual(['created'])
   })
 
   it('refuses a body that is only white space or only characters that cannot be seen', async () => {
@@ -182,6 +241,20 @@ describe('markSubmittedAction', () => {
     expect((await markSubmittedAction({}, submitted({ sentDate: addDays(TODAY, 3) }))).error).toMatch(/future/i)
     expect((await markSubmittedAction({}, submitted({ sentDate: addDays(TODAY, -400) }))).error).toMatch(/more than a year/i)
     expect((await markSubmittedAction({}, submitted({ today: addDays(TODAY, 5) }))).error).toMatch(/date on this device/i)
+    expect((await getRequest(vault, formId))?.status).toBe('draft')
+  })
+
+  it('records nothing from a page that read the draft before it was changed, or that sends no version', async () => {
+    const before = versionNow(formId)
+    entry('experian-au').channels = [{ type: 'web_form', url: 'https://example.test/a-newer-form' }]
+    expect(await updateRecipientAction({}, plainForm({ id: formId }))).toEqual({ saved: true })
+
+    for (const version of [before, '']) {
+      expect(await markSubmittedAction({}, plainForm({ id: formId, today: TODAY, sentDate: TODAY, version }))).toEqual({
+        error: CHANGED_ELSEWHERE,
+        stale: true,
+      })
+    }
     expect((await getRequest(vault, formId))?.status).toBe('draft')
   })
 
@@ -289,11 +362,11 @@ describe('rewriteLetterAction', () => {
     expect((await rewriteLetterAction({}, about({ id: 'missing' }))).error).toMatch(/no longer exists/i)
     expect((await rewriteLetterAction({}, about({ today: addDays(TODAY, 5) }))).error).toMatch(/date on this device/i)
 
-    await redirectOf(markSentAction({}, wording()))
+    await redirectOf(markSentAction({}, wording({ body: SIGNED })))
     expect((await rewriteLetterAction({}, about())).error).toMatch(/already been sent/i)
     const sent = (await getRequest(vault, letterId))!
-    expect(sent.letter.body).toBe('My own words.')
-    // The record is the list the letter was written with, not the profile as it was when "sent" was pressed.
+    expect(sent.letter.body).toBe(SIGNED)
+    // The record is the list the letter was written with (and still carries), not the profile as it was when "sent" was pressed.
     expect(sent.letter.disclosed).toEqual([
       { label: 'Name', value: 'Zebediah Quartermaine' },
       { label: 'Email', value: 'zeb.quartermaine@example.test' },
@@ -321,7 +394,7 @@ describe('recordReplyAction', () => {
     form({ id: letterId, kind: 'acknowledged', date: TODAY, note: '', today: TODAY, ...fields })
 
   beforeEach(async () => {
-    await redirectOf(markSentAction({}, wording({ sentDate: SENT })))
+    await redirectOf(markSentAction({}, wording({ sentDate: SENT, body: SIGNED })))
     revalidated.length = 0
   })
 
@@ -386,7 +459,7 @@ describe('correctSentDateAction', () => {
     form({ id: letterId, sentDate: addDays(TODAY, -12), today: TODAY, ...fields })
 
   beforeEach(async () => {
-    await redirectOf(markSentAction({}, wording({ sentDate: SENT })))
+    await redirectOf(markSentAction({}, wording({ sentDate: SENT, body: SIGNED })))
     revalidated.length = 0
   })
 
@@ -425,7 +498,7 @@ describe('the complaint to the organisation', () => {
   const complaint = async () => (await getRequest(vault, letterId))?.letter.complaint
 
   beforeEach(async () => {
-    await redirectOf(markSentAction({}, wording({ sentDate: SENT })))
+    await redirectOf(markSentAction({}, wording({ sentDate: SENT, body: SIGNED })))
     revalidated.length = 0
   })
 
@@ -469,13 +542,25 @@ describe('the complaint to the organisation', () => {
 
   it('is edited, saved and recorded as sent with a due date 30 days on', async () => {
     await redirectOf(prepareComplaintAction({}, about()))
-    const edited = form({ id: letterId, subject: 'My complaint', body: 'In my own words.', today: TODAY, sentDate: TODAY })
+    const fields = { id: letterId, subject: 'My complaint', body: 'In my own words.', today: TODAY, sentDate: TODAY }
+    const asLoaded = versionNow(letterId)
 
-    expect(await saveComplaintAction({}, edited)).toEqual({ saved: true })
+    const saved = await saveComplaintAction({}, form(fields))
+    expect(saved).toEqual({ saved: true, version: versionNow(letterId) })
     expect(await complaint()).toMatchObject({ subject: 'My complaint', body: 'In my own words.' })
     // The request's own letter is untouched.
     expect((await getRequest(vault, letterId))?.letter.subject).toBe('A subject')
 
+    // A page that read the request before that save can neither save nor send its older wording.
+    for (const version of [asLoaded, '']) {
+      const older = plainForm({ ...fields, body: 'Older words.', version })
+      expect(await saveComplaintAction({}, older)).toEqual({ error: CHANGED_ELSEWHERE, stale: true })
+      expect(await markComplaintSentAction({}, older)).toEqual({ error: CHANGED_ELSEWHERE, stale: true })
+    }
+    expect(await complaint()).toMatchObject({ body: 'In my own words.' })
+    expect((await getRequest(vault, letterId))?.complaintSentAt).toBeNull()
+
+    const edited = form(fields)
     expect(await redirectOf(markComplaintSentAction({}, edited))).toBe(`REDIRECT:/requests/${letterId}`)
     expect(await getRequest(vault, letterId)).toMatchObject({
       status: 'sent',
@@ -485,8 +570,8 @@ describe('the complaint to the organisation', () => {
     expect((await listRequestEvents(vault, letterId)).at(-1)).toMatchObject({ type: 'complaint_sent', occurredAt: TODAY })
     expect(revalidated).toEqual(expect.arrayContaining(['/dashboard', '/requests', `/requests/${letterId}`]))
 
-    expect((await saveComplaintAction({}, edited)).error).toMatch(/can no longer be changed/i)
-    expect((await markComplaintSentAction({}, edited)).error).toMatch(/already been recorded as sent/i)
+    expect((await saveComplaintAction({}, form(fields))).error).toMatch(/can no longer be changed/i)
+    expect((await markComplaintSentAction({}, form(fields))).error).toMatch(/already been recorded as sent/i)
     expect((await discardComplaintAction({}, about())).error).toMatch(/has not been sent/i)
   })
 
@@ -548,7 +633,7 @@ describe('the complaint to the organisation', () => {
       form({ id: letterId, subject: 'S', body: 'B', today: TODAY, sentDate: TODAY })
     )
     expect(sent.error).toBe(
-      'A reply was recorded after this complaint was written, and the complaint says that no response came. It cannot be recorded as sent. Discard it and prepare a new one.'
+      'A reply was recorded after this complaint was written, so what the complaint says about their response is out of date. It cannot be recorded as sent. Discard it and prepare a new one.'
     )
     expect(await getRequest(vault, letterId)).toMatchObject({ complaintSentAt: null, complaintDueAt: null })
     expect((await complaint())?.subject).not.toBe('S')
@@ -560,6 +645,29 @@ describe('the complaint to the organisation', () => {
       `REDIRECT:/requests/${letterId}/complaint`
     )
     expect(await complaint()).toMatchObject({ basis: 'unsatisfactory' })
+  })
+
+  it('takes the address the registry gives now when asked, and cannot be sent once the registry gives none', async () => {
+    await redirectOf(prepareComplaintAction({}, about()))
+    expect((await updateComplaintRecipientAction({}, about())).error).toMatch(/already has the details/i)
+
+    entry('equifax-marketing-au').channels = [{ type: 'email', address: 'newer@example.test' }]
+    revalidated.length = 0
+    expect(await updateComplaintRecipientAction({}, about())).toEqual({ saved: true })
+    expect((await complaint())?.recipient.email).toBe('newer@example.test')
+    expect(revalidated).toContain(`/requests/${letterId}/complaint`)
+
+    entry('equifax-marketing-au').channels = [{ type: 'post', address: 'PO Box 1\nSydney NSW 2000' }]
+    expect((await updateComplaintRecipientAction({}, about())).error).toMatch(/no checked address/i)
+    const sent = await markComplaintSentAction(
+      {},
+      form({ id: letterId, subject: 'S', body: 'B', today: TODAY, sentDate: TODAY })
+    )
+    expect(sent.error).toMatch(/no longer gives a checked address for this complaint/i)
+    expect((await getRequest(vault, letterId))?.complaintSentAt).toBeNull()
+
+    expect((await updateComplaintRecipientAction({}, about({ id: 'missing' }))).error).toMatch(/no longer exists/i)
+    expect((await updateComplaintRecipientAction({}, about({ id: formId }))).error).toMatch(/already been sent, or is no longer there/i)
   })
 
   it('can be discarded while it has not been sent', async () => {
@@ -578,7 +686,7 @@ describe('the complaint to the regulator', () => {
   const about = (fields: Record<string, string> = {}) => form({ id: letterId, today: TODAY, date: TODAY, ...fields })
 
   async function complain(sentDate: string): Promise<void> {
-    await redirectOf(markSentAction({}, wording({ sentDate: SENT })))
+    await redirectOf(markSentAction({}, wording({ sentDate: SENT, body: SIGNED })))
     await redirectOf(prepareComplaintAction({}, form({ id: letterId, today: TODAY })))
     await redirectOf(
       markComplaintSentAction({}, form({ id: letterId, subject: 'S', body: 'B', today: TODAY, sentDate }))

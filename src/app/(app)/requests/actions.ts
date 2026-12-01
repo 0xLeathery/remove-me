@@ -4,13 +4,14 @@ import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { z } from 'zod'
 import { clientToday, formatLongDate, todayIso } from '@/lib/dates'
-import { discardDraft, getRequest, saveDraftLetter } from '@/lib/db/repositories/requests'
+import { discardDraft, getRequest } from '@/lib/db/repositories/requests'
 import {
   REASON_MAX_LENGTH,
   discardComplaint,
   markComplaintSent,
   prepareComplaint,
   saveComplaintDraft,
+  updateComplaintRecipient,
   type ComplaintSentFailure,
   type ComplaintTooEarly,
   type PrepareComplaintFailure,
@@ -20,6 +21,7 @@ import { DEVICE_DATE_MESSAGE } from '@/lib/requests/messages'
 import {
   markSent,
   rewriteLetter,
+  saveDraft,
   type Clock,
   type MarkSentFailure,
   type RewriteLetterFailure,
@@ -33,6 +35,7 @@ import {
   type CorrectSentDateFailure,
   type ReplyFailure,
 } from '@/lib/requests/replies'
+import { CHANGED_ELSEWHERE, readVersion } from '@/lib/requests/version'
 import { requireUnlockedForAction } from '@/lib/vault'
 
 export interface LetterState {
@@ -40,7 +43,17 @@ export interface LetterState {
   error?: string
   /** Something the person should know about a change that was made. */
   note?: string
+  /**
+   * With `error`: the request changed somewhere else after the page read
+   * it, and nothing was written. The page offers to reload.
+   */
+  stale?: boolean
+  /** With `saved`: the request's new version, which the page's next write must carry. */
+  version?: string
 }
+
+/** What a write is answered with when the page that sent it had read an older request. */
+const CHANGED: LetterState = { error: CHANGED_ELSEWHERE, stale: true }
 
 const idSchema = z.string().min(1).max(100)
 
@@ -89,7 +102,7 @@ function text(value: FormDataEntryValue | null): string {
   return typeof value === 'string' ? value : ''
 }
 
-const SENT_MESSAGES: Record<MarkSentFailure, string> = {
+const SENT_MESSAGES: Record<Exclude<MarkSentFailure, 'changed_elsewhere'>, string> = {
   not_found: 'That request no longer exists.',
   not_draft: 'This request has already been marked as sent.',
   invalid_date: 'Enter the date you sent it.',
@@ -138,17 +151,26 @@ const COMPLAINT_MESSAGES: Record<PrepareComplaintFailure, string> = {
   no_template: 'This app has no complaint letter for this kind of request yet.',
   no_address:
     'The registry gives no email or postal address for a written complaint to this company. Look for one in its privacy policy.',
+  recipient_unavailable:
+    'The registry no longer gives a checked address for the way this request went, so this app cannot address a complaint. Look for an email or postal address for complaints in the company’s privacy policy.',
   no_details: 'The details this request disclosed can no longer be read, so the complaint cannot be written.',
+  details_removed:
+    'The letter you sent did not carry both your name and your contact email. This app’s complaint is signed with your name and asks for the answer at your contact email, and it does not put back a detail you took out of your letter. Write to the company in your own words.',
   reason_required: 'Say why their response does not resolve your request.',
   reason_too_long: `Keep your reason to ${REASON_MAX_LENGTH.toLocaleString('en-AU')} characters.`,
 }
 
-const COMPLAINT_SENT_MESSAGES: Record<Exclude<ComplaintSentFailure, ComplaintTooEarly>, string> = {
+const COMPLAINT_SENT_MESSAGES: Record<
+  Exclude<ComplaintSentFailure, ComplaintTooEarly | 'changed_elsewhere'>,
+  string
+> = {
   not_found: 'That request no longer exists.',
   not_draft: 'This complaint has already been recorded as sent, or is no longer there.',
   not_allowed: `This request is finished, so its complaint cannot be recorded as sent. ${STALE_PAGE}`,
   stale:
-    'A reply was recorded after this complaint was written, and the complaint says that no response came. It cannot be recorded as sent. Discard it and prepare a new one.',
+    'A reply was recorded after this complaint was written, so what the complaint says about their response is out of date. It cannot be recorded as sent. Discard it and prepare a new one.',
+  recipient_unavailable:
+    'The registry no longer gives a checked address for this complaint, so it cannot be recorded as sent. Discard it.',
   invalid_date: 'Enter the date you sent it.',
   future_date: 'The sent date cannot be in the future.',
   empty_body: 'The complaint is empty.',
@@ -190,6 +212,13 @@ const RECIPIENT_MESSAGES: Record<Extract<UpdateRecipientResult, { ok: false }>['
   nothing_to_update: 'This draft already has the details the registry gives.',
 }
 
+const COMPLAINT_RECIPIENT_MESSAGES: typeof RECIPIENT_MESSAGES = {
+  not_found: 'That request no longer exists.',
+  not_draft: 'This complaint has already been sent, or is no longer there, so where it goes cannot be changed.',
+  unavailable: 'The registry has no checked address for this broker any more. Discard this complaint.',
+  nothing_to_update: 'This complaint already has the details the registry gives.',
+}
+
 const REWRITE_MESSAGES: Record<RewriteLetterFailure, string> = {
   not_found: 'That request no longer exists.',
   not_draft: 'This request has already been sent, so its letter cannot be written again.',
@@ -201,28 +230,36 @@ const REWRITE_MESSAGES: Record<RewriteLetterFailure, string> = {
     'This letter cannot be written again from here: its correction text was not kept apart from the letter. Discard this draft and prepare the request again.',
 }
 
-/** Saves the edited subject and body of a draft letter. */
+/**
+ * Saves the edited subject and body of a draft letter.
+ *
+ * Form fields: `id`, `subject`, `body`, and `version`, the draft as the
+ * page read it. A page that read the draft before it was changed somewhere
+ * else (another tab wrote the letter again, or saved it) saves nothing.
+ */
 export async function saveDraftAction(_previous: LetterState, formData: FormData): Promise<LetterState> {
   const guard = await requireUnlockedForAction()
   if (!guard.ok) return { error: guard.error }
 
   const parsed = readWording(formData)
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? 'Check the letter.' }
+  const version = readVersion(formData)
 
   const { id, subject, body } = parsed.data
-  const saved = await saveDraftLetter(guard.vault, id, { subject, body })
-  if (!saved) return { error: 'This request can no longer be changed.' }
+  const saved = await saveDraft(guard.vault, id, { subject, body }, version)
+  if (!saved.ok) return saved.reason === 'changed_elsewhere' ? CHANGED : { error: 'This request can no longer be changed.' }
 
   revalidatePath(`/requests/${id}`)
-  return { saved: true }
+  return { saved: true, version: saved.version }
 }
 
 /**
  * Records that the user has sent the letter themselves, with the wording as
  * it stands on screen, then shows the dashboard with the due date.
  *
- * Form fields: `id`, `subject`, `body`, `sentDate`, and `today`, the
- * browser's own date.
+ * Form fields: `id`, `subject`, `body`, `sentDate`, `today`, the browser's
+ * own date, and `version`, the draft as the page read it: a page still
+ * showing a letter that has since been replaced records nothing.
  */
 export async function markSentAction(_previous: LetterState, formData: FormData): Promise<LetterState> {
   const guard = await requireUnlockedForAction()
@@ -230,6 +267,7 @@ export async function markSentAction(_previous: LetterState, formData: FormData)
 
   const parsed = readWording(formData)
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? 'Check the letter.' }
+  const version = readVersion(formData)
 
   const clock = readClock(formData)
   if (!clock) return { error: DEVICE_DATE_MESSAGE }
@@ -241,8 +279,13 @@ export async function markSentAction(_previous: LetterState, formData: FormData)
     return { error: 'This request goes through the broker’s web form. Record it on the request’s own page.' }
   }
 
-  const result = await markSent(guard.vault, id, { sentDate: text(formData.get('sentDate')), subject, body }, clock)
-  if (!result.ok) return { error: SENT_MESSAGES[result.reason] }
+  const result = await markSent(
+    guard.vault,
+    id,
+    { sentDate: text(formData.get('sentDate')), subject, body, version },
+    clock
+  )
+  if (!result.ok) return result.reason === 'changed_elsewhere' ? CHANGED : { error: SENT_MESSAGES[result.reason] }
 
   revalidatePath('/dashboard')
   redirect('/dashboard')
@@ -252,7 +295,8 @@ export async function markSentAction(_previous: LetterState, formData: FormData)
  * Records that the user has submitted the broker's own web form themselves,
  * then shows the dashboard with the due date. The app submits nothing.
  *
- * Form fields: `id`, `sentDate`, and `today`, the browser's own date.
+ * Form fields: `id`, `sentDate`, `today`, the browser's own date, and
+ * `version`, the draft as the page read it.
  */
 export async function markSubmittedAction(_previous: LetterState, formData: FormData): Promise<LetterState> {
   const guard = await requireUnlockedForAction()
@@ -260,6 +304,7 @@ export async function markSubmittedAction(_previous: LetterState, formData: Form
 
   const id = idSchema.safeParse(formData.get('id'))
   if (!id.success) return { error: SENT_MESSAGES.not_found }
+  const version = readVersion(formData)
 
   const clock = readClock(formData)
   if (!clock) return { error: DEVICE_DATE_MESSAGE }
@@ -270,8 +315,8 @@ export async function markSubmittedAction(_previous: LetterState, formData: Form
     return { error: 'This request is a letter. Record it as sent on the request’s own page.' }
   }
 
-  const result = await markSent(guard.vault, id.data, { sentDate: text(formData.get('sentDate')) }, clock)
-  if (!result.ok) return { error: SENT_MESSAGES[result.reason] }
+  const result = await markSent(guard.vault, id.data, { sentDate: text(formData.get('sentDate')), version }, clock)
+  if (!result.ok) return result.reason === 'changed_elsewhere' ? CHANGED : { error: SENT_MESSAGES[result.reason] }
 
   revalidatePath('/dashboard')
   redirect('/dashboard')
@@ -429,20 +474,51 @@ export async function prepareComplaintAction(_previous: LetterState, formData: F
   redirect(`/requests/${id.data}/complaint`)
 }
 
-/** Saves the edited subject and body of a complaint that has not been sent. */
+/**
+ * "Use the current details" on a complaint that has not been sent: puts
+ * the address the registry gives now on it.
+ *
+ * Form fields: `id`.
+ */
+export async function updateComplaintRecipientAction(_previous: LetterState, formData: FormData): Promise<LetterState> {
+  const guard = await requireUnlockedForAction()
+  if (!guard.ok) return { error: guard.error }
+
+  const id = idSchema.safeParse(formData.get('id'))
+  if (!id.success) return { error: COMPLAINT_RECIPIENT_MESSAGES.not_found }
+
+  const result = await updateComplaintRecipient(guard.vault, id.data)
+  if (!result.ok) return { error: COMPLAINT_RECIPIENT_MESSAGES[result.reason] }
+
+  revalidateRequest(id.data)
+  return {
+    saved: true,
+    ...(result.letterUpdated
+      ? {}
+      : { note: 'The complaint’s own text still has the earlier address. Change it in the complaint before you send it.' }),
+  }
+}
+
+/**
+ * Saves the edited subject and body of a complaint that has not been sent.
+ *
+ * Form fields: `id`, `subject`, `body`, and `version`, the request as the
+ * page read it.
+ */
 export async function saveComplaintAction(_previous: LetterState, formData: FormData): Promise<LetterState> {
   const guard = await requireUnlockedForAction()
   if (!guard.ok) return { error: guard.error }
 
   const parsed = readWording(formData)
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? 'Check the complaint.' }
+  const version = readVersion(formData)
 
   const { id, subject, body } = parsed.data
-  const saved = await saveComplaintDraft(guard.vault, id, { subject, body })
-  if (!saved) return { error: 'This complaint can no longer be changed.' }
+  const saved = await saveComplaintDraft(guard.vault, id, { subject, body }, version)
+  if (!saved.ok) return saved.reason === 'changed_elsewhere' ? CHANGED : { error: 'This complaint can no longer be changed.' }
 
   revalidatePath(`/requests/${id}/complaint`)
-  return { saved: true }
+  return { saved: true, version: saved.version }
 }
 
 /**
@@ -450,8 +526,8 @@ export async function saveComplaintAction(_previous: LetterState, formData: Form
  * wording as it stands on screen, and shows the request with the
  * complaint's due date. The request's state does not change.
  *
- * Form fields: `id`, `subject`, `body`, `sentDate`, and `today`, the
- * browser's own date.
+ * Form fields: `id`, `subject`, `body`, `sentDate`, `today`, the browser's
+ * own date, and `version`, the request as the page read it.
  */
 export async function markComplaintSentAction(_previous: LetterState, formData: FormData): Promise<LetterState> {
   const guard = await requireUnlockedForAction()
@@ -459,6 +535,7 @@ export async function markComplaintSentAction(_previous: LetterState, formData: 
 
   const parsed = readWording(formData)
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? 'Check the complaint.' }
+  const version = readVersion(formData)
 
   const clock = readClock(formData)
   if (!clock) return { error: DEVICE_DATE_MESSAGE }
@@ -467,10 +544,11 @@ export async function markComplaintSentAction(_previous: LetterState, formData: 
   const result = await markComplaintSent(
     guard.vault,
     id,
-    { sentDate: text(formData.get('sentDate')), subject, body },
+    { sentDate: text(formData.get('sentDate')), subject, body, version },
     clock
   )
   if (!result.ok) {
+    if (result.reason === 'changed_elsewhere') return CHANGED
     return {
       error:
         'earliest' in result ? COMPLAINT_TOO_EARLY[result.reason](result.earliest) : COMPLAINT_SENT_MESSAGES[result.reason],

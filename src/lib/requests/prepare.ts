@@ -15,6 +15,7 @@ import {
   getRequest,
   markRequestSent,
   refTokenExists,
+  saveDraftLetter,
   type RequestLetter,
 } from '@/lib/db/repositories/requests'
 import {
@@ -28,6 +29,7 @@ import {
   type RulePack,
 } from '@/lib/registry'
 import type { UnlockedVault } from '@/lib/vault'
+import { stillDisclosed } from './as-sent'
 import { checkLetterDetails, currentLetterDisclosure, disclosedDetails, letterDisclosure } from './disclosed'
 import { dueDate } from './due'
 import { hasVisibleText } from './letter-text'
@@ -35,6 +37,7 @@ import { CORRECTION_MAX_LENGTH } from './limits'
 import { checkRecipient } from './recipient'
 import { generateRef } from './ref'
 import { getTemplate, getTemplateVersion } from './templates'
+import { sameVersion } from './version'
 
 /**
  * The kinds of request the app prepares. A broker's entry may also list
@@ -273,9 +276,37 @@ export async function prepareRequest(vault: UnlockedVault, input: PrepareInput):
   return { ok: true, id: draft.id, reopened: !draft.created }
 }
 
+export type SaveDraftResult =
+  | { ok: true; /** The draft's new version, for the page's next write. */ version: string }
+  | { ok: false; reason: 'not_found' | 'not_draft' | 'changed_elsewhere' }
+
+/**
+ * Replaces the subject and body of a draft letter.
+ *
+ * @param version the draft as the page read it (`src/lib/requests/version.ts`).
+ *   When the draft has changed since (the letter was written again, saved
+ *   or given a new address in another tab) nothing is written.
+ */
+export async function saveDraft(
+  vault: UnlockedVault,
+  id: string,
+  wording: { subject: string; body: string },
+  version?: string
+): Promise<SaveDraftResult> {
+  const request = await getRequest(vault, id)
+  if (!request) return { ok: false, reason: 'not_found' }
+  if (request.status !== 'draft' || request.channel === 'web_form') return { ok: false, reason: 'not_draft' }
+  if (!sameVersion(request, version)) return { ok: false, reason: 'changed_elsewhere' }
+
+  const saved = await saveDraftLetter(vault, request, wording)
+  return saved ? { ok: true, version: saved } : { ok: false, reason: 'changed_elsewhere' }
+}
+
 export type MarkSentFailure =
   | 'not_found'
   | 'not_draft'
+  /** The draft changed after the page that sends this read it. */
+  | 'changed_elsewhere'
   | 'invalid_date'
   | 'future_date'
   | 'too_old'
@@ -308,12 +339,14 @@ export interface Clock {
  * What the request disclosed is the list sealed with it, which does not
  * follow later changes to the profile:
  *
- * - A letter keeps the list sealed with it when it was written, which is
- *   what the letter carries. The profile is not read here. If the profile
- *   was edited in between, the page has said so and offered to write the
- *   letter again (`rewriteLetter`); sent as it is, the record still matches
- *   the letter. A letter drafted before lists were sealed with letters has
- *   none, and gets none here: the app does not guess what it carried.
+ * - A letter keeps, of the list sealed with it when it was written, the
+ *   details whose value is still in the text being sent (`stillDisclosed`):
+ *   a detail the person took out of the letter by hand is not on the
+ *   record. The profile is not read here. If the profile was edited in
+ *   between, the page has said so and offered to write the letter again
+ *   (`rewriteLetter`); sent as it is, the record still matches the letter.
+ *   A letter drafted before lists were sealed with letters has none, and
+ *   gets none here: the app does not guess what it carried.
  * - A web form's list is taken now, from the profile as it is: this is
  *   when the person copies the values across.
  *
@@ -321,11 +354,15 @@ export interface Clock {
  * whose entry no longer gives the draft's channel, is refused: its address
  * is no longer one that was read from the company's own site. An address
  * that has only changed is not refused here; the page shows both.
+ *
+ * `input.version` is the draft as the page read it. When the draft has
+ * changed since, nothing is recorded: the page may be showing an older
+ * letter than the one stored.
  */
 export async function markSent(
   vault: UnlockedVault,
   id: string,
-  input: { sentDate: string; subject?: string; body?: string },
+  input: { sentDate: string; subject?: string; body?: string; version?: string },
   clock: Clock
 ): Promise<MarkSentResult> {
   if (!isIsoDate(input.sentDate)) return { ok: false, reason: 'invalid_date' }
@@ -335,6 +372,7 @@ export async function markSent(
   const request = await getRequest(vault, id)
   if (!request) return { ok: false, reason: 'not_found' }
   if (request.status !== 'draft') return { ok: false, reason: 'not_draft' }
+  if (!sameVersion(request, input.version)) return { ok: false, reason: 'changed_elsewhere' }
 
   const recipient = checkRecipient(request, getBroker(request.brokerSlug))
   if (recipient.state === 'unavailable') {
@@ -346,14 +384,23 @@ export async function markSent(
     return { ok: false, reason: 'empty_body' }
   }
 
-  const done = await markRequestSent(vault, id, {
+  const subject = hasLetter ? (input.subject ?? request.letter.subject) : request.letter.subject
+  const body = hasLetter ? (input.body ?? request.letter.body) : request.letter.body
+  // A letter: what is left, in the text being sent, of the list it was
+  // written with. A web form: the values the person copies today.
+  const disclosed = hasLetter
+    ? request.letter.disclosed && stillDisclosed(`${subject}\n${body}`, request.letter.disclosed)
+    : (await disclosedDetails(vault, request)).list
+
+  const done = await markRequestSent(vault, request, {
     sentAt: input.sentDate,
     dueAt: dueDate(input.sentDate, request.letter.responseDays),
-    subject: hasLetter ? input.subject : undefined,
-    body: hasLetter ? input.body : undefined,
-    disclosed: hasLetter ? undefined : (await disclosedDetails(vault, request)).list,
+    subject,
+    body,
+    disclosed,
   })
-  return done ? { ok: true } : { ok: false, reason: 'not_draft' }
+  // The row was a draft when it was read: it has changed in the meantime.
+  return done ? { ok: true } : { ok: false, reason: 'changed_elsewhere' }
 }
 
 export type RewriteLetterFailure =

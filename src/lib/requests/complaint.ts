@@ -12,6 +12,7 @@ import { getProfileById } from '@/lib/db/repositories/profiles'
 import {
   changeRequest,
   getRequest,
+  writeRequest,
   type DisclosedDetail,
   type RequestComplaint,
   type RequestLetter,
@@ -26,12 +27,15 @@ import {
   type RulePack,
 } from '@/lib/registry'
 import type { UnlockedVault } from '@/lib/vault'
+import { stillDisclosed } from './as-sent'
 import { disclosedDetails } from './disclosed'
 import { hasVisibleText } from './letter-text'
 import { EVENT_TYPES, complaintOffered, latestDate } from './lifecycle'
 import type { Clock } from './prepare'
+import { checkRecipient, readdressed, type RecipientCheck, type UpdateRecipientResult } from './recipient'
 import { NOTE_MAX_LENGTH, laterDateProblem, tidyText, trackable } from './replies'
 import { getComplaintTemplate } from './templates'
+import { sameVersion } from './version'
 
 /** The longest reason a complaint takes. */
 export const REASON_MAX_LENGTH = NOTE_MAX_LENGTH
@@ -44,9 +48,16 @@ const RESPONSES: readonly string[] = ['acknowledged', 'action_required', 'refuse
 
 /**
  * Where a complaint about this request goes, or `null` when there is no
- * address for a written complaint.
+ * checked address for a written complaint.
  *
- * - A letter's complaint goes to the same recipient by the same channel.
+ * - A letter's complaint goes to the same recipient by the same channel,
+ *   as long as the registry still gives that channel for a verified entry.
+ *   When the entry's address has only changed since the request was sent,
+ *   the complaint starts with the address the request went to, and its
+ *   page shows both (`checkComplaintRecipient`). When the broker has left
+ *   the registry, is no longer verified or no longer gives the channel,
+ *   there is no address: the stored one is no longer one read from the
+ *   company's own site.
  * - A web-form request's complaint goes to the entry's email address if it
  *   has one, else to its postal address. The form itself takes no letter.
  */
@@ -55,11 +66,15 @@ export function complaintRecipient(
   broker: BrokerEntry | null
 ): Pick<RequestComplaint, 'channel' | 'recipient'> | null {
   const { recipient } = request.letter
-  if (request.channel === 'email' && recipient.email) {
-    return { channel: 'email', recipient: { name: recipient.name, email: recipient.email } }
-  }
-  if (request.channel === 'post' && recipient.postalAddress) {
-    return { channel: 'post', recipient: { name: recipient.name, postalAddress: recipient.postalAddress } }
+  if (request.channel === 'email' || request.channel === 'post') {
+    if (checkRecipient(request, broker).state === 'unavailable') return null
+    if (request.channel === 'email' && recipient.email) {
+      return { channel: 'email', recipient: { name: recipient.name, email: recipient.email } }
+    }
+    if (request.channel === 'post' && recipient.postalAddress) {
+      return { channel: 'post', recipient: { name: recipient.name, postalAddress: recipient.postalAddress } }
+    }
+    return null
   }
   if (request.channel !== 'web_form' || !broker) return null
 
@@ -80,8 +95,13 @@ export async function rulesFor(vault: UnlockedVault, request: Pick<RequestRecord
 
 /**
  * What a complaint about this request discloses: exactly what the request
- * disclosed when it was sent. For a request sent before that was recorded,
+ * disclosed when it was sent, which leaves out a detail the person took
+ * out of the letter by hand. For a request sent before that was recorded,
  * only what every request gives: the name and the contact email.
+ *
+ * `null` when there is no name or no contact email among them: the
+ * complaint is signed with one and asks for the answer at the other, and
+ * the app does not put back what the person took out of their letter.
  */
 export async function complaintDetails(
   vault: UnlockedVault,
@@ -103,8 +123,12 @@ export type PrepareComplaintFailure =
   | 'no_template'
   /** The entry gives no email or postal address to write to. */
   | 'no_address'
+  /** The registry no longer gives a checked address for the channel the request went by. */
+  | 'recipient_unavailable'
   /** The details the request disclosed cannot be read back (the profile is gone). */
   | 'no_details'
+  /** The letter that was sent did not carry the person's name or contact email, and a complaint needs both. */
+  | 'details_removed'
   | 'reason_required'
   | 'reason_too_long'
 
@@ -157,10 +181,10 @@ export async function prepareComplaint(
   }
 
   const to = complaintRecipient(request, getBroker(request.brokerSlug))
-  if (!to) return { ok: false, reason: 'no_address' }
+  if (!to) return { ok: false, reason: request.channel === 'web_form' ? 'no_address' : 'recipient_unavailable' }
 
   const disclosed = await complaintDetails(vault, request)
-  if (!disclosed) return { ok: false, reason: 'no_details' }
+  if (!disclosed) return { ok: false, reason: request.letter.disclosed ? 'details_removed' : 'no_details' }
 
   const written = template.render({
     ref: request.refToken,
@@ -189,33 +213,46 @@ export async function prepareComplaint(
     body: written.body,
     templateBody: written.body,
     basis: responded ? 'unsatisfactory' : 'no_response',
-    ...(responded ? { reason } : {}),
+    ...(responded ? { reason, repliesAnswered: responsesIn(request.events).length } : {}),
     responseDays,
   }
   const done = await changeRequest(vault, request, { letter: { ...request.letter, complaint } })
   return done ? { ok: true, created: true } : { ok: false, reason: 'not_offered' }
 }
 
+/** The replies from the organisation on a timeline, in the order recorded. */
+function responsesIn<Event extends { type: string }>(events: readonly Event[]): Event[] {
+  return events.filter((event) => RESPONSES.includes(event.type))
+}
+
 /**
  * The reply that has put a complaint out of date, or `null` while the
  * complaint still agrees with the timeline.
  *
- * A complaint written as "I have not received a response" is true only
- * while no reply from the organisation (an acknowledgement, a request for
- * something, a refusal) is recorded. Once one is, the complaint may not be
- * sent as it is: it has to be discarded and written again, which then asks
- * why the reply does not resolve the request. The answer is the latest
- * such reply.
+ * - A complaint written as "I have not received a response" is true only
+ *   while no reply from the organisation (an acknowledgement, a request
+ *   for something, a refusal) is recorded.
+ * - A complaint that answers a reply ("You responded on ..., but your
+ *   response does not resolve my request") names the latest reply there
+ *   was when it was written. Once a later reply is recorded it names the
+ *   wrong one.
  *
- * A complaint that answers a reply stays in step with the timeline: there
- * is always a reply for it to answer.
+ * Either way the complaint may not be sent as it is: it has to be
+ * discarded and written again, which then answers the latest reply. The
+ * answer here is that latest reply.
+ *
+ * A complaint that answers a reply and was written before the replies it
+ * answers were counted (`repliesAnswered`) cannot be told: it is taken to
+ * be in step.
  */
 export function staleComplaintReply<Event extends { type: string; occurredAt: string }>(
-  complaint: Pick<RequestComplaint, 'basis'>,
+  complaint: Pick<RequestComplaint, 'basis' | 'repliesAnswered'>,
   events: readonly Event[]
 ): Event | null {
-  if (complaint.basis !== 'no_response') return null
-  return [...events].reverse().find((event) => RESPONSES.includes(event.type)) ?? null
+  const replies = responsesIn(events)
+  const answered = complaint.basis === 'no_response' ? 0 : complaint.repliesAnswered
+  if (answered === undefined || replies.length <= answered) return null
+  return replies[replies.length - 1]
 }
 
 /** The complaint of a request while it can still be changed: prepared, and not yet sent. */
@@ -224,18 +261,86 @@ function draftOf(request: RequestRecord): RequestComplaint | null {
 }
 
 /**
+ * Whether a complaint that has not been sent still goes where the registry
+ * says, the way a draft request is checked (`checkRecipient`): `changed`
+ * when the entry now gives another address by the complaint's channel,
+ * `unavailable` when the broker has left the registry, is no longer
+ * verified, or no longer gives that channel. `current` when there is no
+ * complaint to check, or it has been sent: it went where it went.
+ */
+export function checkComplaintRecipient(
+  request: Pick<RequestRecord, 'letter' | 'complaintSentAt'>,
+  broker: BrokerEntry | null
+): RecipientCheck {
+  const complaint = request.complaintSentAt === null ? request.letter.complaint : undefined
+  if (!complaint) return { state: 'current' }
+  return checkRecipient({ channel: complaint.channel, letter: { recipient: complaint.recipient } }, broker)
+}
+
+/**
+ * "Use the current details" on a complaint: puts the address the registry
+ * entry gives now on a complaint that has not been sent. For the post the
+ * address is also replaced at the top of the complaint, where the template
+ * wrote it. Where the request itself went is a record and does not change.
+ */
+export async function updateComplaintRecipient(vault: UnlockedVault, id: string): Promise<UpdateRecipientResult> {
+  const request = await getRequest(vault, id)
+  if (!request) return { ok: false, reason: 'not_found' }
+  const complaint = draftOf(request)
+  if (!complaint) return { ok: false, reason: 'not_draft' }
+
+  const check = checkComplaintRecipient(request, getBroker(request.brokerSlug))
+  if (check.state === 'unavailable') return { ok: false, reason: 'unavailable' }
+  if (check.state === 'current') return { ok: false, reason: 'nothing_to_update' }
+
+  const updated: RequestComplaint = { ...complaint, recipient: { ...complaint.recipient } }
+  let letterUpdated = true
+  if (check.what === 'email address') {
+    updated.recipient.email = check.current
+  } else {
+    const { name } = complaint.recipient
+    const from = complaint.recipient.postalAddress ?? ''
+    updated.recipient.postalAddress = check.current
+    const body = readdressed(complaint.body, name, from, check.current)
+    if (body === null) {
+      letterUpdated = false
+    } else {
+      updated.body = body
+      updated.templateBody = readdressed(complaint.templateBody, name, from, check.current) ?? complaint.templateBody
+    }
+  }
+
+  const done = await changeRequest(vault, request, { letter: { ...request.letter, complaint: updated } })
+  return done ? { ok: true, letterUpdated } : { ok: false, reason: 'not_draft' }
+}
+
+export type SaveComplaintResult =
+  | { ok: true; /** The request's new version, for the page's next write. */ version: string }
+  | { ok: false; reason: 'not_found' | 'not_draft' | 'changed_elsewhere' }
+
+/**
  * Replaces the subject and body of a complaint that has not been sent.
- * @returns false when there is no such complaint
+ *
+ * @param version the request as the page read it (`src/lib/requests/version.ts`).
+ *   When it has changed since (the complaint was saved in another tab, a
+ *   reply was recorded) nothing is written.
  */
 export async function saveComplaintDraft(
   vault: UnlockedVault,
   id: string,
-  wording: { subject: string; body: string }
-): Promise<boolean> {
+  wording: { subject: string; body: string },
+  version?: string
+): Promise<SaveComplaintResult> {
   const request = await getRequest(vault, id)
-  const complaint = request ? draftOf(request) : null
-  if (!request || !complaint) return false
-  return changeRequest(vault, request, { letter: { ...request.letter, complaint: { ...complaint, ...wording } } })
+  if (!request) return { ok: false, reason: 'not_found' }
+  const complaint = draftOf(request)
+  if (!complaint) return { ok: false, reason: 'not_draft' }
+  if (!sameVersion(request, version)) return { ok: false, reason: 'changed_elsewhere' }
+
+  const saved = await writeRequest(vault, request, {
+    letter: { ...request.letter, complaint: { ...complaint, ...wording } },
+  })
+  return saved ? { ok: true, version: saved } : { ok: false, reason: 'changed_elsewhere' }
 }
 
 /**
@@ -266,8 +371,12 @@ export type ComplaintSentFailure =
   | 'not_draft'
   /** The request is finished or with the regulator. */
   | 'not_allowed'
-  /** The complaint says no response came, and a reply has been recorded since it was written. */
+  /** A reply has been recorded since the complaint was written, so what it says about their response is out of date. */
   | 'stale'
+  /** The request changed after the page that sends this read it. */
+  | 'changed_elsewhere'
+  /** The registry no longer gives a checked address for the complaint's channel. */
+  | 'recipient_unavailable'
   | 'invalid_date'
   | 'future_date'
   | ComplaintTooEarly
@@ -305,9 +414,21 @@ export function complaintFirstAllowed(
  * event. The stored state does not change: a refused request stays refused.
  *
  * The complaint's basis must agree with the timeline as it is now: one
- * that says no response came is refused once a reply has been recorded
+ * that says no response came is refused once a reply has been recorded,
+ * and one that answers a reply is refused once a later reply has been
  * (`staleComplaintReply`), whenever it was written and whatever wording
  * the page sends.
+ *
+ * Its recipient must still be one the registry gives (`checkComplaintRecipient`):
+ * a complaint whose broker is no longer a checked entry, or whose entry no
+ * longer gives its channel, is refused. An address that has only changed
+ * is not refused here; the page shows both.
+ *
+ * What the complaint disclosed is recorded with it: of the details it was
+ * written with, those still in the text being sent (`stillDisclosed`).
+ *
+ * `input.version` is the request as the page read it. When it has changed
+ * since, nothing is recorded.
  *
  * The day must be on or after the first day a complaint was allowed
  * (`complaintFirstAllowed`), and on or after the latest thing already
@@ -316,7 +437,7 @@ export function complaintFirstAllowed(
 export async function markComplaintSent(
   vault: UnlockedVault,
   id: string,
-  input: { sentDate: string; subject?: string; body?: string },
+  input: { sentDate: string; subject?: string; body?: string; version?: string },
   clock: Clock
 ): Promise<ComplaintSentResult> {
   const found = await getRequest(vault, id)
@@ -326,6 +447,10 @@ export async function markComplaintSent(
   if (!OPEN.includes(found.status)) return { ok: false, reason: 'not_allowed' }
   const request = await trackable(vault, found)
   if (staleComplaintReply(complaint, request.events)) return { ok: false, reason: 'stale' }
+  if (!sameVersion(request, input.version)) return { ok: false, reason: 'changed_elsewhere' }
+  if (checkComplaintRecipient(request, getBroker(request.brokerSlug)).state === 'unavailable') {
+    return { ok: false, reason: 'recipient_unavailable' }
+  }
 
   const problem = laterDateProblem(input.sentDate, null, clock)
   if (problem) return { ok: false, reason: problem === 'too_early' ? 'invalid_date' : problem }
@@ -336,18 +461,21 @@ export async function markComplaintSent(
   if (latest !== null && input.sentDate < latest) return { ok: false, reason: 'before_latest', earliest: latest }
   if (input.body !== undefined && !hasVisibleText(input.body)) return { ok: false, reason: 'empty_body' }
 
+  const subject = input.subject ?? complaint.subject
+  const body = input.body ?? complaint.body
+  // Of the details it was written with, those still in the text being sent.
+  const written = await complaintDetails(vault, request)
+  const disclosed = written ? stillDisclosed(`${subject}\n${body}`, written.details) : undefined
+
   const done = await changeRequest(vault, request, {
     letter: {
       ...request.letter,
-      complaint: {
-        ...complaint,
-        subject: input.subject ?? complaint.subject,
-        body: input.body ?? complaint.body,
-      },
+      complaint: { ...complaint, subject, body, ...(disclosed ? { disclosed } : {}) },
     },
     complaintSentAt: input.sentDate,
     complaintDueAt: addDays(input.sentDate, complaint.responseDays),
     event: { type: EVENT_TYPES.complaintSent, occurredAt: input.sentDate },
   })
-  return done ? { ok: true } : { ok: false, reason: 'not_draft' }
+  // It was an unsent complaint when it was read: the row has changed in the meantime.
+  return done ? { ok: true } : { ok: false, reason: 'changed_elsewhere' }
 }

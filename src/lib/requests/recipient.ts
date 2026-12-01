@@ -9,7 +9,7 @@
  * Only a draft is checked. A request that has been sent went where it went.
  */
 import 'server-only'
-import { changeRequest, getRequest, type RequestLetter, type RequestRecord } from '@/lib/db/repositories/requests'
+import { changeRequest, getRequest, type RequestLetter } from '@/lib/db/repositories/requests'
 import { getBroker, isVerified, offeredChannels, type BrokerEntry } from '@/lib/registry'
 import type { UnlockedVault } from '@/lib/vault'
 import { recipientBlock } from './templates/layout'
@@ -42,10 +42,13 @@ function tidy(address: string): string {
     .join('\n')
 }
 
-export function checkRecipient(
-  request: Pick<RequestRecord, 'channel' | 'letter'>,
-  broker: BrokerEntry | null
-): RecipientCheck {
+/** What is checked: a draft request, or a complaint that has not been sent, with its channel and recipient. */
+export interface Addressed {
+  channel: string
+  letter: { recipient: RequestLetter['recipient'] }
+}
+
+export function checkRecipient(request: Addressed, broker: BrokerEntry | null): RecipientCheck {
   if (!broker) return { state: 'unavailable', reason: 'removed' }
   if (!isVerified(broker)) return { state: 'unavailable', reason: 'unverified' }
 
@@ -93,6 +96,16 @@ function addressedTo(name: string, postalAddress: string): string {
 }
 
 /**
+ * A letter for the post with the address at its top replaced, or `null`
+ * when the text no longer holds the old address where the template wrote
+ * it (the person has changed that part).
+ */
+export function readdressed(body: string, name: string, from: string, to: string): string | null {
+  const before = addressedTo(name, from)
+  return body.includes(before) ? body.replace(before, addressedTo(name, to)) : null
+}
+
+/**
  * "Use the current details": puts the address the registry entry gives now
  * on a draft. For a letter for the post the address is also replaced at
  * the top of the letter, where the template wrote it.
@@ -114,14 +127,17 @@ export async function updateRecipient(vault: UnlockedVault, id: string): Promise
   } else if (check.what === 'form link') {
     letter.recipient.formUrl = check.current
   } else {
-    const before = addressedTo(letter.recipient.name, request.letter.recipient.postalAddress ?? '')
-    const after = addressedTo(letter.recipient.name, check.current)
+    const { name } = letter.recipient
+    const from = request.letter.recipient.postalAddress ?? ''
     letter.recipient.postalAddress = check.current
-    if (letter.body.includes(before)) {
-      letter.body = letter.body.replace(before, after)
-      if (letter.templateBody?.includes(before)) letter.templateBody = letter.templateBody.replace(before, after)
-    } else {
+    const body = readdressed(letter.body, name, from, check.current)
+    if (body === null) {
       letterUpdated = false
+    } else {
+      letter.body = body
+      if (letter.templateBody !== undefined) {
+        letter.templateBody = readdressed(letter.templateBody, name, from, check.current) ?? letter.templateBody
+      }
     }
   }
 

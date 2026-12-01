@@ -16,6 +16,7 @@ import {
 } from '@/lib/registry'
 import {
   REASON_MAX_LENGTH,
+  complaintDetails,
   complaintNeedsReason,
   complaintRecipient,
   staleComplaintReply,
@@ -34,6 +35,7 @@ import { checkRecipient } from '@/lib/requests/recipient'
 import { NOTE_MAX_LENGTH, sentDateCorrectable } from '@/lib/requests/replies'
 import { eventLabel } from '@/lib/requests/timeline'
 import { getTemplateVersion } from '@/lib/requests/templates'
+import { versionOf } from '@/lib/requests/version'
 import { wordingChanged, wordingChecked } from '@/lib/requests/wording'
 import { requireUnlocked } from '@/lib/vault'
 import { ComplaintOffer } from './complaint-offer'
@@ -151,6 +153,7 @@ function WebFormSection({
   return (
     <WebFormGuide
       id={request.id}
+      version={versionOf(request)}
       brokerName={name}
       onlyChannel={onlyChannel}
       asks={kindAsks(request.kind)}
@@ -238,7 +241,8 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
           <>
             These are the details the letter carried, kept from when it was written
             {request.sentAt ? `; you recorded it as sent on ${formatLongDate(request.sentAt)}` : ''}.
-            Changing your profile does not change this record.
+            A detail you took out of the letter’s text before you sent it is not listed. Changing
+            your profile does not change this record.
           </>
         ) : (
           <>
@@ -300,6 +304,7 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
               // A new address, or the letter written again, is a new letter to edit: start again from what is stored.
               key={`${request.letter.recipient.email ?? ''}\n${request.letter.recipient.postalAddress ?? ''}\n${request.letter.templateBody ?? ''}`}
               id={request.id}
+              version={versionOf(request)}
               refToken={request.refToken}
               recipientEmail={request.channel === 'email' ? request.letter.recipient.email : undefined}
               subject={request.letter.subject}
@@ -381,6 +386,9 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
         }
         needsReason={complaintNeedsReason(standing.events)}
         hasAddress={complaintRecipient(request, broker) !== null}
+        viaForm={viaForm}
+        // The letter that was sent did not carry the name or the contact email a complaint needs.
+        detailsRemoved={request.letter.disclosed !== undefined && (await complaintDetails(vault, request)) === null}
         policyUrl={broker && isVerified(broker) ? broker.verification.source_url : null}
         regulator={rules.regulator}
         responseDays={complaintDays}

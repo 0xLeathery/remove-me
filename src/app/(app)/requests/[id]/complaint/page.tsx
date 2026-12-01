@@ -3,13 +3,15 @@ import { notFound } from 'next/navigation'
 import { formatLongDate, todayIso } from '@/lib/dates'
 import { listRequestEvents } from '@/lib/db/repositories/request-events'
 import { getRequest } from '@/lib/db/repositories/requests'
-import { brokerName } from '@/lib/registry'
-import { complaintDetails, rulesFor, staleComplaintReply } from '@/lib/requests/complaint'
+import { brokerName, getBroker } from '@/lib/registry'
+import { checkComplaintRecipient, complaintDetails, rulesFor, staleComplaintReply } from '@/lib/requests/complaint'
 import { channelLabel, kindLabel } from '@/lib/requests/labels'
 import { eventLabel } from '@/lib/requests/timeline'
+import { versionOf } from '@/lib/requests/version'
 import { complaintWordingSource, wordingChanged } from '@/lib/requests/wording'
 import { requireUnlocked } from '@/lib/vault'
 import { LetterEditor } from '../letter-editor'
+import { RecipientNotice } from '../recipient-notice'
 import { SentLetter } from '../sent-letter'
 import { ComplaintWordingNotice } from '../wording-notice'
 import { DiscardComplaint } from './discard-complaint'
@@ -37,10 +39,15 @@ export default async function ComplaintPage({ params }: { params: Promise<{ id: 
   // Which published template the wording is based on. Not a check against the
   // legislation: a complaint has no legislative wording to check.
   const wordingSource = complaintWordingSource(complaint, rules)
-  const disclosed = await complaintDetails(vault, request)
-  // A reply recorded since a "no response" complaint was written: it can no
-  // longer be sent as it is (the server refuses it too).
+  // What it discloses: while it is a draft, what the request disclosed; once
+  // sent, what was still in its own text (kept with it since M3c).
+  const written = await complaintDetails(vault, request)
+  const details = (sent ? complaint.disclosed : undefined) ?? written?.details ?? null
+  // A reply recorded since the complaint was written: it can no longer be
+  // sent as it is (the server refuses it too).
   const overtakenBy = sent ? null : staleComplaintReply(complaint, await listRequestEvents(vault, request.id))
+  // Like a draft request, a complaint not yet sent is checked against the registry as it is now.
+  const recipient = checkComplaintRecipient(request, getBroker(request.brokerSlug))
 
   return (
     <section aria-labelledby="page-heading">
@@ -92,13 +99,13 @@ export default async function ComplaintPage({ params }: { params: Promise<{ id: 
         )}
       </dl>
 
-      {disclosed && (
+      {details && (
         <div className="mt-6 max-w-2xl text-sm">
           <h2 className="text-muted-foreground text-xs tracking-wide uppercase">
             Details this complaint {sent ? 'disclosed' : 'discloses'}
           </h2>
           <dl data-testid="disclosed-details" className="mt-1 space-y-1">
-            {disclosed.details.map((detail, index) => (
+            {details.map((detail, index) => (
               <div key={index} className="flex flex-wrap gap-x-2">
                 <dt className="font-medium">{detail.label}:</dt>
                 <dd className="break-all">{detail.value}</dd>
@@ -106,9 +113,11 @@ export default async function ComplaintPage({ params }: { params: Promise<{ id: 
             ))}
           </dl>
           <p className="text-muted-foreground mt-1">
-            {request.letter.disclosed
-              ? 'The details your request gave them when you sent it, and no others.'
-              : 'Only your name and contact email: this request was sent before this app kept a copy of what each request disclosed.'}
+            {sent && complaint.disclosed
+              ? 'The details the complaint carried when you recorded it as sent. A detail you took out of its text is not listed.'
+              : request.letter.disclosed
+                ? 'The details your request gave them when you sent it, and no others.'
+                : 'Only your name and contact email: this request was sent before this app kept a copy of what each request disclosed.'}
           </p>
         </div>
       )}
@@ -142,25 +151,43 @@ export default async function ComplaintPage({ params }: { params: Promise<{ id: 
         </>
       ) : (
         <>
+          {recipient.state !== 'current' && (
+            <RecipientNotice
+              what="complaint"
+              id={request.id}
+              brokerName={name}
+              channel={complaint.channel}
+              check={recipient}
+            />
+          )}
           {overtakenBy && (
             <StaleComplaint
               id={request.id}
               brokerName={name}
+              basis={complaint.basis}
               reply={eventLabel(overtakenBy, { channel: request.channel })}
               repliedOn={formatLongDate(overtakenBy.occurredAt)}
             />
           )}
-          <LetterEditor
-            variant="complaint"
-            id={request.id}
-            refToken={request.refToken}
-            recipientEmail={complaint.channel === 'email' ? complaint.recipient.email : undefined}
-            subject={complaint.subject}
-            body={complaint.body}
-            templateBody={complaint.templateBody}
-            wording={{ kind: 'complaint', source: wordingSource }}
-            serverToday={todayIso()}
-          />
+          {/* With no checked address there is no way to send it: only to discard it. */}
+          {recipient.state !== 'unavailable' && (
+            <LetterEditor
+              // A new address is a new complaint to edit: start again from what is stored.
+              key={`${complaint.recipient.email ?? ''}\n${complaint.recipient.postalAddress ?? ''}\n${complaint.templateBody}`}
+              variant="complaint"
+              // A complaint that a later reply has put out of date cannot be recorded as sent.
+              sendable={!overtakenBy}
+              id={request.id}
+              version={versionOf(request)}
+              refToken={request.refToken}
+              recipientEmail={complaint.channel === 'email' ? complaint.recipient.email : undefined}
+              subject={complaint.subject}
+              body={complaint.body}
+              templateBody={complaint.templateBody}
+              wording={{ kind: 'complaint', source: wordingSource }}
+              serverToday={todayIso()}
+            />
+          )}
           {!overtakenBy && <DiscardComplaint id={request.id} />}
         </>
       )}

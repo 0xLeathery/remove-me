@@ -17,11 +17,11 @@ import {
   type ProfileDetails,
 } from '@/lib/db/repositories/identifiers'
 import { createProfile, updateProfileName, type Profile } from '@/lib/db/repositories/profiles'
-import { changeRequest, getRequest, listRequestSummaries, saveDraftLetter } from '@/lib/db/repositories/requests'
+import { changeRequest, getRequest, listRequestSummaries } from '@/lib/db/repositories/requests'
 import { getBroker, getRegistry, getRulePack, isVerified } from '@/lib/registry'
 import { loadRegistry } from '@/lib/registry/load'
 import { FIXTURE_BROKER, useFixtureRegistry, type FixtureRegistry } from '@/test-support/registry'
-import { markSent, prepareRequest, requestOptions, rewriteLetter, type PrepareInput } from '../prepare'
+import { markSent, prepareRequest, requestOptions, rewriteLetter, saveDraft, type PrepareInput } from '../prepare'
 import { REF_PATTERN } from '../ref'
 import { auApp12 } from '../templates/au-app12'
 import { auApp13 } from '../templates/au-app13'
@@ -758,6 +758,143 @@ describe('markSent', () => {
       reason: 'not_draft',
     })
   })
+
+  it('drops from the record a detail the person took out of the letter by hand', async () => {
+    const { details } = await fullProfile()
+    const { result, request } = await prepared({ identifierIds: [details.addresses[0].id, details.phones[0].id] })
+    expect(request.letter.body).toContain(`Address: ${ADDRESS}\n`)
+    const edited = request.letter.body.replace(`Address: ${ADDRESS}\n`, '')
+
+    expect(
+      await markSent(vault, result.id, { sentDate: TODAY, subject: request.letter.subject, body: edited }, clock)
+    ).toEqual({ ok: true })
+
+    const sent = (await getRequest(vault, result.id))!
+    expect(sent.letter.body).toBe(edited)
+    expect(sent.letter.disclosed).toEqual([
+      { label: 'Name', value: FULL_NAME },
+      { label: 'Email', value: PERSONA.email },
+      { label: 'Phone', value: '+61 491 570 156' },
+    ])
+    expect(JSON.stringify(sent.letter.disclosed)).not.toContain('Banksia')
+  })
+
+  it('goes by the text that is sent: a detail taken out in a saved draft is dropped too, and one only reworded stays', async () => {
+    const { details } = await fullProfile()
+    const { result, request } = await prepared({ identifierIds: [details.addresses[0].id, details.phones[0].id] })
+    const edited = request.letter.body
+      .replace(`Phone: +61 491 570 156\n`, '')
+      .replace(`Address: ${ADDRESS}`, 'I live at 12 Banksia Street,\nPaddington QLD 4064, Australia.')
+    expect(await saveDraft(vault, result.id, { subject: request.letter.subject, body: edited })).toMatchObject({ ok: true })
+    // Saving a draft changes no record: the list is settled when the letter is sent.
+    expect((await getRequest(vault, result.id))?.letter.disclosed).toHaveLength(4)
+
+    // Recorded as sent with no wording given: what is stored is what was sent.
+    expect(await markSent(vault, result.id, { sentDate: TODAY }, clock)).toEqual({ ok: true })
+    expect((await getRequest(vault, result.id))?.letter.disclosed).toEqual([
+      { label: 'Name', value: FULL_NAME },
+      { label: 'Email', value: PERSONA.email },
+      { label: 'Address', value: ADDRESS },
+    ])
+  })
+
+  it('holds the name and the contact email to the same rule', async () => {
+    const id = await draft()
+    await markSent(vault, id, { sentDate: TODAY, subject: 'A subject', body: 'My own words.' }, clock)
+    expect((await getRequest(vault, id))?.letter.disclosed).toEqual([])
+  })
+
+  it('refuses the wording of a page that read the draft before it was changed elsewhere, and writes nothing', async () => {
+    const { profile } = await fullProfile()
+    const { result, request: asTabTwoReadIt } = await prepared()
+
+    // In the first tab: the profile changes and the letter is written again.
+    await updateProfileName(vault, profile.id, { firstName: 'Zeb', lastName: PERSONA.lastName })
+    expect(await rewriteLetter(vault, result.id, clock)).toEqual({ ok: true })
+    const rewritten = (await getRequest(vault, result.id))!
+    expect(rewritten.letter.body).toContain('Name: Zeb Quartermaine')
+
+    // The second tab still holds the older letter, and the version it read.
+    const older = { subject: asTabTwoReadIt.letter.subject, body: asTabTwoReadIt.letter.body }
+    expect(
+      await markSent(vault, result.id, { sentDate: TODAY, ...older, version: asTabTwoReadIt.updatedAt }, clock)
+    ).toEqual({ ok: false, reason: 'changed_elsewhere' })
+    expect(await getRequest(vault, result.id)).toEqual(rewritten)
+    expect(listRequestSummaries()[0].events.map((event) => event.type)).toEqual(['created'])
+
+    // A page that has read the request as it is now can send it.
+    expect(
+      await markSent(
+        vault,
+        result.id,
+        { sentDate: TODAY, subject: rewritten.letter.subject, body: rewritten.letter.body, version: rewritten.updatedAt },
+        clock
+      )
+    ).toEqual({ ok: true })
+  })
+
+  it('refuses to record a web form as submitted from a page that read it before it was changed', async () => {
+    await createProfile(vault, MINIMAL_PROFILE)
+    const { result, request } = await prepared({ brokerSlug: 'experian-au', channel: 'web_form' })
+    await changeRequest(vault, request, { letter: { ...request.letter } })
+
+    expect(await markSent(vault, result.id, { sentDate: TODAY, version: request.updatedAt }, clock)).toEqual({
+      ok: false,
+      reason: 'changed_elsewhere',
+    })
+    expect((await getRequest(vault, result.id))?.status).toBe('draft')
+  })
+})
+
+describe('saveDraft', () => {
+  const clock = { today: TODAY, serverToday: TODAY }
+
+  it('replaces the subject and body of a draft, and gives back the version the next write must carry', async () => {
+    await createProfile(vault, MINIMAL_PROFILE)
+    const { result, request } = await prepared()
+
+    const saved = await saveDraft(vault, result.id, { subject: 'Mine', body: 'My own words.' }, request.updatedAt)
+    const stored = (await getRequest(vault, result.id))!
+    expect(saved).toEqual({ ok: true, version: stored.updatedAt })
+    expect(stored.letter).toMatchObject({ subject: 'Mine', body: 'My own words.', templateBody: request.letter.templateBody })
+
+    // The same page saves again with the version it was given back.
+    expect(await saveDraft(vault, result.id, { subject: 'Mine', body: 'More words.' }, stored.updatedAt)).toMatchObject({
+      ok: true,
+    })
+  })
+
+  it('refuses a page that read the draft before it was changed elsewhere, and writes nothing', async () => {
+    const { profile } = await fullProfile()
+    const { result, request: asTabTwoReadIt } = await prepared()
+    await updateProfileName(vault, profile.id, { firstName: 'Zeb', lastName: PERSONA.lastName })
+    await rewriteLetter(vault, result.id, clock)
+    const rewritten = await getRequest(vault, result.id)
+
+    expect(
+      await saveDraft(vault, result.id, { subject: 'Older', body: asTabTwoReadIt.letter.body }, asTabTwoReadIt.updatedAt)
+    ).toEqual({ ok: false, reason: 'changed_elsewhere' })
+    expect(await getRequest(vault, result.id)).toEqual(rewritten)
+
+    // A save in one tab is a change for the other tab, too.
+    const first = await saveDraft(vault, result.id, { subject: 'First', body: 'First tab.' }, rewritten!.updatedAt)
+    expect(first).toMatchObject({ ok: true })
+    expect(await saveDraft(vault, result.id, { subject: 'Second', body: 'Second tab.' }, rewritten!.updatedAt)).toEqual({
+      ok: false,
+      reason: 'changed_elsewhere',
+    })
+    expect((await getRequest(vault, result.id))?.letter.subject).toBe('First')
+  })
+
+  it('is only for a draft letter', async () => {
+    await createProfile(vault, MINIMAL_PROFILE)
+    const { result } = await prepared()
+    const form = await prepared({ brokerSlug: 'experian-au', channel: 'web_form' })
+    expect(await saveDraft(vault, form.result.id, { subject: 'A', body: 'B' })).toEqual({ ok: false, reason: 'not_draft' })
+    expect(await saveDraft(vault, 'missing', { subject: 'A', body: 'B' })).toEqual({ ok: false, reason: 'not_found' })
+    await markSent(vault, result.id, { sentDate: TODAY }, clock)
+    expect(await saveDraft(vault, result.id, { subject: 'A', body: 'B' })).toEqual({ ok: false, reason: 'not_draft' })
+  })
 })
 
 describe('rewriteLetter', () => {
@@ -813,7 +950,7 @@ describe('rewriteLetter', () => {
 
   it('loses the changes the person made to the wording: the letter is the template\'s again', async () => {
     const { id } = await movedHouse()
-    await saveDraftLetter(vault, id, { subject: 'My own subject', body: 'Dear Sir,\n\nStop it.\n\nZ' })
+    await saveDraft(vault, id, { subject: 'My own subject', body: 'Dear Sir,\n\nStop it.\n\nZ' })
 
     expect(await rewriteLetter(vault, id, clock)).toEqual({ ok: true })
     const letter = (await getRequest(vault, id))!.letter
@@ -858,7 +995,7 @@ describe('rewriteLetter', () => {
   it('changes nothing when the details are the ones the letter carries', async () => {
     const { details } = await fullProfile()
     const { result, request } = await prepared({ identifierIds: [details.addresses[0].id] })
-    await saveDraftLetter(vault, result.id, { subject: 'My own subject', body: 'My own words.' })
+    await saveDraft(vault, result.id, { subject: 'My own subject', body: 'My own words.' })
 
     expect(await rewriteLetter(vault, result.id, clock)).toEqual({ ok: false, reason: 'unchanged' })
     expect((await getRequest(vault, result.id))?.letter).toEqual({
