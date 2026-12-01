@@ -1,24 +1,24 @@
 /**
- * What a stored request discloses, read back from the identifier IDs it
- * recorded. Used by the request's page: to show the person what they chose,
- * and to put their details beside the fields of a broker's web form.
+ * What a stored request discloses.
  *
- * The values are the profile's as it is now. The letter itself is the
- * record of what was written at the time.
+ * - `disclosedDetails` reads it back from the identifier IDs the request
+ *   recorded, with the values the profile has now. For a draft: to show
+ *   the person what they chose, and to put their details beside the fields
+ *   of a broker's web form.
+ * - `disclosedRecord` is what a page shows. For a request that has been
+ *   sent it is the snapshot sealed with it that day (`letter.disclosed`),
+ *   which later changes to the profile do not touch.
  */
 import 'server-only'
 import { getIdentifiersByIds, type Identifier } from '@/lib/db/repositories/identifiers'
 import { getProfileById, type Profile } from '@/lib/db/repositories/profiles'
-import type { RequestRecord } from '@/lib/db/repositories/requests'
+import type { DisclosedDetail, RequestRecord } from '@/lib/db/repositories/requests'
 import { formatPhone, formatPhoneFor } from '@/lib/profile/phone'
 import type { FormFieldValue } from '@/lib/registry'
 import type { UnlockedVault } from '@/lib/vault'
-import { requestName } from './prepare'
+import { requestName } from './name'
 
-export interface DisclosedDetail {
-  label: string
-  value: string
-}
+export type { DisclosedDetail }
 
 export interface Disclosed {
   profile: Profile | null
@@ -76,4 +76,27 @@ export function formFieldValues(disclosed: Disclosed, country: string): Record<F
     address: identifiers.filter((identifier) => identifier.kind === 'address').map((identifier) => identifier.value),
     none: [],
   }
+}
+
+export interface DisclosedRecord {
+  /** The name, then each detail, labelled for reading. */
+  list: DisclosedDetail[]
+  /**
+   * True when `list` is what the request said on the day it was sent.
+   * False when it is the profile as it is now: a draft, or a request sent
+   * before snapshots were kept.
+   */
+  asSent: boolean
+  /** With `asSent` false: how many chosen details have since been taken off the profile. */
+  missing: number
+}
+
+/** What a request's page says the request discloses (or disclosed). */
+export async function disclosedRecord(
+  vault: UnlockedVault,
+  request: Pick<RequestRecord, 'profileId' | 'letter'>
+): Promise<DisclosedRecord> {
+  if (request.letter.disclosed) return { list: request.letter.disclosed, asSent: true, missing: 0 }
+  const now = await disclosedDetails(vault, request)
+  return { list: now.list, asSent: false, missing: now.missing }
 }

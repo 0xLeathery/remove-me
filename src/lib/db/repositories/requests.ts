@@ -485,9 +485,9 @@ export interface RequestChange {
 }
 
 /**
- * Applies one change to a request that has left the draft stage (a reply,
- * a corrected date, a complaint, a move to the regulator) together with
- * its event, in one transaction.
+ * Applies one change to a request (a reply, a corrected date, a complaint,
+ * a move to the regulator, a draft's new address) together with its event,
+ * if it has one, in one transaction.
  *
  * `current` is the request as the caller read it and judged it. Nothing is
  * written when the row has changed since: its state and its timestamp must

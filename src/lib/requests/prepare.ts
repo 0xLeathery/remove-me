@@ -32,7 +32,10 @@ import {
   type RulePack,
 } from '@/lib/registry'
 import type { UnlockedVault } from '@/lib/vault'
+import { disclosedDetails } from './disclosed'
 import { dueDate } from './due'
+import { requestName } from './name'
+import { checkRecipient } from './recipient'
 import { generateRef } from './ref'
 import { getTemplate, type LetterIdentifier } from './templates'
 
@@ -138,13 +141,7 @@ function newRef(): string {
   throw new Error('Could not make a new reference code')
 }
 
-/**
- * The name as requests give it: first and last name. A middle name is not
- * disclosed unless the person writes it into the letter.
- */
-export function requestName(profile: Pick<Profile, 'firstName' | 'lastName'>): string {
-  return `${profile.firstName} ${profile.lastName}`
-}
+export { requestName } from './name'
 
 /**
  * The details a request discloses, in the order letters list them: the
@@ -300,6 +297,8 @@ export type MarkSentFailure =
   | 'future_date'
   | 'too_old'
   | 'empty_body'
+  | 'broker_unverified'
+  | 'channel_gone'
 
 export type MarkSentResult = { ok: true } | { ok: false; reason: MarkSentFailure }
 
@@ -321,6 +320,14 @@ export interface Clock {
  *
  * A letter's wording, when given, is stored as it was sent and may not be
  * empty. A web-form request has no letter: any wording given is ignored.
+ *
+ * What the request discloses is sealed with it as it stands now, labels
+ * and values, so the record does not follow later changes to the profile.
+ *
+ * A draft whose broker is no longer a checked entry of the registry, or
+ * whose entry no longer gives the draft's channel, is refused: its address
+ * is no longer one that was read from the company's own site. An address
+ * that has only changed is not refused here; the page shows both.
  */
 export async function markSent(
   vault: UnlockedVault,
@@ -336,6 +343,11 @@ export async function markSent(
   if (!request) return { ok: false, reason: 'not_found' }
   if (request.status !== 'draft') return { ok: false, reason: 'not_draft' }
 
+  const recipient = checkRecipient(request, getBroker(request.brokerSlug))
+  if (recipient.state === 'unavailable') {
+    return { ok: false, reason: recipient.reason === 'channel_gone' ? 'channel_gone' : 'broker_unverified' }
+  }
+
   const hasLetter = request.channel !== 'web_form'
   if (hasLetter && input.body !== undefined && input.body.trim().length === 0) {
     return { ok: false, reason: 'empty_body' }
@@ -346,6 +358,7 @@ export async function markSent(
     dueAt: dueDate(input.sentDate, request.letter.responseDays),
     subject: hasLetter ? input.subject : undefined,
     body: hasLetter ? input.body : undefined,
+    disclosed: (await disclosedDetails(vault, request)).list,
   })
   return done ? { ok: true } : { ok: false, reason: 'not_draft' }
 }

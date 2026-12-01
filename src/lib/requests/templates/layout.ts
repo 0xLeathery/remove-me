@@ -9,16 +9,22 @@
 import { formatLongDate } from '@/lib/dates'
 import type { LetterInput } from './types'
 
-function addressLines(input: LetterInput): string[] {
-  if (!input.postalAddress) return []
-  const lines = input.postalAddress
+/**
+ * Who the letter is addressed to, as its first lines after the date: the
+ * privacy officer, the organisation and, for the post, its address.
+ *
+ * Exported so that a draft's address can be replaced in a letter already
+ * written (`src/lib/requests/recipient.ts`).
+ */
+export function recipientBlock(recipientName: string, postalAddress?: string): string[] {
+  const lines = (postalAddress ?? '')
     .split('\n')
     .map((line) => line.trim())
     .filter((line) => line.length > 0)
   // Some published addresses start with the company name, which the line
   // above the address already gives.
-  if (lines[0]?.toLowerCase() === input.recipientName.trim().toLowerCase()) lines.shift()
-  return lines
+  if (lines[0]?.toLowerCase() === recipientName.trim().toLowerCase()) lines.shift()
+  return ['Privacy Officer', recipientName, ...lines]
 }
 
 /**
@@ -34,9 +40,7 @@ export function letterBody(input: LetterInput, middle: readonly string[]): strin
   return [
     formatLongDate(input.date),
     '',
-    'Privacy Officer',
-    input.recipientName,
-    ...addressLines(input),
+    ...recipientBlock(input.recipientName, input.postalAddress),
     '',
     'Dear Privacy Officer,',
     '',

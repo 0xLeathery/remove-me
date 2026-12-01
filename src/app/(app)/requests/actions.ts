@@ -7,11 +7,14 @@ import { clientToday, todayIso } from '@/lib/dates'
 import { discardDraft, getRequest, saveDraftLetter } from '@/lib/db/repositories/requests'
 import { DEVICE_DATE_MESSAGE } from '@/lib/requests/messages'
 import { markSent, type Clock, type MarkSentFailure } from '@/lib/requests/prepare'
+import { updateRecipient, type UpdateRecipientResult } from '@/lib/requests/recipient'
 import { requireUnlockedForAction } from '@/lib/vault'
 
 export interface LetterState {
   saved?: boolean
   error?: string
+  /** Something the person should know about a change that was made. */
+  note?: string
 }
 
 const idSchema = z.string().min(1).max(100)
@@ -65,6 +68,17 @@ const SENT_MESSAGES: Record<MarkSentFailure, string> = {
   future_date: 'The sent date cannot be in the future.',
   too_old: 'The sent date cannot be more than a year ago.',
   empty_body: 'The letter is empty.',
+  broker_unverified:
+    'This broker is no longer a checked entry of the registry, so this draft cannot be recorded as sent. Discard it.',
+  channel_gone:
+    'The registry no longer gives this way of reaching the broker, so this draft cannot be recorded as sent. Discard it.',
+}
+
+const RECIPIENT_MESSAGES: Record<Extract<UpdateRecipientResult, { ok: false }>['reason'], string> = {
+  not_found: 'That request no longer exists.',
+  not_draft: 'This request has already been sent, so where it went cannot be changed.',
+  unavailable: 'The registry has no checked address for this broker any more. Discard this draft.',
+  nothing_to_update: 'This draft already has the details the registry gives.',
 }
 
 /** Saves the edited subject and body of a draft letter. */
@@ -159,4 +173,29 @@ export async function discardDraftAction(_previous: LetterState, formData: FormD
   revalidatePath('/dashboard')
   revalidatePath('/requests')
   redirect('/requests')
+}
+
+/**
+ * "Use the current details": puts the address the registry gives now on a
+ * draft that was prepared with an earlier one.
+ *
+ * Form fields: `id`.
+ */
+export async function updateRecipientAction(_previous: LetterState, formData: FormData): Promise<LetterState> {
+  const guard = await requireUnlockedForAction()
+  if (!guard.ok) return { error: guard.error }
+
+  const id = idSchema.safeParse(formData.get('id'))
+  if (!id.success) return { error: RECIPIENT_MESSAGES.not_found }
+
+  const result = await updateRecipient(guard.vault, id.data)
+  if (!result.ok) return { error: RECIPIENT_MESSAGES[result.reason] }
+
+  revalidatePath(`/requests/${id.data}`)
+  return {
+    saved: true,
+    ...(result.letterUpdated
+      ? {}
+      : { note: 'The letter’s own text still has the earlier address. Change it in the letter before you send it.' }),
+  }
 }

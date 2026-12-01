@@ -11,7 +11,7 @@ import {
 import { getContactMailbox, listProfileDetails, type ProfileDetails } from '@/lib/db/repositories/identifiers'
 import { createProfile, type Profile } from '@/lib/db/repositories/profiles'
 import { getRequest, listRequestSummaries } from '@/lib/db/repositories/requests'
-import { getBroker, getRulePack, isVerified } from '@/lib/registry'
+import { getBroker, getRegistry, getRulePack, isVerified } from '@/lib/registry'
 import { loadRegistry } from '@/lib/registry/load'
 import { FIXTURE_BROKER, useFixtureRegistry, type FixtureRegistry } from '@/test-support/registry'
 import { markSent, prepareRequest, requestOptions, type PrepareInput } from '../prepare'
@@ -598,6 +598,47 @@ describe('markSent', () => {
     const request = await getRequest(vault, id)
     expect(request).toMatchObject({ status: 'sent', channel: 'web_form', sentAt: '2026-11-30', dueAt: '2026-12-30' })
     expect(request?.letter).toMatchObject({ subject: '', body: '' })
+  })
+
+  it('seals what the request disclosed, as it stood that day', async () => {
+    const { details } = await fullProfile()
+    const { result } = await prepared({ identifierIds: [details.addresses[0].id] })
+    await markSent(vault, result.id, { sentDate: TODAY }, clock)
+    expect((await getRequest(vault, result.id))?.letter.disclosed).toEqual([
+      { label: 'Name', value: FULL_NAME },
+      { label: 'Email', value: PERSONA.email },
+      { label: 'Address', value: '12 Banksia Street, Paddington QLD 4064, Australia' },
+    ])
+  })
+
+  it('will not record as sent a draft whose broker is no longer a checked entry', async () => {
+    const gone = await draft({ brokerSlug: FIXTURE_BROKER.slug })
+    const registry = getRegistry()
+    const entry = registry.brokers.find((broker) => broker.slug === FIXTURE_BROKER.slug)!
+
+    entry.verification = { status: 'unverified', origin: 'A test' }
+    expect(await markSent(vault, gone, { sentDate: TODAY }, clock)).toEqual({ ok: false, reason: 'broker_unverified' })
+
+    registry.brokers.splice(registry.brokers.indexOf(entry), 1)
+    expect(await markSent(vault, gone, { sentDate: TODAY }, clock)).toEqual({ ok: false, reason: 'broker_unverified' })
+    expect((await getRequest(vault, gone))?.status).toBe('draft')
+  })
+
+  it('will not record as sent a draft whose channel the entry no longer gives', async () => {
+    const id = await draft({ brokerSlug: FIXTURE_BROKER.slug })
+    const entry = getRegistry().brokers.find((broker) => broker.slug === FIXTURE_BROKER.slug)!
+    entry.channels = entry.channels.filter((channel) => channel.type !== 'email')
+    expect(await markSent(vault, id, { sentDate: TODAY }, clock)).toEqual({ ok: false, reason: 'channel_gone' })
+    expect((await getRequest(vault, id))?.status).toBe('draft')
+  })
+
+  it('still records a draft as sent when only the address has changed: the page warns, the person decides', async () => {
+    const id = await draft({ brokerSlug: FIXTURE_BROKER.slug })
+    const entry = getRegistry().brokers.find((broker) => broker.slug === FIXTURE_BROKER.slug)!
+    entry.channels = entry.channels.map((channel) =>
+      channel.type === 'email' ? { ...channel, address: 'requests@example.test' } : channel
+    )
+    expect(await markSent(vault, id, { sentDate: TODAY }, clock)).toEqual({ ok: true })
   })
 
   it('reports a request that is missing or already sent', async () => {

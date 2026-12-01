@@ -13,14 +13,16 @@ import {
   type FormFieldValue,
   type RulePack,
 } from '@/lib/registry'
-import { disclosedDetails, formFieldValues, type Disclosed } from '@/lib/requests/disclosed'
+import { disclosedDetails, disclosedRecord, formFieldValues, type Disclosed } from '@/lib/requests/disclosed'
 import { isOverdue } from '@/lib/requests/due'
 import { STATUS_LABELS, channelLabel, kindAsks, kindLabel } from '@/lib/requests/labels'
 import { requestOptions } from '@/lib/requests/prepare'
+import { checkRecipient } from '@/lib/requests/recipient'
 import { wordingChanged, wordingChecked } from '@/lib/requests/wording'
 import { requireUnlocked } from '@/lib/vault'
 import { DiscardDraft } from './discard-draft'
 import { LetterEditor } from './letter-editor'
+import { RecipientNotice } from './recipient-notice'
 import { SentLetter } from './sent-letter'
 import { WebFormGuide, type GuideDetail, type GuideField } from './web-form-guide'
 import { WordingNotice } from './wording-notice'
@@ -51,7 +53,8 @@ function WebFormSection({
   today,
 }: {
   request: RequestRecord
-  disclosed: Disclosed
+  /** The chosen details as the profile has them now. Only a draft needs them. */
+  disclosed: Disclosed | null
   /** The country whose forms these are, for writing a phone number the local way. */
   country: string
   /** The rule pack of the person's regime, to see how else this request could go. */
@@ -69,7 +72,7 @@ function WebFormSection({
   const formUrl = form?.url ?? (recorded?.startsWith('https://') ? recorded : null)
   const name = broker?.name ?? brokerName(request.brokerSlug) ?? request.brokerSlug
 
-  if (request.status !== 'draft') {
+  if (request.status !== 'draft' || !disclosed) {
     return (
       <div className="mt-6 max-w-2xl space-y-2 text-sm">
         <p data-testid="submitted-note">
@@ -156,7 +159,12 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
   const checked = wordingChecked(request, rules)
   const checkedOn = rules?.wording_checked_on ? formatLongDate(rules.wording_checked_on) : undefined
   const overdue = isOverdue(request, today)
-  const disclosed = await disclosedDetails(vault, request)
+  const isDraft = request.status === 'draft'
+  const record = await disclosedRecord(vault, request)
+  // A draft is checked against the registry as it is now; a sent request went where it went.
+  const recipient = isDraft ? checkRecipient(request, getBroker(request.brokerSlug)) : ({ state: 'current' } as const)
+  const name = brokerName(request.brokerSlug) ?? request.brokerSlug
+  const viaForm = request.channel === 'web_form'
 
   return (
     <section aria-labelledby="page-heading">
@@ -166,7 +174,7 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
         </Link>
       </p>
       <h1 id="page-heading" className="mt-2 text-2xl font-bold tracking-tight">
-        Request to {brokerName(request.brokerSlug) ?? request.brokerSlug}
+        Request to {name}
       </h1>
 
       <dl className="mt-4 grid max-w-2xl grid-cols-2 gap-4 text-sm sm:grid-cols-4">
@@ -212,29 +220,56 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
       </dl>
 
       <div className="mt-6 max-w-2xl text-sm">
-        <h2 className="text-muted-foreground text-xs tracking-wide uppercase">Details this request discloses</h2>
+        <h2 className="text-muted-foreground text-xs tracking-wide uppercase">
+          {isDraft ? 'Details this request discloses' : 'Details this request disclosed'}
+        </h2>
         <dl data-testid="disclosed-details" className="mt-1 space-y-1">
-          {disclosed.list.map((detail, index) => (
+          {record.list.map((detail, index) => (
             <div key={index} className="flex flex-wrap gap-x-2">
               <dt className="font-medium">{detail.label}:</dt>
               <dd className="break-all">{detail.value}</dd>
             </div>
           ))}
         </dl>
-        {disclosed.missing > 0 && (
+        {record.missing > 0 && (
           <p className="text-muted-foreground mt-1">
-            {disclosed.missing === 1 ? 'One detail' : `${disclosed.missing} details`} chosen for this request{' '}
-            {disclosed.missing === 1 ? 'has' : 'have'} since been taken off your profile.
+            {record.missing === 1 ? 'One detail' : `${record.missing} details`} chosen for this request{' '}
+            {record.missing === 1 ? 'has' : 'have'} since been taken off your profile.
           </p>
         )}
-        <p className="text-muted-foreground mt-1">
-          Chosen when the request was prepared, shown as your profile has them now. The broker sees
-          only what is in the {request.channel === 'web_form' ? 'form you submit' : 'letter you send'}.
+        <p data-testid="disclosed-basis" className="text-muted-foreground mt-1">
+          {isDraft ? (
+            <>
+              Chosen when the request was prepared, shown as your profile has them now. The broker sees
+              only what is in the {viaForm ? 'form you submit' : 'letter you send'}.
+            </>
+          ) : record.asSent ? (
+            <>
+              As they were when you recorded {viaForm ? 'the form as submitted' : 'the letter as sent'}
+              {request.sentAt ? ` on ${formatLongDate(request.sentAt)}` : ''}. Changing your profile
+              afterwards does not change this record.
+            </>
+          ) : (
+            <>
+              These are your details as they are now. This request was recorded as sent before this
+              app kept a copy of what each request disclosed, so it cannot show what they were then.
+            </>
+          )}
         </p>
       </div>
 
-      {request.channel === 'web_form' ? (
-        <WebFormSection request={request} disclosed={disclosed} country={regime ?? ''} rules={rules} today={today} />
+      {recipient.state !== 'current' && (
+        <RecipientNotice id={request.id} brokerName={name} channel={request.channel} check={recipient} />
+      )}
+
+      {recipient.state === 'unavailable' ? null : viaForm ? (
+        <WebFormSection
+          request={request}
+          disclosed={isDraft ? await disclosedDetails(vault, request) : null}
+          country={regime ?? ''}
+          rules={rules}
+          today={today}
+        />
       ) : (
         <>
           {request.letter.recipient.email && (
@@ -257,6 +292,8 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
 
           {request.status === 'draft' ? (
             <LetterEditor
+              // A new address is a new letter to edit: start again from what is stored.
+              key={`${request.letter.recipient.email ?? ''}\n${request.letter.recipient.postalAddress ?? ''}`}
               id={request.id}
               refToken={request.refToken}
               recipientEmail={request.channel === 'email' ? request.letter.recipient.email : undefined}

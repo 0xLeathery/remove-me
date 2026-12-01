@@ -29,6 +29,7 @@ import { todayIso } from '@/lib/dates'
 import { closeDb, getDb, getDbPath } from '@/lib/db'
 import { FULL_PROFILE, PERSONA, vault } from '@/lib/db/repositories/__tests__/helpers'
 import { createProfile } from '@/lib/db/repositories/profiles'
+import { changeRequest, getRequest } from '@/lib/db/repositories/requests'
 import { listBrokers } from '@/lib/registry'
 import { prepareRequest } from '@/lib/requests/prepare'
 import { SESSION_COOKIE } from '@/lib/vault'
@@ -78,6 +79,8 @@ const ACTIONS: Record<string, () => Promise<unknown>> = {
   'requests/markSubmittedAction': () =>
     requestActions.markSubmittedAction({}, form({ id: formRequestId, sentDate: todayIso(), today: todayIso() })),
   'requests/discardDraftAction': () => requestActions.discardDraftAction({}, form({ id: requestId })),
+  // The draft's address is changed in `beforeEach`, so a call let through would rewrite it.
+  'requests/updateRecipientAction': () => requestActions.updateRecipientAction({}, form({ id: requestId })),
   'settings/deleteEverythingAction': () =>
     settingsActions.deleteEverythingAction({}, form({ confirmation: 'delete everything' })),
   'setup/confirmRecoveryKeyAction': () => setupActions.confirmRecoveryKeyAction(),
@@ -86,6 +89,15 @@ const ACTIONS: Record<string, () => Promise<unknown>> = {
 
 /** The two that are the way in. */
 const OPEN_BY_DESIGN = ['setup/setupAction', 'unlock/unlockAction']
+
+/** Gives a draft an address the registry does not have, as if the entry had changed since. */
+async function staleRecipient(id: string): Promise<void> {
+  const request = await getRequest(vault, id)
+  if (!request) throw new Error('No such request')
+  await changeRequest(vault, request, {
+    letter: { ...request.letter, recipient: { ...request.letter.recipient, email: 'earlier@example.test' } },
+  })
+}
 
 /** Everything in the database, to compare before and after. */
 function snapshot(): string {
@@ -108,6 +120,7 @@ beforeEach(async () => {
   }
   requestId = await prepare('equifax-marketing-au', 'email')
   formRequestId = await prepare('experian-au', 'web_form')
+  await staleRecipient(requestId)
   revalidated.length = 0
 })
 

@@ -369,7 +369,8 @@ describe('rulePackSchema', () => {
     for (const value of bad) {
       expect(rulePackSchema.safeParse({ ...rules, regulator_complaint: value }).success, JSON.stringify(value)).toBe(false)
     }
-    const { short_name: _short, ...unnamed } = regulator_complaint
+    const unnamed: Record<string, unknown> = { ...regulator_complaint }
+    delete unnamed.short_name
     expect(rulePackSchema.safeParse({ ...rules, regulator_complaint: unnamed }).success).toBe(false)
   })
 

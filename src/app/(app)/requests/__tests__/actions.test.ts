@@ -13,9 +13,18 @@ import { prepareRequest } from '@/lib/requests/prepare'
 import { SESSION_COOKIE } from '@/lib/vault'
 import { createVault, lockVault } from '@/lib/vault/core'
 import { form, jar, revalidated, useTestDataDir, type TestDataDir } from '@/test-support/next-mocks'
-import { discardDraftAction, markSentAction, markSubmittedAction, saveDraftAction } from '../actions'
+import { getRegistry } from '@/lib/registry'
+import { useFixtureRegistry, type FixtureRegistry } from '@/test-support/registry'
+import {
+  discardDraftAction,
+  markSentAction,
+  markSubmittedAction,
+  saveDraftAction,
+  updateRecipientAction,
+} from '../actions'
 
 let data: TestDataDir
+let registry: FixtureRegistry
 let letterId: string
 let formId: string
 
@@ -29,6 +38,8 @@ async function prepare(brokerSlug: string, channel: string): Promise<string> {
 
 beforeEach(async () => {
   data = useTestDataDir('request-actions')
+  // Its own copy of the registry in memory, so a test can change an entry.
+  registry = useFixtureRegistry()
   const { sessionToken } = await createVault('correct horse battery staple', {
     kdfParams: { N: 2 ** 14, r: 8, p: 1 },
   })
@@ -42,8 +53,14 @@ beforeEach(async () => {
 afterEach(() => {
   lockVault()
   closeDb()
+  registry.cleanup()
   data.cleanup()
 })
+
+/** Changes the broker's entry in memory, the way an edited registry file would after a restart. */
+function entry(slug: string) {
+  return getRegistry().brokers.find((broker) => broker.slug === slug)!
+}
 
 async function redirectOf(call: Promise<unknown>): Promise<string> {
   try {
@@ -175,5 +192,55 @@ describe('discardDraftAction', () => {
   it('reports a request that does not exist', async () => {
     expect((await discardDraftAction({}, form({ id: 'missing' }))).error).toMatch(/only a draft/i)
     expect((await discardDraftAction({}, form({}))).error).toMatch(/only a draft/i)
+  })
+})
+
+describe('updateRecipientAction', () => {
+  const NEW_EMAIL = 'privacy.requests@example.test'
+
+  it('puts the address the registry gives now on the draft', async () => {
+    const equifax = entry('equifax-marketing-au')
+    equifax.channels = equifax.channels.map((channel) =>
+      channel.type === 'email' ? { ...channel, address: NEW_EMAIL } : channel
+    )
+
+    expect(await updateRecipientAction({}, form({ id: letterId }))).toEqual({ saved: true })
+    expect((await getRequest(vault, letterId))?.letter.recipient.email).toBe(NEW_EMAIL)
+    expect(revalidated).toContain(`/requests/${letterId}`)
+  })
+
+  it('says so when there is nothing newer, and changes nothing', async () => {
+    const before = (await getRequest(vault, letterId))?.letter
+    expect((await updateRecipientAction({}, form({ id: letterId }))).error).toMatch(/already has the details/i)
+    expect((await getRequest(vault, letterId))?.letter).toEqual(before)
+  })
+
+  it('does not touch a request that has been sent', async () => {
+    await redirectOf(markSentAction({}, wording()))
+    const equifax = entry('equifax-marketing-au')
+    equifax.channels = equifax.channels.map((channel) =>
+      channel.type === 'email' ? { ...channel, address: NEW_EMAIL } : channel
+    )
+    expect((await updateRecipientAction({}, form({ id: letterId }))).error).toMatch(/already been sent/i)
+    expect((await getRequest(vault, letterId))?.letter.recipient.email).toBe('customercomplaintsAU@equifax.com')
+  })
+
+  it('reports a request that does not exist', async () => {
+    expect((await updateRecipientAction({}, form({ id: 'missing' }))).error).toMatch(/no longer exists/i)
+    expect((await updateRecipientAction({}, form({}))).error).toMatch(/no longer exists/i)
+  })
+})
+
+describe('a draft whose broker is no longer a checked entry', () => {
+  it('cannot be recorded as sent, and says why', async () => {
+    entry('equifax-marketing-au').verification = { status: 'unverified', origin: 'A test' }
+    expect((await markSentAction({}, wording())).error).toMatch(/no longer a checked entry/i)
+    expect((await getRequest(vault, letterId))?.status).toBe('draft')
+
+    const experian = entry('experian-au')
+    experian.channels = []
+    const submitted = form({ id: formId, today: TODAY, sentDate: TODAY })
+    expect((await markSubmittedAction({}, submitted)).error).toMatch(/no longer gives this way/i)
+    expect((await getRequest(vault, formId))?.status).toBe('draft')
   })
 })
