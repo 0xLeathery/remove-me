@@ -13,6 +13,7 @@ import { countProfiles } from '@/lib/db/repositories/profiles'
 import { DEFAULT_COUNTRY, splitJurisdiction } from '@/lib/jurisdictions'
 import { detailEntries } from '@/lib/profile/entries'
 import { requireProfile } from '@/lib/profile/guard'
+import { getUnlockMethod } from '@/lib/vault'
 import { RemovePerson } from './remove-person'
 
 export const metadata = { title: 'Profile | remove-me' }
@@ -26,6 +27,8 @@ export default async function ProfilePage() {
   // Country names come from the server, so the browser shows the same ones.
   const countries = countryOptions()
   const onlyPerson = countProfiles() <= 1
+  // Removal asks again for the secret the session was unlocked with (the server decides the same way).
+  const withRecoveryKey = (await getUnlockMethod()) === 'recovery_key'
 
   return (
     <PersonPage mark={mark}>
@@ -75,7 +78,7 @@ export default async function ProfilePage() {
                 earlier is not changed. It does not tell any broker anything: requests they have sent
                 stay with the companies they went to.
               </p>
-              <RemovePerson firstName={profile.firstName} />
+              <RemovePerson firstName={profile.firstName} withRecoveryKey={withRecoveryKey} />
             </>
           )}
         </section>

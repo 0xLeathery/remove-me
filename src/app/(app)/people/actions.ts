@@ -11,20 +11,21 @@ import {
 } from '@/lib/db/repositories/profiles'
 import { getRequestSummary } from '@/lib/db/repositories/requests'
 import { getShownPerson, requireMarkForAction, requireProfileForAction } from '@/lib/profile/guard'
-import { removePerson, type RemovePersonFailure } from '@/lib/profile/remove'
+import { removePerson, type RemovePersonFailure, type VaultSecret } from '@/lib/profile/remove'
 import { MAX_PROFILES, type SaveResult } from '@/lib/profile/types'
 import { fieldErrors, profileInputSchema } from '@/lib/validation/profile'
-import { chooseProfile, requireUnlockedForAction } from '@/lib/vault'
+import { PASSPHRASE_MAX_LENGTH, chooseProfile, getUnlockMethod, requireUnlockedForAction } from '@/lib/vault'
 
 /*
  * The household's own actions: who is in the vault, and whose profile the
  * session works on.
  *
  * One passphrase opens everyone's details, so anyone who has unlocked the
- * vault may switch to, add or remove a person. What these actions guard is
- * that nothing happens by accident or by a stale page: a person is removed
- * only by their first name and only from a page rendered for them, and
- * added only to the vault as the page read it.
+ * vault may switch to or add a person. What these actions guard is that
+ * nothing happens by accident or by a stale page: a person is added only
+ * to the vault as the page read it, and removed only by their first name,
+ * from a page rendered for them, and with the vault's passphrase (or its
+ * recovery key) given again: an unlocked session is not enough for that.
  *
  * Switching is the one action here that presents no person mark: it names
  * the person to show by their ID, writes no row, and is how a page that
@@ -149,7 +150,7 @@ export async function addPersonAction(input: unknown, held: unknown, mark: unkno
   return { ok: true }
 }
 
-const REMOVE_MESSAGES: Record<RemovePersonFailure, string> = {
+const REMOVE_MESSAGES: Record<Exclude<RemovePersonFailure, 'wrong_secret'>, string> = {
   // Capitals and spaces around the name are forgiven (`isSameFirstName`), so the message does not ask for an exact copy.
   name_mismatch: 'Type their first name to confirm.',
   last_person:
@@ -164,22 +165,45 @@ const REMOVE_MESSAGES: Record<RemovePersonFailure, string> = {
  * no broker is told anything.
  *
  * The form names nobody: who goes is whoever the session works on, and
- * only when the first name typed is theirs, compared here on the server,
- * and the form came from a page rendered for them (its person mark is the
- * session's): a page left showing someone else removes nobody.
+ * only when
+ * - the form came from a page rendered for them (its person mark is the
+ *   session's): a page left showing someone else removes nobody;
+ * - the first name typed is theirs, compared here on the server;
+ * - the vault's secret, typed again for this, opens the vault. Which
+ *   secret is decided by how the session was unlocked, not by what the
+ *   form sends: the passphrase, or, for someone who got in with the
+ *   recovery key, the recovery key. Being unlocked is not enough.
+ *
  * The last person in a vault cannot be removed. Afterwards the session
  * works on the first person who is left, and their dashboard is shown.
  * (A redirect, not an answer for the form to act on: the page the form was
  * on is itself read afresh for the next person, and the form is gone.)
  *
- * Form fields: `firstName`, as typed, and the page's person mark.
+ * Form fields: `firstName`, as typed; `passphrase` or `recoveryKey`; and
+ * the page's person mark. The secret is passed on to the check and to
+ * nothing else.
  */
 export async function removePersonAction(_previous: PeopleState, formData: FormData): Promise<PeopleState> {
   const guard = await requireProfileForAction(formData)
   if (!guard.ok) return { error: guard.error }
+  const withRecoveryKey = (await getUnlockMethod()) === 'recovery_key'
 
-  const result = await removePerson(guard.vault, text(formData.get('firstName')))
-  if (!result.ok) return { error: REMOVE_MESSAGES[result.reason] }
+  // Not through `text()`: a secret is never cut short to fit.
+  const proof = formData.get(withRecoveryKey ? 'recoveryKey' : 'passphrase')
+  if (typeof proof !== 'string' || proof.length === 0 || proof.length > 4 * PASSPHRASE_MAX_LENGTH) {
+    return { error: withRecoveryKey ? 'Enter your recovery key to confirm.' : 'Enter the vault’s passphrase to confirm.' }
+  }
+  const secret: VaultSecret = withRecoveryKey ? { recoveryKey: proof } : { passphrase: proof }
+
+  const result = await removePerson(guard.vault, text(formData.get('firstName')), secret)
+  if (!result.ok) {
+    if (result.reason !== 'wrong_secret') return { error: REMOVE_MESSAGES[result.reason] }
+    return {
+      error: withRecoveryKey
+        ? 'That recovery key is not right. Nobody was removed.'
+        : 'That passphrase is not right. Nobody was removed.',
+    }
+  }
 
   // Back to the first person created, under a new mark: every open page reads itself again.
   await chooseProfile(null)

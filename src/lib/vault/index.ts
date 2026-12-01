@@ -63,6 +63,7 @@ export {
   passphraseProblem,
   recoveryKeyPending,
   replaceRecoveryKey,
+  secretOpensVault,
   vaultExists,
 } from './core'
 export type { PassphraseProblem, RekeyFailure, SealedTable, SessionPerson, UnlockMethod, VaultStatus } from './core'

@@ -275,7 +275,10 @@ const OWN: Record<string, (person: Sent) => Promise<unknown>> = {
     ),
   // It is the active person who goes, whoever the form names: she types her own name and sends his ID.
   'people/removePersonAction': (person) =>
-    peopleActions.removePersonAction({}, form({ firstName: 'Marigold', profile: zebediah.id, id: zebediah.id }, { person })),
+    peopleActions.removePersonAction(
+      {},
+      form({ firstName: 'Marigold', passphrase: PASSPHRASE, profile: zebediah.id, id: zebediah.id }, { person })
+    ),
   // Switching is allowed to anyone who has unlocked the vault. It changes who is shown and not one row.
   'people/switchProfileAction': (person) =>
     peopleActions.switchProfileAction({}, form({ profile: zebediah.id, from: 'requests', request: herDraftId }, { person })),

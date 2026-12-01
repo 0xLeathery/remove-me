@@ -114,7 +114,7 @@ const ACTIONS: Record<string, () => Promise<unknown>> = {
       held
     ),
   // or remove the first, who is the active person of the session.
-  'people/removePersonAction': () => peopleActions.removePersonAction({}, form({ firstName: 'Zeb' })),
+  'people/removePersonAction': () => peopleActions.removePersonAction({}, form({ firstName: 'Zeb', passphrase: PASSPHRASE })),
   'profile/saveNameAction': () => profileActions.saveNameAction(name, held),
   'profile/saveJurisdictionAction': () => profileActions.saveJurisdictionAction({ country: 'AU', region: 'NSW' }, held),
   'profile/saveAddressesAction': () => profileActions.saveAddressesAction([address], held),

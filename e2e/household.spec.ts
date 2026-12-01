@@ -701,6 +701,8 @@ test('B-R4: removing Marigold needs her first name, removes her rows and none of
   await expect(remove.getByRole('heading', { name: 'Remove this person' })).toBeVisible()
   const button = remove.getByRole('button', { name: `Remove ${MARI}` })
   const box = remove.getByLabel(`Type “${MARI}” to confirm`)
+  // Since M4 removal also asks for the vault's passphrase; the box is emptied after every answer.
+  const passphrase = remove.getByLabel('Passphrase', { exact: true })
   await expect(box).toBeEnabled()
   // Nothing typed: nothing to send.
   await expect(button).toBeDisabled()
@@ -710,7 +712,10 @@ test('B-R4: removing Marigold needs her first name, removes her rows and none of
   const before = everything()
   for (const wrong of [ZEB, SECOND_PERSONA.lastName, `${MARI} ${SECOND_PERSONA.lastName}`]) {
     await box.fill(wrong)
+    await passphrase.fill(PASSPHRASE)
     await button.click()
+    // Emptied when the answer comes: the message is then this attempt's, not the one before.
+    await expect(passphrase).toHaveValue('')
     await expect(page.getByTestId('remove-person-error')).toHaveText(
       'Type their first name to confirm.'
     )
@@ -725,6 +730,7 @@ test('B-R4: removing Marigold needs her first name, removes her rows and none of
 
   // Her first name: she is removed, and the app goes on with Zebediah.
   await box.fill(MARI)
+  await passphrase.fill(PASSPHRASE)
   await button.click()
   await expect(page).toHaveURL(/\/dashboard$/)
   await expect(activePerson(page)).toHaveText(ZEB)
@@ -758,6 +764,7 @@ test('B-R4: removing Marigold needs her first name, removes her rows and none of
   // before the session changed person (twice, since), and, sent as his page of now would send it,
   // because he is the last.
   await stale.getByLabel(`Type “${ZEB}” to confirm`).fill(ZEB)
+  await stale.getByTestId('remove-person').getByLabel('Passphrase', { exact: true }).fill(PASSPHRASE)
   const removing = nextAction(stale)
   await stale.getByRole('button', { name: `Remove ${ZEB}` }).click()
   const removal = await removing

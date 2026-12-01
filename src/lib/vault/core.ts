@@ -550,6 +550,50 @@ async function openWithPassphrase(meta: VaultMetaRow, passphrase: string): Promi
 }
 
 /**
+ * Opens the data key with the recovery key as typed. `null` when it is not
+ * a recovery key or is not this vault's. The caller overwrites the bytes.
+ */
+async function openWithRecoveryKey(meta: VaultMetaRow, recoveryKey: string): Promise<Uint8Array | null> {
+  const recoveryBytes = parseRecoveryKey(recoveryKey)
+  if (!recoveryBytes) return null
+  const salt = new Uint8Array(Buffer.from(meta.salt, 'base64'))
+  try {
+    // Opening the recovery key's copy is the check of the recovery key.
+    return await openWrapped(
+      meta.recovery_wrapped_dek,
+      await deriveRecoveryKek(recoveryBytes, salt),
+      wrapContext('recovery_wrapped_dek', meta.key_version)
+    )
+  } finally {
+    recoveryBytes.fill(0)
+  }
+}
+
+/**
+ * Whether `secret` is the vault's passphrase (or its recovery key), for an
+ * action that must be asked for again by someone who can open the vault:
+ * being unlocked is not enough for it ("Remove this person").
+ *
+ * The check is the one an unlock makes: the secret must open its wrapped
+ * copy of the data key, the passphrase by the same serialised key
+ * derivation. The data key's bytes are overwritten at once. No session is
+ * started, ended or changed, nothing is written, and the secret is neither
+ * kept nor logged.
+ */
+export async function secretOpensVault(secret: { passphrase: string } | { recoveryKey: string }): Promise<boolean> {
+  const meta = readMeta()
+  if (!meta || meta.kdf !== KDF_NAME) return false
+
+  const rawDek =
+    'passphrase' in secret
+      ? ((await openWithPassphrase(meta, secret.passphrase))?.rawDek ?? null)
+      : await openWithRecoveryKey(meta, secret.recoveryKey)
+  if (!rawDek) return false
+  rawDek.fill(0)
+  return true
+}
+
+/**
  * Proves that a freshly made wrap gives back the data key, before it
  * replaces the one that works.
  *
@@ -691,20 +735,8 @@ export async function changePassphraseWithRecoveryKey(
   const params = readKdfParams(meta)
   if (!params) return { ok: false, reason: 'no_vault' }
 
-  const recoveryBytes = parseRecoveryKey(recoveryKey)
-  if (!recoveryBytes) return { ok: false, reason: 'wrong_recovery_key' }
   const salt = new Uint8Array(Buffer.from(meta.salt, 'base64'))
-  let rawDek: Uint8Array | null
-  try {
-    // Opening the recovery key's copy is the check of the recovery key.
-    rawDek = await openWrapped(
-      meta.recovery_wrapped_dek,
-      await deriveRecoveryKek(recoveryBytes, salt),
-      wrapContext('recovery_wrapped_dek', meta.key_version)
-    )
-  } finally {
-    recoveryBytes.fill(0)
-  }
+  const rawDek = await openWithRecoveryKey(meta, recoveryKey)
   if (!rawDek) return { ok: false, reason: 'wrong_recovery_key' }
 
   try {

@@ -24,7 +24,7 @@ import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { expect, test, type BrowserContext, type Page, type Request } from '@playwright/test'
-import { BASE_URL, M3C_FIX_EVIDENCE_DIR, PERSONA, SECOND_PERSONA, m3cFixEvidence, startApp, type AppServer } from './support/app'
+import { BASE_URL, M3C_FIX_EVIDENCE_DIR, PASSPHRASE, PERSONA, SECOND_PERSONA, m3cFixEvidence, startApp, type AppServer } from './support/app'
 import { activePerson, addPerson, completeOnboarding, openPrepareForm, personList, setUpVault, switchPerson } from './support/flows'
 
 test.describe.configure({ mode: 'serial' })
@@ -265,6 +265,7 @@ test('I1: tabs that have not noticed a switch write nothing: save name, one-off 
 
   // 2. "Remove this person" from the same page, with his name typed.
   await profileTab.getByLabel(`Type “${ZEB}” to confirm`).fill(ZEB)
+  await profileTab.getByTestId('remove-person').getByLabel('Passphrase', { exact: true }).fill(PASSPHRASE)
   await profileTab.getByRole('button', { name: `Remove ${ZEB}` }).click()
   await expect(profileTab.getByTestId('remove-person-error')).toHaveText(REFUSED)
   expect(everything()).toBe(before)

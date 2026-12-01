@@ -38,6 +38,7 @@ import {
   recoveryKeyPending,
   replaceRecoveryKey,
   seal,
+  secretOpensVault,
   sessionUnlockedWith,
   unlockVault,
   vaultStatus,
@@ -234,6 +235,69 @@ describe('how the session was unlocked', () => {
     expect(sessionUnlockedWith(sessionToken)).toBeNull() // the earlier session, replaced
     lockVault()
     expect(sessionUnlockedWith(token)).toBeNull()
+  })
+})
+
+describe('secretOpensVault', () => {
+  it('says whether the passphrase or the recovery key opens the vault, by opening its wrapped copy of the data key', async () => {
+    expect(await secretOpensVault({ passphrase: OLD })).toBe(true)
+    expect(await secretOpensVault({ recoveryKey })).toBe(true)
+    // As it would be typed: capitals and dashes do not matter for a recovery key.
+    expect(await secretOpensVault({ recoveryKey: recoveryKey.toLowerCase().replaceAll('-', ' ') })).toBe(true)
+
+    for (const passphrase of [NEW, '', ' ', `${OLD} `, OLD.toUpperCase(), recoveryKey, 'x'.repeat(5000)]) {
+      expect(await secretOpensVault({ passphrase }), passphrase.slice(0, 20)).toBe(false)
+    }
+    for (const key of ['', 'AAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AAAA', OLD, recoveryKey.slice(0, -1)]) {
+      expect(await secretOpensVault({ recoveryKey: key }), key.slice(0, 9)).toBe(false)
+    }
+  })
+
+  it('follows the secrets as they are replaced', async () => {
+    expect(await changePassphrase(OLD, NEW)).toEqual({ ok: true })
+    expect(await secretOpensVault({ passphrase: OLD })).toBe(false)
+    expect(await secretOpensVault({ passphrase: NEW })).toBe(true)
+
+    const replaced = await replaceRecoveryKey(NEW)
+    if (!replaced.ok) throw new Error(replaced.reason)
+    expect(await secretOpensVault({ recoveryKey })).toBe(false)
+    expect(await secretOpensVault({ recoveryKey: replaced.recoveryKey })).toBe(true)
+  })
+
+  it('starts no session, ends none and changes nothing in the file', async () => {
+    const before = JSON.stringify(meta())
+    expect(vaultStatus(sessionToken)).toBe('unlocked')
+    await secretOpensVault({ passphrase: OLD })
+    await secretOpensVault({ passphrase: NEW })
+    await secretOpensVault({ recoveryKey })
+    // The session that was there is still the session, unlocked the way it was.
+    expect(vaultStatus(sessionToken)).toBe('unlocked')
+    expect(sessionUnlockedWith(sessionToken)).toBe('passphrase')
+    expect(await openSealed('profiles', 'p1', sealed)).toEqual(PERSONA)
+    expect(JSON.stringify(meta())).toBe(before)
+
+    // Asked of a locked vault it answers the same, and the vault stays locked.
+    restart()
+    expect(await secretOpensVault({ passphrase: OLD })).toBe(true)
+    expect(vaultStatus(sessionToken)).toBe('locked')
+  })
+
+  it('is false when there is no vault', async () => {
+    restart()
+    rmSync(dir, { recursive: true, force: true })
+    expect(await secretOpensVault({ passphrase: OLD })).toBe(false)
+    expect(await secretOpensVault({ recoveryKey })).toBe(false)
+  })
+
+  it('takes its turn in the one queue an unlock\'s key derivation uses', async () => {
+    // Many at once, mixed with an unlock: all answer, and rightly.
+    const results = await Promise.all([
+      secretOpensVault({ passphrase: OLD }),
+      secretOpensVault({ passphrase: NEW }),
+      unlockVault({ passphrase: OLD }),
+      secretOpensVault({ passphrase: OLD }),
+    ])
+    expect(results.map((result) => (typeof result === 'boolean' ? result : result !== null))).toEqual([true, false, true, true])
   })
 })
 
