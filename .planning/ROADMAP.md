@@ -100,10 +100,12 @@ Gaps: a large upload the app refuses still costs the server memory on every addr
 - A reminder to check a broker again after a request is finished (brokers re-acquire data).
 - Registry: which kinds of request each channel takes, and the fields of the verified entries' web forms, read from the companies' own forms.
 
-## M4: Ready for strangers
+## M4: Ready for strangers (in progress; brief: `briefs/M4-ready-for-strangers.md`)
 
-- README rewrite: quick start, what the tool can and cannot achieve, threat model. `SECURITY.md`. `CONTRIBUTING.md` on adding and verifying a broker. Scheduled link check on registry URLs. Issue template for "this broker changed its process". Licence.
-- **Done when:** someone other than the owner follows the README on a clean machine and sends a request without help.
+- Hardening: a guard in front of the framework (body size, Host and Origin, path normalisation), the Node.js floor checked in CI, a passphrase prompt before a person is removed, and the Minor findings earlier reviews deferred here.
+- Registry upkeep: a scheduled link check that identifies itself honestly, and issue forms for "a broker changed its process" and "add a broker".
+- Documents: the README rewritten for a stranger (quick start, what the tool can and cannot achieve, a short threat model), `SECURITY.md` (the threat model in full), `CONTRIBUTING.md` (adding and verifying a broker).
+- **Done when:** someone other than the owner follows the README on a clean machine and sends a request without help. This needs a real person and stays open until one does.
 
 ## M5: Opt-in extras, chosen after real use
 
