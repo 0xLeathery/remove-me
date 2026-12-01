@@ -65,6 +65,9 @@ export const rulePackSchema = z.strictObject({
   templates: z.partialRecord(requestKindSchema, text),
   /** False until the wording has been checked against the legislation. */
   wording_verified: z.boolean(),
+  /** When the wording was checked, and the published text it was checked against. */
+  wording_checked_on: isoDate.optional(),
+  wording_source: httpsUrl.optional(),
   notice: text,
 })
 export type RulePack = z.infer<typeof rulePackSchema>

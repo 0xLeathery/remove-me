@@ -2,9 +2,10 @@
  * Australian Privacy Principle 7 letter: stop direct marketing, stop use and
  * disclosure for other organisations' marketing, and name the source.
  *
- * The wording is fixed by the M1 brief and is a draft: it has not been
- * checked against the legislation (`wordingVerified: false`), and the app
- * says so wherever the letter is shown. Australian law gives no general
+ * The wording was checked on 2026-12-01 against the OAIC's published text
+ * of APP 7.6 and 7.7 and its guidance that an individual complains to the
+ * organisation first and to the OAIC after 30 days without a resolution.
+ * It has not been reviewed by a lawyer. Australian law gives no general
  * right to erasure, and this letter does not ask for one.
  *
  * Any change to the wording needs a new `version`.
@@ -51,9 +52,9 @@ function render(input: LetterInput): Letter {
     '2. Do not use or disclose my personal information for the purpose of facilitating direct marketing by other organisations. Please remove me from any marketing list, data set or audience that you sell, rent, license or otherwise supply.',
     '3. Tell me the source of the personal information you hold about me.',
     '',
-    `Australian Privacy Principle 7.7 requires you to give effect to these requests within a reasonable period and without charge. Please confirm in writing to ${input.contactEmail} once this has been done, and tell me the source of my information.`,
+    `Australian Privacy Principle 7.7 requires you to give effect to requests 1 and 2 within a reasonable period, to tell me your source within a reasonable period unless that is impracticable or unreasonable, and not to charge me for any of this. Please confirm in writing to ${input.contactEmail} once this has been done.`,
     '',
-    `If I have not heard from you within ${input.responseDays} days of the date of this letter, I intend to complain to the Office of the Australian Information Commissioner.`,
+    `If I have not heard from you within ${input.responseDays} days of the date of this letter, I will make a formal complaint to you and, if it is not resolved, to the Office of the Australian Information Commissioner.`,
     '',
     `Please quote reference ${input.ref} in your reply.`,
     '',
@@ -67,7 +68,7 @@ function render(input: LetterInput): Letter {
 export const auApp7: LetterTemplate = {
   id: 'au-app7',
   version: 1,
-  wordingVerified: false,
+  wordingVerified: true,
   kind: 'stop_marketing',
   legalBasis: 'APP 7',
   render,

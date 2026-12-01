@@ -16,14 +16,14 @@ describe('the registry shipped with the app', () => {
 
   // These pin the contact details to what was read from each company's own
   // site. A change here must come with a new source check, not a guess.
-  it('gives Equifax Australia Marketing Services a postal channel only', () => {
+  it('gives Equifax Australia Marketing Services the email and postal channels on its privacy policy', () => {
     const equifax = registry.brokers.find((entry) => entry.slug === 'equifax-marketing-au')
     expect(equifax).toMatchObject({
       name: 'Equifax Australia Marketing Services',
       legal_name: 'Equifax Australia Marketing Services Pty Limited',
       domains: ['equifax.com.au'],
       jurisdictions: ['AU'],
-      honours: ['stop_marketing', 'source'],
+      honours: ['stop_marketing', 'source', 'access'],
       verification: {
         status: 'verified',
         last_verified: '2026-12-01',
@@ -31,6 +31,7 @@ describe('the registry shipped with the app', () => {
       },
     })
     expect(equifax?.channels).toEqual([
+      { type: 'email', address: 'customercomplaintsAU@equifax.com' },
       {
         type: 'post',
         address:
@@ -68,8 +69,9 @@ describe('the registry shipped with the app', () => {
     ])
   })
 
-  it('publishes no email address for either broker', () => {
-    expect(JSON.stringify(registry.brokers)).not.toMatch(/[\w.+-]+@[\w-]+\.[\w.-]+/)
+  it('publishes only the one email address read from a company site', () => {
+    const found = JSON.stringify(registry.brokers).match(/[\w.+-]+@[\w-]+\.[\w.-]+/g)
+    expect(found).toEqual(['customercomplaintsAU@equifax.com'])
   })
 
   it('holds the Australian rule pack', () => {
@@ -80,7 +82,10 @@ describe('the registry shipped with the app', () => {
         response_days: 30,
         regulator: 'Office of the Australian Information Commissioner (OAIC)',
         templates: { stop_marketing: 'au-app7' },
-        wording_verified: false,
+        wording_verified: true,
+        wording_checked_on: '2026-12-01',
+        wording_source:
+          'https://www.oaic.gov.au/privacy/australian-privacy-principles/read-the-australian-privacy-principles',
         notice: 'This is not legal advice.',
       },
     ])

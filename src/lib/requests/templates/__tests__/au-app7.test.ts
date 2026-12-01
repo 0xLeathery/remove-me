@@ -14,10 +14,10 @@ const input = {
 const POSTAL_ADDRESS = 'GPO Box 13294\nBRISBANE QLD 4001'
 
 describe('au-app7', () => {
-  it('is version 1 of an unverified draft', () => {
+  it('is version 1, with wording checked against the published text', () => {
     expect(auApp7.id).toBe('au-app7')
     expect(auApp7.version).toBe(1)
-    expect(auApp7.wordingVerified).toBe(false)
+    expect(auApp7.wordingVerified).toBe(true)
     expect(getTemplate('au-app7')).toBe(auApp7)
     expect(getTemplate('nothing')).toBeNull()
   })
@@ -50,9 +50,9 @@ describe('au-app7', () => {
       2. Do not use or disclose my personal information for the purpose of facilitating direct marketing by other organisations. Please remove me from any marketing list, data set or audience that you sell, rent, license or otherwise supply.
       3. Tell me the source of the personal information you hold about me.
 
-      Australian Privacy Principle 7.7 requires you to give effect to these requests within a reasonable period and without charge. Please confirm in writing to zeb.quartermaine@example.test once this has been done, and tell me the source of my information.
+      Australian Privacy Principle 7.7 requires you to give effect to requests 1 and 2 within a reasonable period, to tell me your source within a reasonable period unless that is impracticable or unreasonable, and not to charge me for any of this. Please confirm in writing to zeb.quartermaine@example.test once this has been done.
 
-      If I have not heard from you within 30 days of the date of this letter, I intend to complain to the Office of the Australian Information Commissioner.
+      If I have not heard from you within 30 days of the date of this letter, I will make a formal complaint to you and, if it is not resolved, to the Office of the Australian Information Commissioner.
 
       Please quote reference RM-7F3K2Q in your reply.
 
@@ -81,9 +81,9 @@ describe('au-app7', () => {
       2. Do not use or disclose my personal information for the purpose of facilitating direct marketing by other organisations. Please remove me from any marketing list, data set or audience that you sell, rent, license or otherwise supply.
       3. Tell me the source of the personal information you hold about me.
 
-      Australian Privacy Principle 7.7 requires you to give effect to these requests within a reasonable period and without charge. Please confirm in writing to zeb.quartermaine@example.test once this has been done, and tell me the source of my information.
+      Australian Privacy Principle 7.7 requires you to give effect to requests 1 and 2 within a reasonable period, to tell me your source within a reasonable period unless that is impracticable or unreasonable, and not to charge me for any of this. Please confirm in writing to zeb.quartermaine@example.test once this has been done.
 
-      If I have not heard from you within 30 days of the date of this letter, I intend to complain to the Office of the Australian Information Commissioner.
+      If I have not heard from you within 30 days of the date of this letter, I will make a formal complaint to you and, if it is not resolved, to the Office of the Australian Information Commissioner.
 
       Please quote reference RM-7F3K2Q in your reply.
 

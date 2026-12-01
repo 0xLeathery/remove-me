@@ -80,7 +80,14 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
         )}
       </dl>
 
-      {!wordingVerified && (
+      {wordingVerified ? (
+        <p role="note" data-testid="wording-notice" className="text-muted-foreground mt-6 max-w-2xl rounded-lg border p-4 text-sm">
+          The wording was checked against the regulator&apos;s published text
+          {rules?.wording_checked_on ? ` on ${formatLongDate(rules.wording_checked_on)}` : ''}. It has not been
+          reviewed by a lawyer. Read it before you send it and change anything that does not fit.{' '}
+          {rules?.notice}
+        </p>
+      ) : (
         <p
           role="note"
           data-testid="draft-wording-notice"
@@ -89,6 +96,15 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
           <strong>Draft wording, not yet checked against the legislation.</strong> Read it before
           you send it and change anything that does not fit. {rules?.notice}
         </p>
+      )}
+
+      {request.letter.recipient.email && (
+        <div className="mt-6 text-sm">
+          <p className="text-muted-foreground text-xs tracking-wide uppercase">Email it to</p>
+          <p data-testid="recipient-email" className="mt-1 break-all">
+            {request.letter.recipient.email}
+          </p>
+        </div>
       )}
 
       {request.letter.recipient.postalAddress && (

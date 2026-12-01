@@ -19,7 +19,8 @@ const EQUIFAX_LEGAL = 'Equifax Australia Marketing Services Pty Limited'
 const EXPERIAN = 'Experian Australia'
 const EXPERIAN_FORM = 'https://www.experian.com.au/data-and-marketing/consumer-opt-out'
 const EQUIFAX_SOURCE = 'https://www.equifax.com.au/privacy'
-const DRAFT_NOTICE = 'Draft wording, not yet checked against the legislation'
+const WORDING_NOTICE = "The wording was checked against the regulator's published text on 1 December 2026"
+const EQUIFAX_EMAIL = 'customercomplaintsAU@equifax.com'
 const REF_PATTERN = /^RM-[2-9A-HJKMNP-Z]{6}$/
 const REQUEST_URL = /\/requests\/[0-9a-f-]{36}$/
 const FULL_NAME = `${PERSONA.firstName} ${PERSONA.lastName}`
@@ -64,9 +65,9 @@ function long(date: Date): string {
 }
 
 /**
- * The letter exactly as the M1 brief words it, for the post channel. Kept
- * here as its own copy, so the app's template is checked against the brief
- * and not against itself.
+ * The letter as checked against the OAIC's published text of APP 7, for the
+ * email channel (no postal address block). Kept here as its own copy, so the
+ * app's template is checked against it and not against itself.
  */
 function briefLetter(ref: string, date: string): { subject: string; body: string } {
   return {
@@ -76,8 +77,6 @@ function briefLetter(ref: string, date: string): { subject: string; body: string
       '',
       'Privacy Officer',
       EQUIFAX_LEGAL,
-      'GPO Box 13294',
-      'BRISBANE QLD 4001',
       '',
       'Dear Privacy Officer,',
       '',
@@ -92,9 +91,9 @@ function briefLetter(ref: string, date: string): { subject: string; body: string
       '2. Do not use or disclose my personal information for the purpose of facilitating direct marketing by other organisations. Please remove me from any marketing list, data set or audience that you sell, rent, license or otherwise supply.',
       '3. Tell me the source of the personal information you hold about me.',
       '',
-      `Australian Privacy Principle 7.7 requires you to give effect to these requests within a reasonable period and without charge. Please confirm in writing to ${PERSONA.email} once this has been done, and tell me the source of my information.`,
+      `Australian Privacy Principle 7.7 requires you to give effect to requests 1 and 2 within a reasonable period, to tell me your source within a reasonable period unless that is impracticable or unreasonable, and not to charge me for any of this. Please confirm in writing to ${PERSONA.email} once this has been done.`,
       '',
-      'If I have not heard from you within 30 days of the date of this letter, I intend to complain to the Office of the Australian Information Commissioner.',
+      'If I have not heard from you within 30 days of the date of this letter, I will make a formal complaint to you and, if it is not resolved, to the Office of the Australian Information Commissioner.',
       '',
       `Please quote reference ${ref} in your reply.`,
       '',
@@ -230,9 +229,11 @@ test('R9: /brokers shows both registry entries with verification date and source
   await expect(experian).toContainText('takes requests only through its own web form')
 
   await expect(page.getByRole('article')).toHaveCount(2)
-  // No email address is published for either broker, and nothing is called a deletion.
+  // The only email address shown is the one read from Equifax's own privacy
+  // policy, and nothing is called a deletion.
+  await expect(equifax).toContainText(EQUIFAX_EMAIL)
   const text = await page.getByRole('main').innerText()
-  expect(text).not.toMatch(/[\w.+-]+@[\w-]+\.[\w.-]+/)
+  expect(text.match(/[\w.+-]+@[\w-]+\.[\w.-]+/g)).toEqual([EQUIFAX_EMAIL])
   expect(text).not.toMatch(/delet|eras/i)
   await page.screenshot({ path: evidence('R9-brokers-registry.png'), fullPage: true })
 })
@@ -250,9 +251,10 @@ test('R10: the prepared letter to Equifax has the exact wording, the persona, th
   await expect(page.getByLabel('Letter')).toHaveValue(expected.body)
   first.body = expected.body
 
-  await expect(page.getByTestId('draft-wording-notice')).toContainText(DRAFT_NOTICE)
-  await expect(page.getByTestId('draft-wording-notice')).toContainText('This is not legal advice.')
-  await expect(page.getByTestId('postal-address')).toHaveText(/GPO Box 13294\s+BRISBANE QLD 4001/)
+  await expect(page.getByTestId('wording-notice')).toContainText(WORDING_NOTICE)
+  await expect(page.getByTestId('wording-notice')).toContainText('This is not legal advice.')
+  await expect(page.getByTestId('draft-wording-notice')).toHaveCount(0)
+  await expect(page.getByTestId('recipient-email')).toHaveText(EQUIFAX_EMAIL)
   expect(await page.getByRole('main').innerText()).not.toMatch(/delet|eras/i)
 
   await page.screenshot({ path: evidence('R10-letter-preview.png'), fullPage: true })

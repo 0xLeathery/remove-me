@@ -29,7 +29,7 @@ describe('prepareRequest', () => {
     expect(listRequestSummaries()).toHaveLength(0)
   })
 
-  it('drafts the APP 7 letter to Equifax Australia Marketing Services by post', async () => {
+  it('drafts the APP 7 letter to Equifax Australia Marketing Services by email', async () => {
     const profile = await saveMinimalProfile(vault, { ...PERSONA })
     const mailbox = await getContactMailbox(vault, profile.id)
 
@@ -42,7 +42,7 @@ describe('prepareRequest', () => {
       brokerSlug: 'equifax-marketing-au',
       kind: 'stop_marketing',
       legalBasis: 'APP 7',
-      channel: 'post',
+      channel: 'email',
       status: 'draft',
       templateId: 'au-app7',
       templateVersion: 1,
@@ -53,7 +53,6 @@ describe('prepareRequest', () => {
       ref: request!.refToken,
       date: TODAY,
       recipientName: 'Equifax Australia Marketing Services Pty Limited',
-      postalAddress: 'GPO Box 13294\nBRISBANE QLD 4001',
       fullName: 'Zebediah Quartermaine',
       contactEmail: 'zeb.quartermaine@example.test',
       responseDays: 30,
@@ -61,14 +60,14 @@ describe('prepareRequest', () => {
     expect(request?.letter).toEqual({
       recipient: {
         name: 'Equifax Australia Marketing Services Pty Limited',
-        postalAddress: 'Equifax Australia Marketing Services Pty Limited\nGPO Box 13294\nBRISBANE QLD 4001',
+        email: 'customercomplaintsAU@equifax.com',
       },
       subject: expected.subject,
       body: expected.body,
       identifierIds: [mailbox!.id],
       responseDays: 30,
     })
-    expect(request?.letter.body).toContain('1 December 2026\n\nPrivacy Officer\nEquifax Australia Marketing Services Pty Limited\nGPO Box 13294\nBRISBANE QLD 4001\n\nDear Privacy Officer,')
+    expect(request?.letter.body).toContain('1 December 2026\n\nPrivacy Officer\nEquifax Australia Marketing Services Pty Limited\n\nDear Privacy Officer,')
   })
 
   it('gives each request its own reference', async () => {

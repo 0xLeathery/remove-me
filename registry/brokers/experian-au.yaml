@@ -16,4 +16,4 @@ verification:
   status: verified
   last_verified: 2026-12-01
   source_url: https://www.experian.com.au/data-and-marketing/consumer-opt-out
-  method: Read from the company's own site by automated fetch; awaiting a human check.
+  method: Page read in a browser on the company's own site; the list of form fields comes from an automated fetch of the same page.
