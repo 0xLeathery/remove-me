@@ -24,7 +24,7 @@ import { closeDb, deleteDatabaseFiles, getDb, getDbPath } from '../index'
 import { migrate, migrations } from '../migrations'
 import { FULL_PROFILE } from '../repositories/__tests__/helpers'
 import { listProfileDetails } from '../repositories/identifiers'
-import { createProfile, getProfile } from '../repositories/profiles'
+import { createProfile, getFirstProfile } from '../repositories/profiles'
 import { listRequestEvents } from '../repositories/request-events'
 import { getRequest, listRequestSummaries } from '../repositories/requests'
 import { RESTORE_MAX_BYTES, restoreBackup, streamChunks } from '../restore'
@@ -205,7 +205,7 @@ describe('restoreBackup: a good backup', () => {
 
       // It opens with the passphrase it was made under, and everything in it reads back.
       expect(await unlockVault({ passphrase: PASSPHRASE })).not.toBeNull()
-      const restored = await getProfile(handle)
+      const restored = await getFirstProfile(handle)
       expect(restored, `version ${version}`).toMatchObject({
         id: profile.id,
         firstName: PERSONA.firstName,

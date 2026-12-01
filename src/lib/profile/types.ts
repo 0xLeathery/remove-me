@@ -27,6 +27,9 @@ export interface ProfileName {
   lastName: string
 }
 
+/** How many people (profiles) one vault holds at most. */
+export const MAX_PROFILES = 8
+
 /** How many of each detail a profile may hold. */
 export const PROFILE_LIMITS = {
   addresses: 5,

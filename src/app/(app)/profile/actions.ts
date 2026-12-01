@@ -9,7 +9,7 @@ import {
   replacePhones,
 } from '@/lib/db/repositories/identifiers'
 import {
-  getProfile,
+  getFirstProfile,
   updateProfileJurisdiction,
   updateProfileName,
   type Profile,
@@ -45,7 +45,7 @@ async function saveSection<Schema extends z.ZodType>(
   const guard = await requireUnlockedForAction()
   if (!guard.ok) return { ok: false, error: guard.error }
 
-  const profile = await getProfile(guard.vault)
+  const profile = await getFirstProfile(guard.vault)
   if (!profile) return { ok: false, error: 'Set up your profile first.' }
 
   const parsed = schemaFor(profile).safeParse(input)

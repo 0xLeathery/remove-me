@@ -7,7 +7,7 @@ vi.mock('next/cache', async () => (await import('@/test-support/next-mocks')).ca
 import { closeDb, getDb } from '@/lib/db'
 import { addDays, formatLongDate, todayIso } from '@/lib/dates'
 import { MINIMAL_PROFILE, vault } from '@/lib/db/repositories/__tests__/helpers'
-import { createProfile, getProfile, updateProfileName } from '@/lib/db/repositories/profiles'
+import { createProfile, getFirstProfile, updateProfileName } from '@/lib/db/repositories/profiles'
 import { listRequestEvents } from '@/lib/db/repositories/request-events'
 import { getRequest, listRequestSummaries } from '@/lib/db/repositories/requests'
 import { prepareRequest } from '@/lib/requests/prepare'
@@ -327,7 +327,7 @@ describe('updateRecipientAction', () => {
 
 describe('rewriteLetterAction', () => {
   const rename = async () => {
-    const profile = (await getProfile(vault))!
+    const profile = (await getFirstProfile(vault))!
     await updateProfileName(vault, profile.id, { firstName: 'Zeb', lastName: profile.lastName })
   }
   const about = (fields: Record<string, string> = {}) => form({ id: letterId, today: TODAY, ...fields })

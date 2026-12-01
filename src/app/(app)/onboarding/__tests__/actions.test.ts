@@ -7,7 +7,7 @@ vi.mock('next/cache', async () => (await import('@/test-support/next-mocks')).ca
 import { closeDb, getDb } from '@/lib/db'
 import { PERSONA, vault } from '@/lib/db/repositories/__tests__/helpers'
 import { listProfileDetails } from '@/lib/db/repositories/identifiers'
-import { getProfile } from '@/lib/db/repositories/profiles'
+import { getFirstProfile } from '@/lib/db/repositories/profiles'
 import { SESSION_COOKIE } from '@/lib/vault'
 import { createVault, lockVault } from '@/lib/vault/core'
 import { jar, useTestDataDir, type TestDataDir } from '@/test-support/next-mocks'
@@ -46,7 +46,7 @@ describe('createProfileAction', () => {
   it("saves the persona's whole profile in one go, with the mobile in E.164", async () => {
     expect(await createProfileAction(entries)).toEqual({ ok: true })
 
-    const profile = await getProfile(vault)
+    const profile = await getFirstProfile(vault)
     expect(profile).toMatchObject({ firstName: 'Zebediah', lastName: 'Quartermaine', jurisdiction: 'AU-QLD' })
     const details = await listProfileDetails(vault, profile!.id)
     expect(details.phones.map((phone) => phone.value)).toEqual(['+61491570156'])
@@ -96,7 +96,7 @@ describe('createProfileAction', () => {
     expect(await createProfileAction(entries)).toEqual({ ok: true })
     const second = await createProfileAction({ ...entries, name: { ...entries.name, firstName: 'Zeb' } })
     expect(second).toEqual({ ok: false, error: 'A profile already exists. Change it on the Profile page.' })
-    expect(await getProfile(vault)).toMatchObject({ firstName: 'Zebediah' })
+    expect(await getFirstProfile(vault)).toMatchObject({ firstName: 'Zebediah' })
     expect(getDb().all('SELECT id FROM profiles')).toHaveLength(1)
   })
 

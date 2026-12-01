@@ -1,6 +1,6 @@
 import 'server-only'
 import { redirect } from 'next/navigation'
-import { getProfile, type Profile } from '@/lib/db/repositories/profiles'
+import { getFirstProfile, type Profile } from '@/lib/db/repositories/profiles'
 import type { UnlockedVault } from '@/lib/vault'
 
 /**
@@ -11,7 +11,7 @@ import type { UnlockedVault } from '@/lib/vault'
  *   const profile = await requireProfile(vault)
  */
 export async function requireProfile(vault: UnlockedVault): Promise<Profile> {
-  const profile = await getProfile(vault)
+  const profile = await getFirstProfile(vault)
   if (!profile) redirect('/onboarding')
   return profile
 }

@@ -7,7 +7,7 @@ vi.mock('next/cache', async () => (await import('@/test-support/next-mocks')).ca
 import { closeDb } from '@/lib/db'
 import { FULL_PROFILE, MINIMAL_PROFILE, PERSONA, vault } from '@/lib/db/repositories/__tests__/helpers'
 import { listProfileDetails } from '@/lib/db/repositories/identifiers'
-import { createProfile, getProfile } from '@/lib/db/repositories/profiles'
+import { createProfile, getFirstProfile } from '@/lib/db/repositories/profiles'
 import { SESSION_COOKIE } from '@/lib/vault'
 import { createVault, lockVault } from '@/lib/vault/core'
 import { jar, revalidated, useTestDataDir, type TestDataDir } from '@/test-support/next-mocks'
@@ -37,7 +37,7 @@ afterEach(() => {
 })
 
 async function details() {
-  const profile = await getProfile(vault)
+  const profile = await getFirstProfile(vault)
   return listProfileDetails(vault, profile!.id)
 }
 
@@ -57,7 +57,7 @@ describe('profile section actions', () => {
     expect(await saveNameAction({ firstName: 'Zebediah', middleName: ' Orlando ', lastName: 'Quartermaine' })).toEqual({
       ok: true,
     })
-    expect(await getProfile(vault)).toMatchObject({ middleName: 'Orlando' })
+    expect(await getFirstProfile(vault)).toMatchObject({ middleName: 'Orlando' })
     expect(revalidated).toContain('/profile')
 
     expect(await saveNameAction({ firstName: '', middleName: '', lastName: 'Quartermaine' })).toEqual({
@@ -65,15 +65,15 @@ describe('profile section actions', () => {
       error: 'Some entries need another look.',
       fieldErrors: { firstName: 'Enter your first name' },
     })
-    expect(await getProfile(vault)).toMatchObject({ firstName: 'Zebediah' })
+    expect(await getFirstProfile(vault)).toMatchObject({ firstName: 'Zebediah' })
   })
 
   it('saves the state or territory', async () => {
     await createProfile(vault, MINIMAL_PROFILE)
     expect(await saveJurisdictionAction({ country: 'AU', region: 'NSW' })).toEqual({ ok: true })
-    expect(await getProfile(vault)).toMatchObject({ jurisdiction: 'AU-NSW' })
+    expect(await getFirstProfile(vault)).toMatchObject({ jurisdiction: 'AU-NSW' })
     expect((await saveJurisdictionAction({ country: 'AU', region: 'XX' })).ok).toBe(false)
-    expect(await getProfile(vault)).toMatchObject({ jurisdiction: 'AU-NSW' })
+    expect(await getFirstProfile(vault)).toMatchObject({ jurisdiction: 'AU-NSW' })
   })
 
   it('adds a New Zealand address with a free-text region to an M1 profile', async () => {

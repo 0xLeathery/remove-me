@@ -68,6 +68,44 @@ export const PERSONA_SECRETS = [
   PERSONA.address.locality,
 ] as const
 
+/** The second person of the household in tests. */
+export const SECOND_PERSONA = {
+  firstName: 'Marigold',
+  lastName: 'Quartermaine',
+  email: 'marigold.q@example.test',
+  mobile: '0491 570 157',
+  mobileE164: '+61491570157',
+  address: {
+    line1: '7 Wattle Lane',
+    locality: 'Newtown',
+    region: 'NSW',
+    postcode: '2042',
+    country: 'AU',
+    label: 'home',
+  },
+  jurisdiction: 'AU-NSW',
+} as const
+
+/** The second persona's whole profile, as "Add a person" saves it. */
+export const SECOND_PROFILE: NewProfile = {
+  name: { firstName: SECOND_PERSONA.firstName, lastName: SECOND_PERSONA.lastName },
+  jurisdiction: SECOND_PERSONA.jurisdiction,
+  formerNames: [],
+  addresses: [{ ...SECOND_PERSONA.address }],
+  phones: [{ number: SECOND_PERSONA.mobileE164 }],
+  emails: [{ address: SECOND_PERSONA.email, isContact: true }],
+}
+
+/** What is the second persona's alone (the two share a last name). */
+export const SECOND_SECRETS = [
+  SECOND_PERSONA.firstName,
+  SECOND_PERSONA.email,
+  SECOND_PERSONA.mobileE164,
+  '491570157',
+  'Wattle',
+  SECOND_PERSONA.address.locality,
+] as const
+
 export const vault: UnlockedVault = { seal, open: openSealed }
 
 export interface TestVault {

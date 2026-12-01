@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache'
 import { clientToday, todayIso } from '@/lib/dates'
-import { getProfile } from '@/lib/db/repositories/profiles'
+import { getFirstProfile } from '@/lib/db/repositories/profiles'
 import { clearActionDone, markActionDone, type MarkDoneFailure } from '@/lib/one-off-actions'
 import { DEVICE_DATE_MESSAGE } from '@/lib/requests/messages'
 import { requireUnlockedForAction } from '@/lib/vault'
@@ -34,7 +34,7 @@ export async function markOneOffDoneAction(_previous: OneOffState, formData: For
   const guard = await requireUnlockedForAction()
   if (!guard.ok) return { error: guard.error }
 
-  const profile = await getProfile(guard.vault)
+  const profile = await getFirstProfile(guard.vault)
   if (!profile) return { error: MESSAGES.no_profile }
 
   const serverToday = todayIso()
@@ -56,7 +56,7 @@ export async function clearOneOffDoneAction(_previous: OneOffState, formData: Fo
   const guard = await requireUnlockedForAction()
   if (!guard.ok) return { error: guard.error }
 
-  const profile = await getProfile(guard.vault)
+  const profile = await getFirstProfile(guard.vault)
   if (!profile) return { error: MESSAGES.no_profile }
 
   const result = await clearActionDone(guard.vault, profile, text(formData.get('action')))

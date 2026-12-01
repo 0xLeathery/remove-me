@@ -7,7 +7,7 @@
 import 'server-only'
 import { addDays, isIsoDate, oneYearBefore } from '@/lib/dates'
 import { getContactMailbox } from '@/lib/db/repositories/identifiers'
-import { getProfile } from '@/lib/db/repositories/profiles'
+import { getFirstProfile } from '@/lib/db/repositories/profiles'
 import {
   changeRequest,
   createDraftOnce,
@@ -167,7 +167,7 @@ export { requestName } from './name'
  * Where the request goes is read from the registry files in memory.
  */
 export async function prepareRequest(vault: UnlockedVault, input: PrepareInput): Promise<PrepareResult> {
-  const profile = await getProfile(vault)
+  const profile = await getFirstProfile(vault)
   const mailbox = profile ? await getContactMailbox(vault, profile.id) : null
   if (!profile || !mailbox) return { ok: false, reason: 'no_profile' }
 
