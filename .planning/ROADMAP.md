@@ -5,7 +5,7 @@ Each milestone ends with something a real person can do. One milestone at a time
 - [x] **M0** Cut, baseline, honesty
 - [x] **M1** The proving slice
 - [x] **M2** Australia complete
-- [ ] **M3** Tracking, follow-ups, escalation
+- [x] **M3** Tracking, follow-ups, escalation
 - [ ] **M3b** Other countries
 - [ ] **M3c** Household and upkeep
 - [ ] **M4** Ready for strangers
@@ -73,7 +73,9 @@ Scope changed on 2026-12-01: other regimes' letters and rule packs moved out to 
 - Registry: structured form fields, verified and unverified entries, `npm run registry:check` in CI, the 59 US seeds converted and hidden as unverified, and an Australian starter set in which every contact detail is read from the broker's own site.
 - **Done when:** a fake Australian persona gets from clone to a correct ready-to-send request for a verified Australian broker in under ten minutes, by each channel, and an invalid registry file fails CI.
 
-## M3: Tracking, replies, complaints and escalation (in progress; brief: `briefs/M3-tracking-escalation.md`)
+## M3: Tracking, replies, complaints and escalation (done 2026-12-01; brief: `briefs/M3-tracking-escalation.md`, findings: `reviews/M3-findings.md`)
+
+Gaps: a letter hand-edited or sent from a second tab can differ from the record of what it disclosed; the letter editor and the reply form lose anything typed before the page's scripts load; the upload limit for restore lets a local page make the server hold a lot of memory; someone who got in with the recovery key cannot set a new passphrase.
 
 Scope changed on 2026-12-01: the guided web form was done in M2, and additional household profiles, re-check reminders and recording web forms' fields moved to M3c, to keep this wave reviewable.
 
