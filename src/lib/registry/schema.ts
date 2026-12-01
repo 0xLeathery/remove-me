@@ -234,7 +234,12 @@ export const regulatorComplaintSchema = z.strictObject({
 })
 export type RegulatorComplaint = z.infer<typeof regulatorComplaintSchema>
 
-const COMPLAINT_FIELDS = ['complaint_template', 'complaint_response_days', 'complaint_source_url'] as const
+const COMPLAINT_FIELDS = [
+  'complaint_template',
+  'complaint_response_days',
+  'complaint_source_url',
+  'complaint_read_on',
+] as const
 
 export const rulePackSchema = z
   .strictObject({
@@ -253,12 +258,14 @@ export const rulePackSchema = z
     /**
      * A written complaint to the organisation, the step before the
      * regulator: its template, how many days the organisation is given to
-     * answer it, and the regulator's page that gives that time. All three
-     * or none.
+     * answer it, the regulator's page that gives that time and that the
+     * complaint's wording follows, and the day that page was read. All
+     * four or none.
      */
     complaint_template: text.optional(),
     complaint_response_days: z.number().int().positive().optional(),
     complaint_source_url: httpsUrl.optional(),
+    complaint_read_on: isoDate.optional(),
     regulator_complaint: regulatorComplaintSchema.optional(),
     one_off_actions: z
       .array(oneOffActionSchema)

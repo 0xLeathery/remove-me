@@ -8,9 +8,15 @@
  * - `changed`: the person has edited the body. The check said nothing
  *   about their words, so the app stops claiming it.
  *
+ * A complaint to the organisation has its own notice,
+ * `ComplaintWordingNotice`: it is not a request under a provision of the
+ * legislation, so there is no legislative wording to check it against.
+ *
  * No hooks and no server-only imports: the page renders it for a sent
  * letter, the editor renders it again as the person types.
  */
+import { complaintWordingNotice, type ComplaintWordingSource } from '@/lib/requests/wording'
+
 export type WordingNoticeState = 'checked' | 'unchecked' | 'changed'
 
 interface WordingNoticeProps {
@@ -64,6 +70,51 @@ export function WordingNotice({ state, checkedOn, notice, everChecked = true }: 
     <p role="note" data-testid="draft-wording-notice" className={amber}>
       <strong>Draft wording, not yet checked against the legislation.</strong> Read it before you
       send it and change anything that does not fit. {notice}
+    </p>
+  )
+}
+
+interface ComplaintWordingNoticeProps {
+  /** Where the wording comes from, from the rule pack. `null` when the pack does not say. */
+  source: ComplaintWordingSource | null
+  /** True once the body is no longer what the template wrote. */
+  changed: boolean
+}
+
+/**
+ * What the app says above a complaint to the organisation: which published
+ * template the wording follows, with the page it was read from, and that it
+ * is not legal advice. Once the person edits the wording, the usual
+ * "You have changed the wording" notice takes its place.
+ */
+export function ComplaintWordingNotice({ source, changed }: ComplaintWordingNoticeProps) {
+  const link = source && (
+    <>
+      {' '}
+      <a href={source.sourceUrl} target="_blank" rel="noreferrer noopener" className="underline underline-offset-4">
+        The {source.regulator}’s page it was read from
+      </a>{' '}
+      (opens in a new tab).
+    </>
+  )
+
+  if (changed) {
+    return (
+      <p role="note" data-testid="changed-wording-notice" className={amber}>
+        <strong>You have changed the wording.</strong> {complaintWordingNotice(source, true)}
+        {link}
+      </p>
+    )
+  }
+
+  return (
+    <p
+      role="note"
+      data-testid="complaint-wording-notice"
+      className="text-muted-foreground max-w-2xl rounded-lg border p-4 text-sm"
+    >
+      {complaintWordingNotice(source, false)}
+      {link}
     </p>
   )
 }

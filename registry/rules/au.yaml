@@ -3,7 +3,9 @@
 # "reasonable period" under APP 7.7 is generally no more than 30 days.
 #
 # complaint_response_days: the OAIC says to complain to the organisation
-# first, in writing, and to give it at least 30 days (complaint_source_url).
+# first, in writing, and to give it at least 30 days (complaint_source_url,
+# read on complaint_read_on). The same page is where the complaint letter's
+# wording comes from, and the app says so above the complaint.
 #
 # regulator_complaint: if the organisation does not respond within 30 days,
 # or the response does not resolve the complaint, a complaint can be lodged
@@ -28,6 +30,7 @@ notice: This is not legal advice.
 complaint_template: au-complaint
 complaint_response_days: 30
 complaint_source_url: https://www.oaic.gov.au/privacy/privacy-complaints/complain-to-an-organisation-or-agency
+complaint_read_on: 2026-12-01
 regulator_complaint:
   short_name: OAIC
   template: au-oaic-complaint

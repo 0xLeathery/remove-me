@@ -326,6 +326,7 @@ describe('rulePackSchema', () => {
     complaint_template: 'au-complaint',
     complaint_response_days: 30,
     complaint_source_url: 'https://www.oaic.gov.au/privacy/privacy-complaints/complain-to-an-organisation-or-agency',
+    complaint_read_on: '2026-12-01',
   }
   const regulator_complaint = {
     short_name: 'OAIC',
@@ -356,7 +357,13 @@ describe('rulePackSchema', () => {
     expect(rulePackSchema.parse(rules).one_off_actions).toEqual([])
   })
 
-  it('wants the complaint\'s template, response time and source page together or not at all', () => {
+  it('wants the day the complaint\'s source page was read as a date', () => {
+    for (const complaint_read_on of ['1 December 2026', '2026-13-01', '', 20261201]) {
+      expect(rulePackSchema.safeParse({ ...rules, ...complaint, complaint_read_on }).success).toBe(false)
+    }
+  })
+
+  it('wants the complaint\'s template, response time, source page and the day it was read together or not at all', () => {
     for (const missing of Object.keys(complaint)) {
       const partial: Record<string, unknown> = { ...rules, ...complaint }
       delete partial[missing]
@@ -401,6 +408,7 @@ describe('the Australian rule pack as shipped', () => {
       complaint_template: 'au-complaint',
       complaint_response_days: 30,
       complaint_source_url: 'https://www.oaic.gov.au/privacy/privacy-complaints/complain-to-an-organisation-or-agency',
+      complaint_read_on: '2026-12-01',
     })
   })
 

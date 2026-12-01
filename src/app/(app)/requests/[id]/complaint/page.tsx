@@ -5,11 +5,11 @@ import { getRequest } from '@/lib/db/repositories/requests'
 import { brokerName } from '@/lib/registry'
 import { complaintDetails, rulesFor } from '@/lib/requests/complaint'
 import { channelLabel, kindLabel } from '@/lib/requests/labels'
-import { complaintWordingChecked, wordingChanged } from '@/lib/requests/wording'
+import { complaintWordingSource, wordingChanged } from '@/lib/requests/wording'
 import { requireUnlocked } from '@/lib/vault'
 import { LetterEditor } from '../letter-editor'
 import { SentLetter } from '../sent-letter'
-import { WordingNotice } from '../wording-notice'
+import { ComplaintWordingNotice } from '../wording-notice'
 import { DiscardComplaint } from './discard-complaint'
 
 export const metadata = { title: 'Complaint | remove-me' }
@@ -31,8 +31,9 @@ export default async function ComplaintPage({ params }: { params: Promise<{ id: 
   const rules = await rulesFor(vault, request)
   const name = brokerName(request.brokerSlug) ?? request.brokerSlug
   const sent = request.complaintSentAt !== null
-  const checked = complaintWordingChecked(complaint, rules)
-  const checkedOn = rules?.wording_checked_on ? formatLongDate(rules.wording_checked_on) : undefined
+  // Which published template the wording follows. Not a check against the
+  // legislation: a complaint has no legislative wording to check.
+  const wordingSource = complaintWordingSource(complaint, rules)
   const disclosed = await complaintDetails(vault, request)
 
   return (
@@ -126,11 +127,9 @@ export default async function ComplaintPage({ params }: { params: Promise<{ id: 
       {sent ? (
         <>
           <div className="mt-6">
-            <WordingNotice
-              state={wordingChanged(complaint.body, complaint.templateBody) ? 'changed' : checked ? 'checked' : 'unchecked'}
-              checkedOn={checkedOn}
-              notice={rules?.notice}
-              everChecked={checked}
+            <ComplaintWordingNotice
+              source={wordingSource}
+              changed={wordingChanged(complaint.body, complaint.templateBody)}
             />
           </div>
           <SentLetter subject={complaint.subject} body={complaint.body} />
@@ -145,7 +144,7 @@ export default async function ComplaintPage({ params }: { params: Promise<{ id: 
             subject={complaint.subject}
             body={complaint.body}
             templateBody={complaint.templateBody}
-            wording={{ checked, checkedOn, notice: rules?.notice }}
+            wording={{ kind: 'complaint', source: wordingSource }}
             serverToday={todayIso()}
           />
           <DiscardComplaint id={request.id} />

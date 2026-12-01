@@ -267,7 +267,7 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
               subject={request.letter.subject}
               body={request.letter.body}
               templateBody={request.letter.templateBody}
-              wording={{ checked, checkedOn, notice: rules?.notice }}
+              wording={{ kind: 'letter', checked, checkedOn, notice: rules?.notice }}
               serverToday={today}
             />
           ) : (

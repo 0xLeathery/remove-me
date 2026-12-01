@@ -7,7 +7,7 @@ import { Label } from '@/components/ui/label'
 import { noteTyping } from '@/components/vault/activity'
 import { useUnsavedWarning } from '@/components/vault/unsaved-warning'
 import { letterText } from '@/lib/requests/letter-text'
-import { wordingChanged } from '@/lib/requests/wording'
+import { wordingChanged, type ComplaintWordingSource } from '@/lib/requests/wording'
 import { useToday } from '@/lib/use-today'
 import {
   markComplaintSentAction,
@@ -18,7 +18,7 @@ import {
 } from '../actions'
 import { CopyLetterButton } from './copy-letter-button'
 import { MailActions } from './mail-actions'
-import { WordingNotice } from './wording-notice'
+import { ComplaintWordingNotice, WordingNotice } from './wording-notice'
 
 interface LetterEditorProps {
   id: string
@@ -30,8 +30,14 @@ interface LetterEditorProps {
   body: string
   /** The body as the template wrote it. Absent on requests made before it was recorded. */
   templateBody?: string
-  /** What may be said about the wording while the body is still the template's. */
-  wording: { checked: boolean; checkedOn?: string; notice?: string }
+  /**
+   * What may be said about the wording while the body is still the
+   * template's: for a letter, whether it was checked against the regulator's
+   * published text; for a complaint, which published template it follows.
+   */
+  wording:
+    | { kind: 'letter'; checked: boolean; checkedOn?: string; notice?: string }
+    | { kind: 'complaint'; source: ComplaintWordingSource | null }
   /** The server's date, as `YYYY-MM-DD`. Used until the browser's own date is known. */
   serverToday: string
   /**
@@ -109,12 +115,16 @@ export function LetterEditor({
       <input type="hidden" name="today" value={today} />
 
       {/* Follows the text box as it is typed in: one changed word and the claim is withdrawn. */}
-      <WordingNotice
-        state={wordingChanged(body, templateBody) ? 'changed' : wording.checked ? 'checked' : 'unchecked'}
-        checkedOn={wording.checkedOn}
-        notice={wording.notice}
-        everChecked={wording.checked}
-      />
+      {wording.kind === 'complaint' ? (
+        <ComplaintWordingNotice source={wording.source} changed={wordingChanged(body, templateBody)} />
+      ) : (
+        <WordingNotice
+          state={wordingChanged(body, templateBody) ? 'changed' : wording.checked ? 'checked' : 'unchecked'}
+          checkedOn={wording.checkedOn}
+          notice={wording.notice}
+          everChecked={wording.checked}
+        />
+      )}
 
       <div className="space-y-2">
         <Label htmlFor="subject">Subject</Label>

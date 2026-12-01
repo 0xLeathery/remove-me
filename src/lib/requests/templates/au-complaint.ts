@@ -6,9 +6,14 @@
  * The wording is the M3 brief's, word for word. It follows what the OAIC's
  * pages on complaining to an organisation said when they were read on
  * 2026-12-01 (complain to the organisation first, in writing, and give it
- * at least 30 days). Nobody has checked it against the legislation, and it
- * has not been reviewed by a lawyer: `wordingVerified` is false, and the
- * app says so above the letter.
+ * at least 30 days).
+ *
+ * A complaint is not a request under a provision of the legislation, so
+ * there is no legislative wording to check it against: `wordingVerified`
+ * stays false and is not what the page reports. Above the complaint the
+ * app says which published template the wording follows and when that was
+ * read, from the rule pack (`complaintWordingSource` in `../wording.ts`),
+ * and that it is not legal advice. It has not been reviewed by a lawyer.
  *
  * Any change to the wording needs a new `version`, because a complaint
  * records the version that wrote it.

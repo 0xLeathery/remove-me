@@ -1,5 +1,9 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { complaintWordingChecked, wordingChanged, wordingChecked } from '../wording'
+import { parse } from 'yaml'
+import { rulePackSchema } from '@/lib/registry/schema'
+import { complaintWordingNotice, complaintWordingSource, wordingChanged, wordingChecked } from '../wording'
 
 const rules = { wording_verified: true }
 
@@ -25,12 +29,81 @@ describe('wordingChecked', () => {
   })
 })
 
-describe('complaintWordingChecked', () => {
-  it('claims nothing for the complaint: its wording has not been checked against the legislation', () => {
-    expect(complaintWordingChecked({ templateId: 'au-complaint', templateVersion: 1 }, rules)).toBe(false)
-    expect(complaintWordingChecked({ templateId: 'au-complaint', templateVersion: 2 }, rules)).toBe(false)
+describe('complaintWordingSource', () => {
+  const pack = {
+    regulator: 'Office of the Australian Information Commissioner (OAIC)',
+    regulator_complaint: { short_name: 'OAIC' },
+    complaint_source_url: 'https://www.oaic.gov.au/privacy/privacy-complaints/complain-to-an-organisation-or-agency',
+    complaint_read_on: '2026-12-01',
+  }
+
+  const written = { templateId: 'au-complaint', templateVersion: 1 }
+
+  it('takes the regulator, its page and the day it was read from the rule pack', () => {
+    expect(complaintWordingSource(written, pack)).toEqual({
+      regulator: 'OAIC',
+      sourceUrl: 'https://www.oaic.gov.au/privacy/privacy-complaints/complain-to-an-organisation-or-agency',
+      readOn: '2026-12-01',
+    })
+  })
+
+  it('uses the regulator\'s full name when the pack gives no short one', () => {
+    expect(complaintWordingSource(written, { ...pack, regulator_complaint: undefined })?.regulator).toBe(pack.regulator)
+  })
+
+  it('claims nothing without a page and a day it was read', () => {
+    expect(complaintWordingSource(written, null)).toBeNull()
+    expect(complaintWordingSource(written, { ...pack, complaint_source_url: undefined })).toBeNull()
+    expect(complaintWordingSource(written, { ...pack, complaint_read_on: undefined })).toBeNull()
+  })
+
+  it('claims nothing for a complaint written by a version of the template this app does not carry', () => {
+    expect(complaintWordingSource({ templateId: 'au-complaint', templateVersion: 2 }, pack)).toBeNull()
+    expect(complaintWordingSource({ templateId: 'gone', templateVersion: 1 }, pack)).toBeNull()
     // A letter template is not a complaint template.
-    expect(complaintWordingChecked({ templateId: 'au-app7', templateVersion: 1 }, rules)).toBe(false)
+    expect(complaintWordingSource({ templateId: 'au-app7', templateVersion: 1 }, pack)).toBeNull()
+  })
+
+  it('is what the shipped Australian rule pack gives', () => {
+    const shipped = rulePackSchema.parse(parse(readFileSync(join(process.cwd(), 'registry', 'rules', 'au.yaml'), 'utf8')))
+    expect(complaintWordingSource(written, shipped)).toEqual({
+      regulator: 'OAIC',
+      sourceUrl: 'https://www.oaic.gov.au/privacy/privacy-complaints/complain-to-an-organisation-or-agency',
+      readOn: '2026-12-01',
+    })
+  })
+})
+
+describe('complaintWordingNotice', () => {
+  const source = {
+    regulator: 'OAIC',
+    sourceUrl: 'https://www.oaic.gov.au/privacy/privacy-complaints/complain-to-an-organisation-or-agency',
+    readOn: '2026-12-01',
+  }
+
+  it('says where the complaint\'s wording comes from, and that it is not legal advice', () => {
+    expect(complaintWordingNotice(source, false)).toBe(
+      'This wording follows the complaint template the OAIC publishes (read on 1 December 2026). It is not legal advice.'
+    )
+  })
+
+  it('does not speak of a check against the legislation: a complaint has no legislative wording to check', () => {
+    for (const changed of [false, true]) {
+      for (const given of [source, null]) {
+        expect(complaintWordingNotice(given, changed)).not.toMatch(/legislation|checked|draft wording/i)
+        expect(complaintWordingNotice(given, changed)).toMatch(/It is not legal advice\.$/)
+      }
+    }
+  })
+
+  it('stops claiming the regulator\'s template for wording the person has changed', () => {
+    const changed = complaintWordingNotice(source, true)
+    expect(changed).toMatch(/as this app wrote it, not your changes/)
+    expect(changed).not.toMatch(/^This wording follows/)
+  })
+
+  it('claims no template when the rule pack names none', () => {
+    expect(complaintWordingNotice(null, false)).toBe('Read this complaint through before you send it. It is not legal advice.')
   })
 })
 
