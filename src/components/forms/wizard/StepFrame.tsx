@@ -57,7 +57,18 @@ export function StepFrame<Values extends FieldValues>({
               noteTyping()
             }}
           >
-            {children}
+            {/*
+              Off until the page's scripts have loaded, like the button
+              below. These boxes are filled in by script: what is typed
+              into one before the script runs is unknown to it, and it
+              writes its own empty value back over the entry (a name typed
+              the instant the wizard appeared was lost that way). Only the
+              first step is ever in the server's HTML; later steps are
+              drawn by the script and are on from the start.
+            */}
+            <fieldset disabled={!hydrated} className="min-w-0 space-y-6">
+              {children}
+            </fieldset>
             <div className="flex justify-between pt-2">
               {onBack ? (
                 <Button type="button" variant="outline" onClick={() => onBack(form.getValues())}>
