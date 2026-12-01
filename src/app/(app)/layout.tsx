@@ -7,6 +7,7 @@ const navigation = [
   { href: '/dashboard', label: 'Dashboard' },
   { href: '/brokers', label: 'Brokers' },
   { href: '/requests', label: 'Requests' },
+  { href: '/other-actions', label: 'Other actions' },
   { href: '/profile', label: 'Profile' },
   { href: '/settings', label: 'Settings' },
 ]

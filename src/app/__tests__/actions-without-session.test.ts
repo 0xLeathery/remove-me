@@ -20,6 +20,7 @@ vi.mock('next/cache', async () => (await import('@/test-support/next-mocks')).ca
 import * as appActions from '@/app/(app)/actions'
 import * as brokerActions from '@/app/(app)/brokers/actions'
 import * as onboardingActions from '@/app/(app)/onboarding/actions'
+import * as otherActions from '@/app/(app)/other-actions/actions'
 import * as profileActions from '@/app/(app)/profile/actions'
 import * as requestActions from '@/app/(app)/requests/actions'
 import * as settingsActions from '@/app/(app)/settings/actions'
@@ -28,6 +29,7 @@ import * as unlockActions from '@/app/unlock/actions'
 import { addDays, todayIso } from '@/lib/dates'
 import { closeDb, getDb, getDbPath } from '@/lib/db'
 import { FULL_PROFILE, PERSONA, vault } from '@/lib/db/repositories/__tests__/helpers'
+import { setActionDone } from '@/lib/db/repositories/one-off-actions'
 import { createProfile } from '@/lib/db/repositories/profiles'
 import { changeRequest, getRequest } from '@/lib/db/repositories/requests'
 import { listBrokers } from '@/lib/registry'
@@ -69,6 +71,14 @@ const ACTIONS: Record<string, () => Promise<unknown>> = {
       phones: [],
       emails: [{ address: 'changed@example.test', isContact: true }],
     }),
+  'other-actions/markOneOffDoneAction': () =>
+    otherActions.markOneOffDoneAction(
+      {},
+      form({ action: 'do-not-call-register', date: addDays(todayIso(), -3), today: todayIso() })
+    ),
+  // The action is marked as done in `beforeEach`, so a call let through would take the mark off.
+  'other-actions/clearOneOffDoneAction': () =>
+    otherActions.clearOneOffDoneAction({}, form({ action: 'do-not-call-register' })),
   'profile/saveNameAction': () => profileActions.saveNameAction(name),
   'profile/saveJurisdictionAction': () => profileActions.saveJurisdictionAction({ country: 'AU', region: 'NSW' }),
   'profile/saveAddressesAction': () => profileActions.saveAddressesAction([address]),
@@ -142,7 +152,8 @@ beforeEach(async () => {
   sessionToken = (
     await createVault('correct horse battery staple', { kdfParams: { N: 2 ** 14, r: 8, p: 1 } })
   ).sessionToken
-  await createProfile(vault, FULL_PROFILE)
+  const profile = await createProfile(vault, FULL_PROFILE)
+  await setActionDone(vault, profile.id, 'do-not-call-register', addDays(todayIso(), -10))
   listBrokers()
   const prepare = async (brokerSlug: string, channel: string, kind = 'stop_marketing') => {
     const prepared = await prepareRequest(vault, { brokerSlug, kind, channel, today: todayIso() })
@@ -225,6 +236,7 @@ describe('the list above', () => {
       app: appActions,
       brokers: brokerActions,
       onboarding: onboardingActions,
+      'other-actions': otherActions,
       profile: profileActions,
       requests: requestActions,
       settings: settingsActions,
@@ -256,6 +268,7 @@ describe('the list above', () => {
         '(app)/actions.ts',
         '(app)/brokers/actions.ts',
         '(app)/onboarding/actions.ts',
+        '(app)/other-actions/actions.ts',
         '(app)/profile/actions.ts',
         '(app)/requests/actions.ts',
         '(app)/settings/actions.ts',
