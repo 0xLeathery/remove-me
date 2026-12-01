@@ -61,7 +61,7 @@ Gap: in Docker only the image build, the non-root user and a 200 from `/setup` a
 
 ## M2: Australia complete (done 2026-12-01; brief: `briefs/M2-australia-complete.md`, findings: `reviews/M2-findings.md`)
 
-Gaps: no web form's fields are recorded except Experian's, and nobody has checked that each broker's form has an option for access or correction; three of the thirteen entries (Lusha, Quantium, ZoomInfo) are written to at a general privacy contact rather than a stated request address; no real mail app has opened the link or the `.eml` file; Docker is proven only as far as CI goes.
+Gaps: no web form's fields are recorded except Experian's, and nobody has checked that each broker's form has an option for access or correction; three of the thirteen entries (Lusha, Quantium, ZoomInfo) are written to at a general privacy contact rather than a stated request address; no real mail app has opened the link or the `.eml` file; in Docker, CI proves the image, the non-root user and `/healthz` (database and registry), not the full slice.
 
 Scope changed on 2026-12-01: other regimes' letters and rule packs moved out to M3b, and a minimal guided web-form flow moved in from M3, because most Australian brokers take requests only through a form.
 
