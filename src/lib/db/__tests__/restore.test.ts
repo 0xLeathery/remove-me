@@ -16,10 +16,17 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { listBrokers } from '@/lib/registry'
+import { markSent, prepareRequest } from '@/lib/requests/prepare'
 import { createVault, lockVault, openSealed, seal, unlockVault, vaultExists } from '@/lib/vault/core'
 import { openBackup } from '../backup'
 import { closeDb, deleteDatabaseFiles, getDb, getDbPath } from '../index'
 import { migrate, migrations } from '../migrations'
+import { FULL_PROFILE } from '../repositories/__tests__/helpers'
+import { listProfileDetails } from '../repositories/identifiers'
+import { createProfile, getProfile } from '../repositories/profiles'
+import { listRequestEvents } from '../repositories/request-events'
+import { getRequest, listRequestSummaries } from '../repositories/requests'
 import { RESTORE_MAX_BYTES, restoreBackup, streamChunks } from '../restore'
 
 const PASSPHRASE = 'correct horse battery staple'
@@ -136,6 +143,97 @@ describe('restoreBackup: a good backup', () => {
       expect(await restoreBackup(upload(readFileSync(path))), `version ${version}`).toEqual({ ok: true })
       expect(getDb().get('PRAGMA user_version')).toEqual({ user_version: migrations.length })
       expect(await unlockVault({ passphrase: PASSPHRASE })).not.toBeNull()
+
+      lockVault()
+      deleteDatabaseFiles()
+    }
+  })
+
+  it('restores a backup of version 1 and of version 2 that holds a profile and a request, and migrates it with every value intact', async () => {
+    // A vault as the app makes it today: the persona's whole profile and a request recorded as sent.
+    await createVault(PASSPHRASE, FAST)
+    const handle = { seal, open: openSealed }
+    const profile = await createProfile(handle, FULL_PROFILE)
+    listBrokers()
+    const prepared = await prepareRequest(handle, {
+      brokerSlug: 'equifax-marketing-au',
+      kind: 'stop_marketing',
+      channel: 'email',
+      identifierIds: (await listProfileDetails(handle, profile.id)).addresses.map((address) => address.id),
+      today: '2026-11-01',
+    })
+    if (!prepared.ok) throw new Error(prepared.reason)
+    const sent = await markSent(handle, prepared.id, { sentDate: '2026-11-01' }, { today: '2026-11-01', serverToday: '2026-11-01' })
+    expect(sent).toEqual({ ok: true })
+    const before = {
+      details: await listProfileDetails(handle, profile.id),
+      request: await getRequest(handle, prepared.id),
+      events: await listRequestEvents(handle, prepared.id),
+    }
+    expect(before.request?.letter.body).toContain('12 Banksia Street')
+    const chunks: Uint8Array[] = []
+    for await (const chunk of streamChunks(openBackup().stream)) chunks.push(chunk)
+    writeFileSync(join(scratch, 'current.db'), Buffer.concat(chunks))
+    lockVault()
+    deleteDatabaseFiles()
+
+    const TABLES = ['vault_meta', 'profiles', 'identifiers', 'brokers', 'requests', 'request_events', 'settings']
+    for (let version = 1; version < migrations.length; version += 1) {
+      // The same rows in a file as that version of the app wrote it: only the columns it had.
+      const path = join(scratch, `full-v${version}.db`)
+      const old = new DatabaseSync(path)
+      migrate(old, migrations.slice(0, version))
+      old.exec(`ATTACH DATABASE '${join(scratch, 'current.db')}' AS current`)
+      for (const table of TABLES) {
+        const columns = (old.prepare(`PRAGMA main.table_info(${table})`).all() as { name: string }[]).map((column) => column.name)
+        old.exec(`INSERT INTO main.${table} (${columns.join(', ')}) SELECT ${columns.join(', ')} FROM current.${table}`)
+      }
+      old.exec('DETACH DATABASE current')
+      const had = {
+        version: old.prepare('PRAGMA user_version').get()?.user_version,
+        identifierColumns: (old.prepare('PRAGMA table_info(identifiers)').all() as { name: string }[]).map((c) => c.name),
+        requestColumns: (old.prepare('PRAGMA table_info(requests)').all() as { name: string }[]).map((c) => c.name),
+      }
+      old.close()
+      expect(had.version, `version ${version}`).toBe(version)
+      expect(had.requestColumns).not.toContain('complaint_sent_at')
+      if (version === 1) expect(had.identifierColumns).not.toContain('position')
+
+      expect(await restoreBackup(upload(readFileSync(path))), `version ${version}`).toEqual({ ok: true })
+      expect(getDb().get('PRAGMA user_version')).toEqual({ user_version: migrations.length })
+      expect(getDb().get('PRAGMA integrity_check')).toEqual({ integrity_check: 'ok' })
+
+      // It opens with the passphrase it was made under, and everything in it reads back.
+      expect(await unlockVault({ passphrase: PASSPHRASE })).not.toBeNull()
+      const restored = await getProfile(handle)
+      expect(restored, `version ${version}`).toMatchObject({
+        id: profile.id,
+        firstName: PERSONA.firstName,
+        lastName: PERSONA.lastName,
+        jurisdiction: 'AU-QLD',
+      })
+      const details = await listProfileDetails(handle, profile.id)
+      const values = (list: { id: string; value: string }[]) => list.map(({ id, value }) => ({ id, value }))
+      for (const group of ['formerNames', 'addresses', 'phones', 'emails'] as const) {
+        expect(values(details[group]), `version ${version} ${group}`).toEqual(values(before.details[group]))
+      }
+      expect(details.emails.find((email) => email.isContactMailbox)?.value).toBe('zeb.quartermaine@example.test')
+
+      const request = await getRequest(handle, prepared.id)
+      expect(request, `version ${version}`).toMatchObject({
+        status: 'sent',
+        sentAt: '2026-11-01',
+        dueAt: '2026-12-01',
+        refToken: before.request?.refToken,
+        // The columns this version did not have are there now, and empty.
+        complaintSentAt: null,
+        complaintDueAt: null,
+      })
+      expect(request?.letter).toEqual(before.request?.letter)
+      expect((await listRequestEvents(handle, prepared.id)).map((event) => [event.type, event.occurredAt])).toEqual(
+        before.events.map((event) => [event.type, event.occurredAt])
+      )
+      expect(listRequestSummaries()).toHaveLength(1)
 
       lockVault()
       deleteDatabaseFiles()
