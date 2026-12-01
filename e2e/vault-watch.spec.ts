@@ -13,24 +13,19 @@
 import { writeFileSync } from 'node:fs'
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import { PERSONA, evidence, startApp, type AppServer } from './support/app'
-import { completeOnboarding, setUpVault } from './support/flows'
+import { completeOnboarding, prepareRequest, setUpVault } from './support/flows'
 
 test.describe.configure({ mode: 'serial' })
 
 const EQUIFAX = 'Equifax Australia Marketing Services'
-const REQUEST_URL = /\/requests\/[0-9a-f-]{36}$/
 const STATUS = '**/vault/status'
 const MARK = ' PS: an edit that has not been saved.'
 const UNSAVED_QUESTION = 'You have entries that are not saved. Leave this page and lose them?'
 
 async function prepareLetter(page: Page): Promise<string> {
-  await page.goto('/brokers')
-  await expect(async () => {
-    await page.getByRole('button', { name: `Prepare request for ${EQUIFAX}` }).click({ timeout: 2000 })
-    await expect(page).toHaveURL(REQUEST_URL, { timeout: 5000 })
-  }).toPass()
+  const url = await prepareRequest(page, EQUIFAX)
   await expect(page.getByLabel('Letter')).toHaveValue(new RegExp(PERSONA.lastName))
-  return page.url()
+  return url
 }
 
 /** Makes the watch check now, as it does when the tab comes back to the front. */

@@ -11,7 +11,7 @@
  * spare port. Only the fake persona below may be typed into it.
  */
 import { spawn, type ChildProcess } from 'node:child_process'
-import { createWriteStream, mkdtempSync, rmSync } from 'node:fs'
+import { copyFileSync, createWriteStream, existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -44,6 +44,43 @@ export const PERSONA = {
 } as const
 
 export const PASSPHRASE = 'quokka harbour lantern 42'
+
+/** The registry the built server reads (it runs from `.next/standalone`). */
+const BUILT_BROKERS = join(REPO_ROOT, '.next', 'standalone', 'registry', 'brokers')
+const SHIPPED_BROKERS = join(REPO_ROOT, 'registry', 'brokers')
+const FIXTURE_BROKERS = join(REPO_ROOT, 'test-fixtures', 'registry', 'brokers')
+
+/**
+ * The made-up broker of `test-fixtures/registry/`: not a real company, with
+ * names and addresses reserved for examples. It is the only entry that
+ * honours a correction, offers email and post, has a postal address
+ * outside Australia and a web form whose fields are not recorded.
+ */
+export const FIXTURE_BROKER = {
+  slug: 'example-data-au',
+  name: 'Example Data Co',
+  legalName: 'Example Data Pty Ltd',
+  email: 'privacy@example.test',
+  formUrl: 'https://example.test/privacy/opt-out',
+} as const
+
+/**
+ * Takes out of the built registry anything the repository's `registry/`
+ * does not hold: a fixture left behind by a run that was killed.
+ */
+export function removeFixtureBrokers(): void {
+  if (!existsSync(BUILT_BROKERS)) return
+  const shipped = new Set(readdirSync(SHIPPED_BROKERS))
+  for (const name of readdirSync(BUILT_BROKERS)) {
+    if (!shipped.has(name)) rmSync(join(BUILT_BROKERS, name), { force: true })
+  }
+}
+
+function addFixtureBrokers(): void {
+  for (const name of readdirSync(FIXTURE_BROKERS)) {
+    copyFileSync(join(FIXTURE_BROKERS, name), join(BUILT_BROKERS, name))
+  }
+}
 
 export interface RawResponse {
   status: number
@@ -99,6 +136,12 @@ export interface StartOptions {
    * data directory is then `data` inside that directory.
    */
   unconfiguredDataDir?: boolean
+  /**
+   * Also serve the made-up broker of `test-fixtures/registry/`
+   * (`FIXTURE_BROKER`). Its file is copied into the built registry for as
+   * long as this server runs and taken out again by `stop()`.
+   */
+  fixtureBrokers?: boolean
 }
 
 function probe(): Promise<number | null> {
@@ -123,6 +166,10 @@ export async function startApp(options: StartOptions): Promise<AppServer> {
     if ((await probe()) !== null) {
       throw new Error(`Port ${PORT} is already in use. Stop whatever is listening there, or set E2E_PORT.`)
     }
+
+    // The registry is read once, when the server first needs it.
+    removeFixtureBrokers()
+    if (options.fixtureBrokers) addFixtureBrokers()
 
     // Start from the caller's environment minus anything that changes the
     // app's behaviour, so a developer's shell cannot alter the results.
@@ -189,6 +236,7 @@ export async function startApp(options: StartOptions): Promise<AppServer> {
     },
     async stop() {
       await halt()
+      removeFixtureBrokers()
       rmSync(base, { recursive: true, force: true })
     },
   }

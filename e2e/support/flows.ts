@@ -83,3 +83,48 @@ export async function completeOnboarding(page: Page, detail: 'minimal' | 'full' 
   await page.getByRole('button', { name: 'Save profile' }).click()
   await expect(page).toHaveURL(/\/dashboard$/)
 }
+
+export const REQUEST_URL = /\/requests\/[0-9a-f-]{36}$/
+
+export interface PrepareChoices {
+  /** The start of the kind's label, for example `Give access`. Default: the first kind offered. */
+  kind?: string | RegExp
+  /** The start of the channel's label, for example `By post`. Default: the first channel offered. */
+  channel?: string | RegExp
+  /** Details to tick, by the text shown beside the box (an address line, an email address). */
+  disclose?: string[]
+  /** For a correction: what is wrong and what it should say. */
+  correction?: string
+}
+
+/**
+ * Opens the short form before a request ("Prepare request" on the Brokers
+ * page) for one broker, and waits until it can be used.
+ */
+export async function openPrepareForm(page: Page, brokerName: string): Promise<void> {
+  await page.goto('/brokers')
+  await page.getByRole('link', { name: `Prepare request for ${brokerName}` }).click()
+  await expect(page.getByRole('heading', { name: `Prepare a request to ${brokerName}` })).toBeVisible()
+  // The button is off until the page's scripts have loaded.
+  await expect(page.getByRole('button', { name: /^(Prepare request|Open the draft)$/ })).toBeEnabled()
+}
+
+/**
+ * Prepares a request through the form and waits for its page.
+ *
+ * @returns the address of the request's page
+ */
+export async function prepareRequest(page: Page, brokerName: string, choices: PrepareChoices = {}): Promise<string> {
+  await openPrepareForm(page, brokerName)
+  if (choices.kind) await page.getByRole('radio', { name: choices.kind }).check()
+  if (choices.channel) await page.getByRole('radio', { name: choices.channel }).check()
+  for (const detail of choices.disclose ?? []) {
+    await page.getByRole('checkbox', { name: detail }).check()
+  }
+  if (choices.correction !== undefined) {
+    await page.getByLabel('What is wrong, and what it should say').fill(choices.correction)
+  }
+  await page.getByRole('button', { name: /^(Prepare request|Open the draft)$/ }).click()
+  await expect(page).toHaveURL(REQUEST_URL)
+  return page.url()
+}

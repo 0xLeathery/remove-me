@@ -16,12 +16,11 @@
  */
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test'
 import { BASE_URL, PASSPHRASE, PERSONA, evidence, startApp, type AppServer } from './support/app'
-import { completeOnboarding, setUpVault } from './support/flows'
+import { REQUEST_URL, completeOnboarding, prepareRequest, setUpVault } from './support/flows'
 
 const IDLE_SECONDS = 4
 const IDLE_MS = IDLE_SECONDS * 1000
 const EQUIFAX = 'Equifax Australia Marketing Services'
-const REQUEST_URL = /\/requests\/[0-9a-f-]{36}$/
 const UNLOCK_URL = /\/unlock$/
 const SECRETS = [PERSONA.firstName, PERSONA.lastName, PERSONA.email]
 const STATUS_PATH = '/vault/status'
@@ -48,10 +47,7 @@ test.beforeAll(async ({ browser }) => {
     await setUpVault(page)
     await completeOnboarding(page)
 
-    await page.goto('/brokers')
-    await page.waitForLoadState('networkidle')
-    await page.getByRole('button', { name: `Prepare request for ${EQUIFAX}` }).click()
-    await expect(page).toHaveURL(REQUEST_URL)
+    await prepareRequest(page, EQUIFAX)
   } finally {
     await context.close()
   }

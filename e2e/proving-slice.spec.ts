@@ -11,7 +11,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import { PASSPHRASE, PERSONA, evidence, startApp, type AppServer } from './support/app'
-import { completeOnboarding, setUpVault } from './support/flows'
+import { completeOnboarding, prepareRequest, setUpVault } from './support/flows'
 
 test.describe.configure({ mode: 'serial' })
 
@@ -23,7 +23,6 @@ const EQUIFAX_SOURCE = 'https://www.equifax.com.au/privacy'
 const WORDING_NOTICE = "The wording was checked against the regulator's published text on 1 December 2026"
 const EQUIFAX_EMAIL = 'customercomplaintsAU@equifax.com'
 const REF_PATTERN = /^RM-[2-9A-HJKMNP-Z]{6}$/
-const REQUEST_URL = /\/requests\/[0-9a-f-]{36}$/
 const FULL_NAME = `${PERSONA.firstName} ${PERSONA.lastName}`
 const SECRETS = [PERSONA.firstName, PERSONA.lastName, PERSONA.email]
 
@@ -144,13 +143,10 @@ async function unlock() {
   await expect(page).toHaveURL(/\/dashboard$/)
 }
 
+/** The stop-marketing letter by email, with only the name and the contact email: the form's defaults. */
 async function prepareEquifaxRequest() {
-  await page.goto('/brokers')
-  await expect(async () => {
-    await page.getByRole('button', { name: `Prepare request for ${EQUIFAX}` }).click({ timeout: 2000 })
-    await expect(page).toHaveURL(REQUEST_URL, { timeout: 5000 })
-  }).toPass()
-  await expect(page.getByRole('heading', { name: `Request to ${EQUIFAX}` })).toBeVisible()
+  await prepareRequest(page, EQUIFAX)
+  await expect(page.getByRole('heading', { name: `Request to ${EQUIFAX}`, exact: true })).toBeVisible()
 }
 
 test('set up the vault for the slice', async () => {
@@ -195,7 +191,7 @@ test('R8: the profile is saved for the persona and shown again after reload', as
   expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0)
 })
 
-test('R9: /brokers shows both registry entries with verification date and source link', async () => {
+test('R9: /brokers shows both verified registry entries with verification date and source link', async () => {
   await page.goto('/brokers')
   const verified = `Last verified ${long(new Date(2026, 11, 1))}`
 
@@ -206,7 +202,10 @@ test('R9: /brokers shows both registry entries with verification date and source
   await expect(equifax).toContainText('GPO Box 13294')
   await expect(equifax).toContainText('BRISBANE QLD 4001')
   await expect(equifax).toContainText('This covers marketing data only.')
-  await expect(equifax.getByRole('button', { name: `Prepare request for ${EQUIFAX}` })).toBeVisible()
+  await expect(equifax.getByRole('link', { name: `Prepare request for ${EQUIFAX}` })).toHaveAttribute(
+    'href',
+    '/brokers/equifax-marketing-au/prepare'
+  )
 
   const experian = page.getByRole('article', { name: EXPERIAN })
   await expect(experian).toBeVisible()
@@ -217,10 +216,14 @@ test('R9: /brokers shows both registry entries with verification date and source
   }
   await expect(experian.getByRole('link', { name: EXPERIAN_FORM })).toHaveCount(2) // the form and the source
   await expect(experian).toContainText('This opt-out covers marketing data only.')
-  // Web form only: no letter is offered for it in M1.
-  await expect(experian.getByRole('button')).toHaveCount(0)
-  await expect(experian).toContainText('takes requests only through its own web form')
+  // Web form only: a guided request is offered for it (checked in requests.spec.ts), never a letter.
+  await expect(experian.getByRole('link', { name: `Prepare request for ${EXPERIAN}` })).toHaveAttribute(
+    'href',
+    '/brokers/experian-au/prepare'
+  )
+  await expect(experian).toContainText('The form asks for: Email (required), Secondary Email Address, First Name')
 
+  // The unverified entries of the old US list are not among them (requests.spec.ts opens that list).
   await expect(page.getByRole('article')).toHaveCount(2)
   // The only email address shown is the one read from Equifax's own privacy
   // policy, and nothing is called a deletion.
@@ -313,6 +316,14 @@ test('R12: "I\'ve sent it" shows the request as sent and due in 30 days; sent 31
     await page.getByRole('button', { name: 'I’ve sent it' }).click({ timeout: 2000 })
     await expect(page.getByRole('alert').filter({ hasText: 'The sent date cannot be in the future.' })).toBeVisible({ timeout: 3000 })
   }).toPass()
+  await expect(page).toHaveURL(second.url)
+
+  // So is one more than a year back.
+  await page.getByLabel('Date sent').fill(iso(day(-400)))
+  await page.getByRole('button', { name: 'I’ve sent it' }).click()
+  await expect(
+    page.getByRole('alert').filter({ hasText: 'The sent date cannot be more than a year ago.' })
+  ).toBeVisible()
   await expect(page).toHaveURL(second.url)
 
   await page.getByLabel('Date sent').fill(iso(day(-31)))
