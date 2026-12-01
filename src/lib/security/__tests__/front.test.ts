@@ -419,7 +419,25 @@ describe('frontListener on a real connection', () => {
     expect(running.sockets[0].bytesRead).toBeLessThan(1024 * 1024)
   })
 
-  it('stops a body that gives no length at the cap: the app gets no byte past it and the sender gets 413', async () => {
+  it('holds a body that gives no length until it has ended, and refuses one over the cap without the app ever seeing it', async () => {
+    let called = 0
+    running = await serve(() => {
+      called += 1
+    })
+    const result = await exchange(
+      running.port,
+      POST_HEAD('/unlock', ['Origin: http://127.0.0.1:3000', 'Transfer-Encoding: chunked']),
+      chunked(8)
+    )
+    expect(result.received).toMatch(/^HTTP\/1\.1 413 Content Too Large\r\n/)
+    expect(result.received).toMatch(/content-security-policy:/i)
+    // The framework is never handed the request, so it has nothing to read, wait for or report as aborted.
+    expect(called).toBe(0)
+    // It did not go on reading to throw the rest away.
+    expect(running.sockets[0].bytesRead).toBeLessThan(ORDINARY_MAX_BYTES + 1024 * 1024)
+  })
+
+  it('streams a restore that gives no length to the app, and stops it at its own cap: the app gets no byte past it', async () => {
     let got = 0
     let ended = false
     let aborted = false
@@ -430,17 +448,15 @@ describe('frontListener on a real connection', () => {
     })
     const result = await exchange(
       running.port,
-      POST_HEAD('/unlock', ['Origin: http://127.0.0.1:3000', 'Transfer-Encoding: chunked']),
-      chunked(8)
+      POST_HEAD('/setup/restore', ['Origin: http://127.0.0.1:3000', 'Transfer-Encoding: chunked']),
+      chunked(RESTORE_MAX_BYTES / (1024 * 1024) + 2)
     )
     expect(result.received).toMatch(/^HTTP\/1\.1 413 Content Too Large\r\n/)
-    expect(got).toBeLessThanOrEqual(ORDINARY_MAX_BYTES)
-    expect(got).toBeGreaterThan(ORDINARY_MAX_BYTES - 128 * 1024)
-    // The app sees what it sees when any client goes away part-way: the request is aborted, never ended.
+    expect(got).toBeLessThanOrEqual(RESTORE_MAX_BYTES)
+    expect(got).toBeGreaterThan(RESTORE_MAX_BYTES - 128 * 1024)
+    // The restore address sees what it sees when any client goes away part-way, and handles that itself.
     await vi.waitFor(() => expect(aborted).toBe(true))
     expect(ended).toBe(false)
-    // It did not go on reading to throw the rest away.
-    expect(running.sockets[0].bytesRead).toBeLessThan(ORDINARY_MAX_BYTES + 1024 * 1024)
   })
 
   it('lets a body that gives no length through whole when it is within the cap', async () => {

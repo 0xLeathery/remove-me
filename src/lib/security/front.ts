@@ -11,7 +11,9 @@
  *   before the guard inside the app runs, and without the headers);
  * - the size of the body: a declared length over the cap for the address
  *   is refused, and a body that gives no length is counted as it arrives
- *   and stopped at the same cap.
+ *   and stopped at the same cap (held until it has ended, for every
+ *   address but the restore address, so the framework never sees one that
+ *   is refused).
  *
  * A request that passes is handed to the framework as it came: the same
  * request object, so its Host, method, path, headers and body are exactly
@@ -265,6 +267,47 @@ export function capBody(request: IncomingMessage, maxBytes: number, overflow: ()
   }
 }
 
+/**
+ * Holds a body that gives no length until it has ended, counting it, and
+ * only then hands the request on (`ready`): the reader then gets every
+ * byte as it came. A body that goes over `maxBytes` is never handed on:
+ * `overflow` is called once, and nothing more is read.
+ *
+ * For every address but the restore address, whose cap is 50 MB and which
+ * writes its upload to disk as it arrives (`capBody`). Here the cap is 1 MB,
+ * so at most that is held. The framework is given the request only once it
+ * is whole, so a body refused at the cap is one it never saw: it has
+ * nothing to read, wait for, or report as aborted when the connection is
+ * closed.
+ */
+export function holdBody(request: IncomingMessage, maxBytes: number, overflow: () => void, ready: () => void): void {
+  const push = request.push
+  const held: unknown[] = []
+  let received = 0
+  let over = false
+  request.push = function holdingPush(this: IncomingMessage, chunk: unknown, encoding?: BufferEncoding): boolean {
+    if (over) return false
+    if (chunk === null || chunk === undefined) {
+      // The whole body is here and within the cap: give it to the reader as it came.
+      request.push = push
+      for (const piece of held) push.call(this, piece, encoding)
+      push.call(this, chunk, encoding)
+      ready()
+      return false
+    }
+    received += typeof chunk === 'string' ? Buffer.byteLength(chunk, encoding) : (chunk as Uint8Array).byteLength
+    if (received > maxBytes) {
+      over = true
+      held.length = 0
+      request._read = () => {}
+      overflow()
+      return false
+    }
+    held.push(chunk)
+    return true
+  }
+}
+
 export interface FrontOptions {
   /** See `LINGER_MS`. */
   lingerMs?: number
@@ -290,12 +333,16 @@ export function frontListener(app: RequestListener, options: FrontOptions = {}):
       answerRequest(request, response, decision.answer, lingerMs)
       return
     }
-    if (request.headers['transfer-encoding'] !== undefined) {
-      capBody(request, decision.maxBodyBytes, () => {
-        answerRequest(request, response, tooLargeAnswer(pathOf(url)), lingerMs)
-      })
-    }
     if (options.expectsContinue) response.writeContinue()
+    if (request.headers['transfer-encoding'] !== undefined) {
+      const tooLarge = () => answerRequest(request, response, tooLargeAnswer(pathOf(url)), lingerMs)
+      if (pathOf(url) === RESTORE_PATH) {
+        capBody(request, decision.maxBodyBytes, tooLarge)
+      } else {
+        holdBody(request, decision.maxBodyBytes, tooLarge, () => app(request, response))
+        return
+      }
+    }
     app(request, response)
   }
 }
