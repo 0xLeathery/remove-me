@@ -1,4 +1,7 @@
+import { Download } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 import { requireUnlocked } from '@/lib/vault'
+import { DeleteEverything } from './delete-everything'
 
 export const metadata = { title: 'Settings | remove-me' }
 
@@ -10,7 +13,41 @@ export default async function SettingsPage() {
       <h1 id="page-heading" className="text-2xl font-bold tracking-tight">
         Settings
       </h1>
-      <p className="text-muted-foreground mt-2">Backup and removal of all stored data will be here. This screen is not built yet.</p>
+
+      <section aria-labelledby="backup-heading" className="mt-8 max-w-2xl rounded-xl border p-6">
+        <h2 id="backup-heading" className="text-lg font-semibold">
+          Backup
+        </h2>
+        <p className="text-muted-foreground mt-2 text-sm">
+          Downloads a copy of the database file. Your details inside it stay encrypted: it can
+          only be read with your passphrase or your recovery key. Restoring a backup from inside
+          the app is not built yet; to restore one by hand, stop the app and put the file in the
+          data directory under the name <code>remove-me.db</code>.
+        </p>
+        <Button asChild variant="outline" className="mt-4">
+          {/* A plain link, not a router link: the browser must download the file. */}
+          <a href="/settings/backup" download>
+            <Download aria-hidden="true" />
+            Download backup
+          </a>
+        </Button>
+      </section>
+
+      <section
+        aria-labelledby="delete-heading"
+        className="border-destructive/40 mt-8 max-w-2xl rounded-xl border p-6"
+      >
+        <h2 id="delete-heading" className="text-lg font-semibold">
+          Delete everything
+        </h2>
+        <p className="text-muted-foreground mt-2 text-sm">
+          Deletes the database file from this machine: your profile, every request and its
+          history, and the vault itself. This cannot be undone, and a backup you downloaded
+          earlier is not affected. It does not tell any broker anything. Afterwards the app
+          starts again from the first screen.
+        </p>
+        <DeleteEverything />
+      </section>
     </section>
   )
 }
