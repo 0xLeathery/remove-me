@@ -16,6 +16,12 @@ const nextConfig: NextConfig = {
   },
   // Stops `next dev` writing an AGENTS.md into the repository root.
   agentRules: false,
+  // `next dev` prints every server action call with its arguments. Form data
+  // is not shown today, but a plain argument would be: keep it all out of
+  // the terminal.
+  logging: {
+    serverFunctions: false,
+  },
 };
 
 export default nextConfig;
