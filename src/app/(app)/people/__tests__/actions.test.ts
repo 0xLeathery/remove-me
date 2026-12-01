@@ -270,7 +270,7 @@ describe('removePersonAction', () => {
     const herRef = (await getRequest(actingAs(marigold), herRequest))!.refToken
     const before = mark()
 
-    expect(await removePersonAction({}, form({ firstName: ' marigold ' }))).toEqual({ done: true })
+    expect(await redirectOf(removePersonAction({}, form({ firstName: ' marigold ' })))).toBe('REDIRECT:/dashboard')
 
     // Her profile, details, requests, their history and her one-off record are gone.
     expect(rowsOf(marigold.id)).toBe('[[],[],[],[],[]]')
@@ -316,12 +316,14 @@ describe('removePersonAction', () => {
     expect(result).toMatchObject({ error: expect.any(String) })
     expect(countProfiles()).toBe(2)
     // And with her name, it is she who goes, whatever else the form carries.
-    expect(await removePersonAction({}, form({ firstName: 'Marigold', profile: zebediah.id, id: zebediah.id }))).toEqual({ done: true })
+    expect(
+      await redirectOf(removePersonAction({}, form({ firstName: 'Marigold', profile: zebediah.id, id: zebediah.id })))
+    ).toBe('REDIRECT:/dashboard')
     expect((await listProfiles(unscoped)).map((profile) => profile.id)).toEqual([zebediah.id])
   })
 
   it('never removes the last person', async () => {
-    expect(await removePersonAction({}, form({ firstName: 'Marigold' }))).toEqual({ done: true })
+    expect(await redirectOf(removePersonAction({}, form({ firstName: 'Marigold' })))).toBe('REDIRECT:/dashboard')
     const his = rowsOf(zebediah.id)
     expect(await removePersonAction({}, form({ firstName: 'Zebediah' }))).toEqual({
       error: 'This is the only person in the vault, so they cannot be removed. To remove everything, use “Delete everything” in Settings.',
@@ -332,10 +334,10 @@ describe('removePersonAction', () => {
 
   it('removes one person when it is pressed twice at the same moment, and then nobody else', async () => {
     const results = await Promise.all([
-      removePersonAction({}, form({ firstName: 'Marigold' })),
-      removePersonAction({}, form({ firstName: 'Marigold' })),
+      redirectOf(removePersonAction({}, form({ firstName: 'Marigold' }))),
+      redirectOf(removePersonAction({}, form({ firstName: 'Marigold' }))),
     ])
-    expect(results.filter((result) => result.done)).toHaveLength(1)
+    expect(results.filter((result) => result === 'REDIRECT:/dashboard')).toHaveLength(1)
     expect((await listProfiles(unscoped)).map((profile) => profile.firstName)).toEqual([PERSONA.firstName])
   })
 

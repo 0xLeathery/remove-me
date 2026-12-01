@@ -1,11 +1,10 @@
 'use client'
 
-import { useActionState, useEffect, useState } from 'react'
+import { useActionState, useState } from 'react'
 import { ScriptFields } from '@/components/forms/script-fields'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { noteDocumentLeaving } from '@/components/vault/browser-state'
 import { removePersonAction, type PeopleState } from '../people/actions'
 
 const initialState: PeopleState = {}
@@ -15,24 +14,16 @@ const initialState: PeopleState = {}
  * active person of the session. It carries no ID: the server removes
  * whoever the session works on, and only when the name typed is theirs.
  *
- * The button here follows what is typed, as a help. The check that counts
- * is the server's.
+ * The button comes on once something is typed. Whether it is the right
+ * name is decided on the server, against the name in the vault; a wrong
+ * one is answered with a message and removes nobody. When the person is
+ * removed the server marks every page to be read afresh and shows the
+ * dashboard of the first person who is left.
  */
 export function RemovePerson({ firstName }: { firstName: string }) {
   const [state, formAction, pending] = useActionState(removePersonAction, initialState)
   const [typed, setTyped] = useState('')
-  const plain = (value: string) => value.normalize('NFC').trim().toLocaleLowerCase('en')
-  const matches = plain(typed).length > 0 && plain(typed) === plain(firstName)
-
-  useEffect(() => {
-    if (state.done) {
-      // A full page load, so nothing of the removed person stays in the
-      // browser's memory or in the router's cache.
-      noteDocumentLeaving()
-      // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- deliberate full page load, see above
-      window.location.assign('/dashboard')
-    }
-  }, [state.done])
+  const something = typed.trim().length > 0
 
   return (
     <form action={formAction} method="post" className="mt-4 max-w-md">
@@ -50,8 +41,8 @@ export function RemovePerson({ firstName }: { firstName: string }) {
             onChange={(event) => setTyped(event.target.value)}
           />
         </div>
-        <Button type="submit" variant="destructive" disabled={!matches || pending || state.done}>
-          {pending || state.done ? 'Removing…' : `Remove ${firstName}`}
+        <Button type="submit" variant="destructive" disabled={!something || pending}>
+          {pending ? 'Removing…' : `Remove ${firstName}`}
         </Button>
         <p role="alert" aria-live="assertive" data-testid="remove-person-error" className="text-destructive min-h-5 text-sm">
           {state.error}

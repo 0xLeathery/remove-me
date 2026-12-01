@@ -27,7 +27,6 @@ import { chooseProfile, requireUnlockedForAction } from '@/lib/vault'
  */
 
 export interface PeopleState {
-  done?: boolean
   error?: string
 }
 
@@ -149,7 +148,9 @@ const REMOVE_MESSAGES: Record<RemovePersonFailure, string> = {
  * The form names nobody: who goes is whoever the session works on, and
  * only when the first name typed is theirs, compared here on the server.
  * The last person in a vault cannot be removed. Afterwards the session
- * works on the first person who is left.
+ * works on the first person who is left, and their dashboard is shown.
+ * (A redirect, not an answer for the form to act on: the page the form was
+ * on is itself read afresh for the next person, and the form is gone.)
  *
  * Form fields: `firstName`, as typed.
  */
@@ -163,5 +164,5 @@ export async function removePersonAction(_previous: PeopleState, formData: FormD
   // Back to the first person created, under a new mark: every open page reads itself again.
   await chooseProfile(null)
   revalidatePath('/', 'layout')
-  return { done: true }
+  redirect('/dashboard')
 }
