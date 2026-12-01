@@ -4,7 +4,7 @@ Each milestone ends with something a real person can do. One milestone at a time
 
 - [x] **M0** Cut, baseline, honesty
 - [x] **M1** The proving slice
-- [ ] **M2** Australia complete
+- [x] **M2** Australia complete
 - [ ] **M3** Tracking, follow-ups, escalation
 - [ ] **M3b** Other countries
 - [ ] **M4** Ready for strangers
@@ -59,7 +59,9 @@ Gap: in Docker only the image build, the non-root user and a 200 from `/setup` a
 - Dockerfile and compose file: container binds 0.0.0.0, published as `127.0.0.1:3000`.
 - **Done when:** one command starts it with no `.env` → set a passphrase → create the profile → produce the letter → mark sent → restart → locked → unlock → data intact. A wrong passphrase is rejected. An automated test confirms the database file contains no bytes of the test name. The same path passes in Docker.
 
-## M2: Australia complete (in progress; brief: `briefs/M2-australia-complete.md`)
+## M2: Australia complete (done 2026-12-01; brief: `briefs/M2-australia-complete.md`, findings: `reviews/M2-findings.md`)
+
+Gaps: no web form's fields are recorded except Experian's, and nobody has checked that each broker's form has an option for access or correction; three of the thirteen entries (Lusha, Quantium, ZoomInfo) are written to at a general privacy contact rather than a stated request address; no real mail app has opened the link or the `.eml` file; Docker is proven only as far as CI goes.
 
 Scope changed on 2026-12-01: other regimes' letters and rule packs moved out to M3b, and a minimal guided web-form flow moved in from M3, because most Australian brokers take requests only through a form.
 
