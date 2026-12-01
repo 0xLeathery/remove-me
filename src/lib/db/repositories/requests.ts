@@ -1,5 +1,5 @@
 /**
- * Requests: one letter (or, later, one web-form submission) to one broker.
+ * Requests: one letter, or one submission of a broker's own web form.
  *
  * Plaintext columns say what kind of request it is and where it stands:
  * broker, kind, channel, status, reference code, template, sent and due
@@ -28,7 +28,12 @@ export const REQUEST_STATUSES = [
 ] as const
 export type RequestStatus = (typeof REQUEST_STATUSES)[number]
 
-/** The sealed part of a request: a snapshot of what was (or will be) sent. */
+/**
+ * The sealed part of a request: a snapshot of what was (or will be) sent.
+ *
+ * A web-form request has no letter: `subject` and `body` are empty, and
+ * `recipient.formUrl` is the form the person fills in themselves.
+ */
 export interface RequestLetter {
   recipient: {
     name: string
@@ -36,10 +41,21 @@ export interface RequestLetter {
     postalAddress?: string
     /** Present for the email channel. */
     email?: string
+    /** Present for the web-form channel. */
+    formUrl?: string
   }
   subject: string
   body: string
-  /** IDs of the `identifiers` rows whose values the letter discloses. */
+  /**
+   * The body exactly as the template wrote it, to tell whether the person
+   * has changed the wording since. Absent on requests made before this was
+   * recorded, and on web-form requests.
+   */
+  templateBody?: string
+  /**
+   * IDs of the `identifiers` rows whose values the request discloses. The
+   * name is always disclosed too; it is on the profile row and has no ID.
+   */
   identifierIds: string[]
   /** The response time the letter states, used for the due date. */
   responseDays: number
@@ -139,6 +155,29 @@ export function refTokenExists(refToken: string): boolean {
   return getDb().get('SELECT 1 AS found FROM requests WHERE ref_token = ?', refToken) !== undefined
 }
 
+function insertDraft(id: string, input: NewRequest, sealed: string, now: string): void {
+  const db = getDb()
+  db.run(
+    `INSERT INTO requests
+       (id, profile_id, broker_slug, kind, legal_basis, channel, status, ref_token,
+        template_id, template_version, sealed, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?)`,
+    id,
+    input.profileId,
+    input.brokerSlug,
+    input.kind,
+    input.legalBasis,
+    input.channel,
+    input.refToken,
+    input.templateId,
+    input.templateVersion,
+    sealed,
+    now,
+    now
+  )
+  insertRequestEvent({ id: randomUUID(), requestId: id, type: 'created', occurredAt: now, sealed: null })
+}
+
 /**
  * Stores a new draft and its `created` event.
  * @throws when the reference code is already used, or the profile or broker does not exist
@@ -148,28 +187,7 @@ export async function createRequest(vault: UnlockedVault, input: NewRequest): Pr
   const sealed = await vault.seal('requests', id, input.letter)
   const now = new Date().toISOString()
 
-  const db = getDb()
-  db.transaction(() => {
-    db.run(
-      `INSERT INTO requests
-         (id, profile_id, broker_slug, kind, legal_basis, channel, status, ref_token,
-          template_id, template_version, sealed, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?)`,
-      id,
-      input.profileId,
-      input.brokerSlug,
-      input.kind,
-      input.legalBasis,
-      input.channel,
-      input.refToken,
-      input.templateId,
-      input.templateVersion,
-      sealed,
-      now,
-      now
-    )
-    insertRequestEvent({ id: randomUUID(), requestId: id, type: 'created', occurredAt: now, sealed: null })
-  })
+  getDb().transaction(() => insertDraft(id, input, sealed, now))
 
   return {
     id,
@@ -188,6 +206,64 @@ export async function createRequest(vault: UnlockedVault, input: NewRequest): Pr
     createdAt: now,
     updatedAt: now,
   }
+}
+
+/** The ID of this profile's open draft for a broker and kind (the oldest, if several), or `null`. */
+export function findOpenDraft(profileId: string, brokerSlug: string, kind: string): string | null {
+  const row = getDb().get<{ id: string }>(
+    `SELECT id FROM requests
+      WHERE profile_id = ? AND broker_slug = ? AND kind = ? AND status = 'draft'
+      ORDER BY created_at, rowid LIMIT 1`,
+    profileId,
+    brokerSlug,
+    kind
+  )
+  return row?.id ?? null
+}
+
+/**
+ * Stores a new draft unless the profile already has an open draft for the
+ * same broker and kind, in which case that one is given back and nothing is
+ * written. The look and the write are one transaction, so of two calls made
+ * together only one creates a draft.
+ *
+ * @throws when the reference code is already used, or the profile or broker does not exist
+ */
+export async function createDraftOnce(
+  vault: UnlockedVault,
+  input: NewRequest
+): Promise<{ id: string; created: boolean }> {
+  const existing = findOpenDraft(input.profileId, input.brokerSlug, input.kind)
+  if (existing) return { id: existing, created: false }
+
+  // Seal first: sealing is asynchronous, the transaction is not.
+  const id = randomUUID()
+  const sealed = await vault.seal('requests', id, input.letter)
+  const now = new Date().toISOString()
+
+  return getDb().transaction(() => {
+    // Sealing yielded to other requests: look again before writing.
+    const raced = findOpenDraft(input.profileId, input.brokerSlug, input.kind)
+    if (raced) return { id: raced, created: false }
+    insertDraft(id, input, sealed, now)
+    return { id, created: true }
+  })
+}
+
+/**
+ * Removes a draft and its history for good. Only a draft: a request that
+ * has been sent is a record and stays.
+ *
+ * @returns false when the request does not exist or is no longer a draft
+ */
+export function discardDraft(id: string): boolean {
+  const db = getDb()
+  return db.transaction(() => {
+    const row = db.get<{ status: RequestStatus }>('SELECT status FROM requests WHERE id = ?', id)
+    if (!row || row.status !== 'draft') return false
+    db.run('DELETE FROM request_events WHERE request_id = ?', id)
+    return db.run("DELETE FROM requests WHERE id = ? AND status = 'draft'", id).changes === 1
+  })
 }
 
 /** One request with its letter, or `null`. */
@@ -230,8 +306,9 @@ export function listRequestSummaries(): RequestSummary[] {
 }
 
 /**
- * Replaces the subject and body of a draft.
- * @returns false when the request does not exist or is no longer a draft
+ * Replaces the subject and body of a draft letter.
+ * @returns false when the request does not exist, is no longer a draft, or
+ *   is a web-form request (which has no letter)
  */
 export async function saveDraftLetter(
   vault: UnlockedVault,
@@ -239,7 +316,7 @@ export async function saveDraftLetter(
   wording: { subject: string; body: string }
 ): Promise<boolean> {
   const row = getRow(id)
-  if (!row || row.status !== 'draft') return false
+  if (!row || row.status !== 'draft' || row.channel === 'web_form') return false
 
   const letter = await vault.open<RequestLetter>('requests', row.id, row.sealed)
   const sealed = await vault.seal('requests', row.id, { ...letter, ...wording })
