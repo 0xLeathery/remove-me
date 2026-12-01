@@ -10,7 +10,7 @@ channels:
 honours: [stop_marketing]
 limits:
   - The company's privacy policy describes no process specific to Australia. Whether the Privacy Act 1988 applies to it depends on whether it carries on business in Australia, so it may answer under its own policy instead.
-notes: The company gathers email addresses and other contact details from public sources. Its privacy policy says that people who do not want their information included in its service may opt out by writing to this address. The policy describes no other kind of request and is dated 2017.
+notes: The company's privacy policy says its service gathers personal information such as email addresses from publicly available sources. Its privacy policy says that people who do not want their information included in its service may opt out by writing to this address. The policy describes no other kind of request and is dated 2017.
 verification:
   status: verified
   last_verified: 2026-12-01
