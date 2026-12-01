@@ -377,7 +377,10 @@ test('A-R2: /profile shows every section with what the wizard saved', async () =
     'Addresses',
     'Phone numbers',
     'Email addresses',
+    // Since M3c: the foot of the page. For the only person in a vault it offers nothing to press.
+    'Remove this person',
   ])
+  await expect(page.getByTestId('remove-person-last')).toContainText('is the only person in this vault')
   await page.screenshot({ path: evidence('A-R2a-profile-every-section.png'), fullPage: true })
 })
 
