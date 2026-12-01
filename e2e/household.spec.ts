@@ -712,7 +712,7 @@ test('B-R4: removing Marigold needs her first name, removes her rows and none of
     await box.fill(wrong)
     await button.click()
     await expect(page.getByTestId('remove-person-error')).toHaveText(
-      'Type this person’s first name exactly as it is shown to remove them.'
+      'Type their first name to confirm.'
     )
     expect(everything(), wrong).toBe(before)
   }
@@ -775,7 +775,7 @@ test('B-R4: removing Marigold needs her first name, removes her rows and none of
   writeFileSync(
     m3cEvidence('B-R4-remove-a-person.log'),
     [
-      `On Marigold’s Profile page, "Remove this person": with "${ZEB}", "${SECOND_PERSONA.lastName}" and "${MARI} ${SECOND_PERSONA.lastName}" typed the server answered "Type this person’s first name exactly as it is shown to remove them." and every row of both people was unchanged.`,
+      `On Marigold’s Profile page, "Remove this person": with "${ZEB}", "${SECOND_PERSONA.lastName}" and "${MARI} ${SECOND_PERSONA.lastName}" typed the server answered "Type their first name to confirm." and every row of both people was unchanged.`,
       `With "${MARI}" typed: removed. The app showed Zebediah’s dashboard; the header had no list and the dashboard no "Everyone".`,
       `Rows with her profile ID afterwards: profiles 0, identifiers 0 (were 3), requests 0 (was 1: ${hers.sent.ref}), events of that request 0, one-off record 0. Her request’s address answers 404.`,
       'Zebediah’s profile, identifiers, requests, events and one-off record: byte-identical before and after.',

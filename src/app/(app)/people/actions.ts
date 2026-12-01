@@ -150,7 +150,8 @@ export async function addPersonAction(input: unknown, held: unknown, mark: unkno
 }
 
 const REMOVE_MESSAGES: Record<RemovePersonFailure, string> = {
-  name_mismatch: 'Type this person’s first name exactly as it is shown to remove them.',
+  // Capitals and spaces around the name are forgiven (`isSameFirstName`), so the message does not ask for an exact copy.
+  name_mismatch: 'Type their first name to confirm.',
   last_person:
     'This is the only person in the vault, so they cannot be removed. To remove everything, use “Delete everything” in Settings.',
   not_found: 'This person is no longer in the vault. Reload the page.',

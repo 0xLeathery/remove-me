@@ -323,7 +323,7 @@ describe('removePersonAction', () => {
     // The other person's name, her last name, her full name, nothing.
     for (const typed of ['Zebediah', 'Quartermaine', 'Marigold Quartermaine', 'Mari', '', '   ']) {
       expect(await removePersonAction({}, form({ firstName: typed })), typed).toEqual({
-        error: 'Type this person’s first name exactly as it is shown to remove them.',
+        error: 'Type their first name to confirm.',
       })
     }
     expect(await removePersonAction({}, new FormData())).toMatchObject({ error: expect.any(String) })
