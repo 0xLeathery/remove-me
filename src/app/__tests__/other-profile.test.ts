@@ -539,6 +539,9 @@ const REPOSITORY: Record<string, () => Promise<void>> = {
 /** Exports of the two repositories that are not one person's, and why. */
 const NOT_PER_PERSON: Record<string, string> = {
   'requests/refTokenExists': 'a reference code is unique across the vault, so a new one is checked against everyone’s',
+  'requests/listEveryoneSummaries':
+    'the dashboard’s “Everyone” lists every person’s requests on purpose: readable columns only, nothing sealed, and nothing can be changed through it',
+  'request-events/listEveryoneEventHeads': 'the kinds and dates of events for that same list, and for nothing else',
   'request-events/insertRequestEvent':
     'writes inside another repository function’s transaction, after that function has matched the request to its profile',
 }

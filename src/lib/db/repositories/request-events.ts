@@ -142,6 +142,19 @@ export async function listRequestEvents(
 }
 
 /**
+ * The kind and date of every event of every request of **everyone** in the
+ * vault, in the order recorded. Only for `listEveryoneSummaries`, the
+ * dashboard's "Everyone": nothing else reads across people.
+ */
+export function listEveryoneEventHeads(): (EventHead & { requestId: string })[] {
+  return getDb()
+    .all<{ request_id: string; type: string; occurred_at: string }>(
+      'SELECT request_id, type, occurred_at FROM request_events ORDER BY created_at, rowid'
+    )
+    .map((row) => ({ requestId: row.request_id, type: row.type, occurredAt: row.occurred_at }))
+}
+
+/**
  * The kind and date of every event of every request of this profile, in
  * the order recorded. Nothing sealed is opened: lists use this to tell
  * where each request stands.

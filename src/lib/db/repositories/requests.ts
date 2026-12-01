@@ -16,14 +16,16 @@
  * **Every function here works on one person's requests.** It takes a
  * `ProfileVault` (`src/lib/profile/scope.ts`) and puts its profile ID into
  * the query, so another person's request is "not found" for a read and
- * unchanged by a write, whatever ID is asked for. The one exception is
- * `refTokenExists`: reference codes are unique across the vault.
+ * unchanged by a write, whatever ID is asked for. The two exceptions are
+ * `refTokenExists` (reference codes are unique across the vault) and
+ * `listEveryoneSummaries` (the dashboard's "Everyone", which reads across
+ * people on purpose and opens nothing sealed).
  */
 import 'server-only'
 import { randomUUID } from 'node:crypto'
 import { getDb } from '@/lib/db'
 import type { ProfileVault } from '@/lib/profile/scope'
-import { insertRequestEvent, listEventHeads, type EventHead } from './request-events'
+import { insertRequestEvent, listEventHeads, listEveryoneEventHeads, type EventHead } from './request-events'
 
 export const REQUEST_STATUSES = [
   'draft',
@@ -373,6 +375,7 @@ export async function getRequest(vault: ProfileVault, id: string): Promise<Reque
 
 interface SummaryRow {
   id: string
+  profile_id: string
   broker_slug: string
   broker_name: string | null
   kind: string
@@ -386,7 +389,7 @@ interface SummaryRow {
   created_at: string
 }
 
-const SUMMARY_QUERY = `SELECT r.id, r.broker_slug, json_extract(b.data, '$.name') AS broker_name, r.kind, r.channel,
+const SUMMARY_QUERY = `SELECT r.id, r.profile_id, r.broker_slug, json_extract(b.data, '$.name') AS broker_name, r.kind, r.channel,
             r.status, r.ref_token, r.sent_at, r.due_at, r.complaint_sent_at, r.complaint_due_at,
             r.created_at
        FROM requests r JOIN brokers b ON b.slug = r.broker_slug`
@@ -431,6 +434,28 @@ export function listRequestSummaries(scope: ProfileVault): RequestSummary[] {
     scope.profileId
   )
   return rows.map((row) => toSummary(row, events.get(row.id) ?? []))
+}
+
+/** A request without its sealed content, with whose it is: a row of the dashboard's "Everyone". */
+export interface EveryoneSummary extends RequestSummary {
+  profileId: string
+}
+
+/**
+ * Every request of **every person** in the vault, newest first, without
+ * sealed content.
+ *
+ * This is the one reader of requests that crosses from one person to
+ * another, and it does so on purpose: the dashboard's "Everyone" shows a
+ * household where all its requests stand. It gives only what a list shows
+ * (broker, kind, state, dates, reference code) and whose each one is;
+ * nothing sealed is opened, and no request can be changed through it.
+ * Do not use it for a page about one person.
+ */
+export function listEveryoneSummaries(): EveryoneSummary[] {
+  const events = byRequest(listEveryoneEventHeads())
+  const rows = getDb().all<SummaryRow>(`${SUMMARY_QUERY} ORDER BY r.created_at DESC, r.rowid DESC`)
+  return rows.map((row) => ({ ...toSummary(row, events.get(row.id) ?? []), profileId: row.profile_id }))
 }
 
 /**

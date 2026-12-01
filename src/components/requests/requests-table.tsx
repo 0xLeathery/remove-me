@@ -8,6 +8,10 @@ import { isOverdue } from '@/lib/requests/due'
 import { STATUS_LABELS, channelLabel, kindLabel } from '@/lib/requests/labels'
 import { complaintOverdue } from '@/lib/requests/lifecycle'
 import { useToday } from '@/lib/use-today'
+import { OpenAsPerson, type RequestOwner } from './open-as-person'
+
+/** A request on a list. On a list of several people's requests each has its `owner`. */
+export type ListedRequest = RequestSummary & { owner?: RequestOwner }
 
 function DateCell({ value }: { value: string | null }) {
   if (!value) return <span className="text-muted-foreground">Not yet</span>
@@ -28,8 +32,19 @@ const overdueBadge = (
  * A request whose complaint has been sent shows "Complaint sent ..., reply
  * due ..." under its own due date, and it is the complaint's due date that
  * can then be overdue.
+ *
+ * With `everyone`, the list holds several people's requests: each row
+ * names whose it is (first name), and opening one switches to that person.
  */
-export function RequestsTable({ requests, serverToday }: { requests: RequestSummary[]; serverToday: string }) {
+export function RequestsTable({
+  requests,
+  serverToday,
+  everyone = false,
+}: {
+  requests: ListedRequest[]
+  serverToday: string
+  everyone?: boolean
+}) {
   const today = useToday(serverToday)
 
   return (
@@ -37,6 +52,7 @@ export function RequestsTable({ requests, serverToday }: { requests: RequestSumm
       <table className="w-full text-left text-sm">
         <thead className="bg-muted/50 text-muted-foreground text-xs tracking-wide uppercase">
           <tr>
+            {everyone && <th scope="col" className="px-4 py-3 font-medium">Person</th>}
             <th scope="col" className="px-4 py-3 font-medium">Broker</th>
             <th scope="col" className="px-4 py-3 font-medium">Asks them to</th>
             <th scope="col" className="px-4 py-3 font-medium">Reference</th>
@@ -48,10 +64,25 @@ export function RequestsTable({ requests, serverToday }: { requests: RequestSumm
         <tbody>
           {requests.map((request) => (
             <tr key={request.id} data-testid="request-row" data-ref={request.refToken} className="border-t">
+              {everyone && (
+                <td data-testid="request-person" className="px-4 py-3">
+                  {request.owner?.firstName}
+                </td>
+              )}
               <th scope="row" className="px-4 py-3 font-medium">
-                <Link href={`/requests/${request.id}`} prefetch={false} className="underline underline-offset-4">
-                  {request.brokerName}
-                </Link>
+                {everyone && request.owner ? (
+                  <OpenAsPerson
+                    owner={request.owner}
+                    requestId={request.id}
+                    label={`${request.brokerName}, ${request.refToken}, of ${request.owner.firstName}`}
+                  >
+                    {request.brokerName}
+                  </OpenAsPerson>
+                ) : (
+                  <Link href={`/requests/${request.id}`} prefetch={false} className="underline underline-offset-4">
+                    {request.brokerName}
+                  </Link>
+                )}
               </th>
               <td data-testid="request-kind" className="px-4 py-3">
                 {kindLabel(request.kind)}

@@ -1,7 +1,8 @@
 'use client'
 
 import Link from 'next/link'
-import { RequestsTable } from '@/components/requests/requests-table'
+import { OpenAsPerson } from '@/components/requests/open-as-person'
+import { RequestsTable, type ListedRequest } from '@/components/requests/requests-table'
 import { formatLongDate } from '@/lib/dates'
 import type { RequestSummary } from '@/lib/db/repositories/requests'
 import { kindLabel } from '@/lib/requests/labels'
@@ -45,16 +46,27 @@ function reasonWords(request: RequestSummary, reason: AttentionReason, regulator
  * What is overdue is worked out here, with the date of the person's own
  * device: a server in another time zone can be a day behind them. Nothing
  * here is personal data: brokers, kinds, states, dates and reference codes.
+ *
+ * With `everyone` it is the household's board: the requests of every
+ * person in the vault, counted together, each row naming whose it is by
+ * first name (the only personal detail here, given by the server-rendered
+ * page of an unlocked session). Following a row switches to that person.
  */
 export function DashboardBoard({
   requests,
   regulator,
   serverToday,
+  everyone = false,
 }: {
-  requests: RequestSummary[]
-  /** What the regulator is called for short, from the rule pack. */
-  regulator: string
+  requests: ListedRequest[]
+  /**
+   * What the regulator is called for short, from the rule pack: one name,
+   * or, for "Everyone", the name for each person (by profile ID), because
+   * two people may live under different laws.
+   */
+  regulator: string | Record<string, string>
   serverToday: string
+  everyone?: boolean
 }) {
   const today = useToday(serverToday)
   const counts = standingCounts(requests, today)
@@ -89,7 +101,10 @@ export function DashboardBoard({
         ) : (
           <ol data-testid="attention-list" className="mt-3 max-w-3xl space-y-2">
             {attention.map(({ request, reason }) => {
-              const words = reasonWords(request, reason, regulator)
+              const regulatorName =
+                typeof regulator === 'string' ? regulator : (regulator[request.owner?.profileId ?? ''] ?? 'regulator')
+              const words = reasonWords(request, reason, regulatorName)
+              const label = `${words.action}: ${request.brokerName}, ${request.refToken}`
               return (
                 <li
                   key={request.id}
@@ -98,17 +113,33 @@ export function DashboardBoard({
                   data-reason={reason}
                   className="flex flex-wrap items-baseline gap-x-4 gap-y-1 rounded-lg border p-3 text-sm"
                 >
+                  {everyone && (
+                    <span data-testid="attention-person" className="bg-muted rounded px-2 py-0.5 font-medium">
+                      {request.owner?.firstName}
+                    </span>
+                  )}
                   <span className="font-medium">{request.brokerName}</span>
                   <span className="text-muted-foreground">{kindLabel(request.kind)}</span>
                   <span data-testid="attention-why">{words.why}</span>
-                  <Link
-                    href={`/requests/${request.id}`}
-                    prefetch={false}
-                    aria-label={`${words.action}: ${request.brokerName}, ${request.refToken}`}
-                    className="ml-auto underline underline-offset-4"
-                  >
-                    {words.action}
-                  </Link>
+                  {everyone && request.owner ? (
+                    <OpenAsPerson
+                      owner={request.owner}
+                      requestId={request.id}
+                      label={`${label}, of ${request.owner.firstName}`}
+                      className="ml-auto"
+                    >
+                      {words.action}
+                    </OpenAsPerson>
+                  ) : (
+                    <Link
+                      href={`/requests/${request.id}`}
+                      prefetch={false}
+                      aria-label={label}
+                      className="ml-auto underline underline-offset-4"
+                    >
+                      {words.action}
+                    </Link>
+                  )}
                 </li>
               )
             })}
@@ -120,7 +151,7 @@ export function DashboardBoard({
         <h2 id="all-heading" className="text-lg font-semibold">
           All requests
         </h2>
-        <RequestsTable requests={requests} serverToday={serverToday} />
+        <RequestsTable requests={requests} serverToday={serverToday} everyone={everyone} />
       </section>
     </>
   )

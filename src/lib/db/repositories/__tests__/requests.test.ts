@@ -10,6 +10,7 @@ import {
   findOpenDraft,
   getRequest,
   getRequestSummary,
+  listEveryoneSummaries,
   listRequestSummaries,
   markRequestSent,
   refTokenExists,
@@ -18,7 +19,7 @@ import {
   type RequestRecord,
 } from '../requests'
 import { SealedValueError } from '@/lib/vault/core'
-import { MINIMAL_PROFILE, PERSONA, containsText, createTestVault, vault, type TestVault } from './helpers'
+import { MINIMAL_PROFILE, SECOND_PROFILE, actingAs, PERSONA, containsText, createTestVault, vault, type TestVault } from './helpers'
 
 let test: TestVault
 let profileId: string
@@ -483,6 +484,43 @@ describe('listRequestSummaries', () => {
       dueAt: null,
     })
     expect(JSON.stringify(summaries)).not.toContain('Zebediah')
+  })
+})
+
+describe('listEveryoneSummaries', () => {
+  it('lists the requests of every person with whose each one is, newest first, and nothing sealed', async () => {
+    const second = actingAs(await createProfile(vault, SECOND_PROFILE, { after: 1 }))
+    const his = await createRequest(vault, newRequest())
+    await markRequestSent(vault, his, { sentAt: '2026-10-01', dueAt: '2026-10-31' })
+    const hers = await createRequest(second, newRequest({ kind: 'access', refToken: 'RM-222222' }))
+    await changeRequest(second, hers, { event: { type: 'note', occurredAt: '2026-11-02', note: 'Marigold wrote this' } })
+    getDb().run("UPDATE requests SET created_at = '2026-09-01T00:00:00.000Z' WHERE id = ?", his.id)
+
+    const everyone = listEveryoneSummaries()
+    expect(everyone.map((summary) => [summary.id, summary.profileId])).toEqual([
+      [hers.id, second.profileId],
+      [his.id, profileId],
+    ])
+    expect(everyone[1]).toMatchObject({
+      brokerName: 'Equifax Australia Marketing Services',
+      status: 'sent',
+      sentAt: '2026-10-01',
+      events: [
+        { type: 'created', occurredAt: expect.any(String) },
+        { type: 'sent', occurredAt: '2026-10-01' },
+      ],
+    })
+    // Each request has its own events and nobody else's.
+    expect(everyone[0].events.map((event) => event.type)).toEqual(['created', 'note'])
+    // What the two people's own lists hold, together.
+    expect(everyone.map((summary) => summary.id).sort()).toEqual(
+      [...listRequestSummaries(vault), ...listRequestSummaries(second)].map((summary) => summary.id).sort()
+    )
+    // Readable columns only: no name, no letter, no note.
+    const text = JSON.stringify(everyone)
+    for (const sealed of ['Zebediah', 'Marigold', 'Quartermaine', 'example.test', 'wrote this']) {
+      expect(text).not.toContain(sealed)
+    }
   })
 })
 
