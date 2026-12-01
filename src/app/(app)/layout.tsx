@@ -1,7 +1,8 @@
 import Link from 'next/link'
 import { VaultWatch } from '@/components/vault/vault-watch'
-import { requireUnlocked } from '@/lib/vault'
+import { recoveryKeyPending, requireUnlocked } from '@/lib/vault'
 import { LockButton } from './lock-button'
+import { RecoveryKeyWarning } from './recovery-key-warning'
 
 const navigation = [
   { href: '/dashboard', label: 'Dashboard' },
@@ -21,6 +22,10 @@ const navigation = [
  * screen when the vault is no longer unlocked for this browser (idle limit
  * passed in a tab left open, Back or Forward after a lock, Lock in another
  * tab). The checks above remain the gate.
+ *
+ * While nobody has confirmed that the vault's recovery key was saved, every
+ * screen carries a warning under the header. It is worked out here, from
+ * the vault, so it is still there after a lock or a restart.
  */
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   await requireUnlocked()
@@ -47,6 +52,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <LockButton />
         </div>
       </header>
+
+      {recoveryKeyPending() && <RecoveryKeyWarning />}
 
       <main className="container mx-auto px-4 py-8">
         <VaultWatch>{children}</VaultWatch>

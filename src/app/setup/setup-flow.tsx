@@ -109,9 +109,9 @@ export function SetupFlow({ view, canStartAgain, minLength }: SetupFlowProps) {
           Your recovery key was not saved
         </h1>
         <p className="text-muted-foreground mt-2 text-sm">
-          This page was reloaded before you confirmed that you had saved the recovery key. The key
-          was shown once and cannot be shown again. Your passphrase still opens this vault, but if
-          you forget it there will be no other way in.
+          The recovery key was shown once, and this page was left or reloaded before you confirmed
+          that you had saved it. It cannot be shown again. Your passphrase still opens this vault,
+          but if you forget it there will be no other way in.
         </p>
 
         {canStartAgain ? (
@@ -126,8 +126,12 @@ export function SetupFlow({ view, canStartAgain, minLength }: SetupFlowProps) {
           </>
         ) : (
           <p className="mt-4 text-sm">
-            This vault already holds a profile, so it cannot be replaced from here. To start again,
-            use “Delete everything” in Settings.
+            This vault already holds a profile, so it cannot be replaced from here. Make a new
+            recovery key in{' '}
+            <Link href="/settings#recovery-key" prefetch={false} className="underline underline-offset-4">
+              Settings
+            </Link>{' '}
+            instead.
           </p>
         )}
 
@@ -159,8 +163,8 @@ export function SetupFlow({ view, canStartAgain, minLength }: SetupFlowProps) {
           Already set up
         </h1>
         <p className="text-muted-foreground mt-2 text-sm">
-          This install already has a vault. A recovery key is shown only once, when the vault is
-          created.
+          This install already has a vault. A recovery key is shown only once, when it is made. To
+          replace it, unlock the vault and use Settings.
         </p>
         <Button asChild className="mt-6 w-full">
           <Link href="/" prefetch={false}>
