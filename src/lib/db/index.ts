@@ -12,7 +12,7 @@
  * into `sealed` columns, sealed by `src/lib/vault`.
  */
 import 'server-only'
-import { chmodSync, existsSync, mkdirSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
 import { migrate } from './migrations'
@@ -143,4 +143,17 @@ export function closeDb(): void {
   if (!current) return
   delete store[SLOT]
   current.raw.close()
+}
+
+/**
+ * Closes the database and deletes its file, with any journal files SQLite
+ * left beside it. The data directory itself stays. For "Delete everything":
+ * the caller must also clear the vault key (`lockVault()`).
+ */
+export function deleteDatabaseFiles(): void {
+  const path = getDbPath()
+  closeDb()
+  for (const suffix of ['', '-journal', '-wal', '-shm']) {
+    rmSync(`${path}${suffix}`, { force: true })
+  }
 }
