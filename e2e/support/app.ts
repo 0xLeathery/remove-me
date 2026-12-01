@@ -11,7 +11,7 @@
  * spare port. Only the fake persona below may be typed into it.
  */
 import { spawn, type ChildProcess } from 'node:child_process'
-import { copyFileSync, createWriteStream, existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { copyFileSync, cpSync, createWriteStream, mkdtempSync, readdirSync, rmSync, symlinkSync } from 'node:fs'
 import { request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -49,9 +49,8 @@ export const PERSONA = {
 
 export const PASSPHRASE = 'quokka harbour lantern 42'
 
-/** The registry the built server reads (it runs from `.next/standalone`). */
-const BUILT_BROKERS = join(REPO_ROOT, '.next', 'standalone', 'registry', 'brokers')
-const SHIPPED_BROKERS = join(REPO_ROOT, 'registry', 'brokers')
+/** The built server: what `npm start` and the Docker image run. */
+const STANDALONE = join(REPO_ROOT, '.next', 'standalone')
 const FIXTURE_BROKERS = join(REPO_ROOT, 'test-fixtures', 'registry', 'brokers')
 
 /** How many entries of the shipped registry are verified, all of them for Australia. */
@@ -81,7 +80,8 @@ export const VERIFIED_EMAILS = [
  * names and addresses reserved for examples. One entry honours a correction,
  * offers email and post, has a postal address outside Australia and a web
  * form whose fields are not recorded, so one spec can cover all four without
- * depending on a real company's entry.
+ * depending on a real company's entry. It is served only by a server
+ * started with `fixtureBrokers: true`.
  */
 export const FIXTURE_BROKER = {
   slug: 'example-data-au',
@@ -92,21 +92,27 @@ export const FIXTURE_BROKER = {
 } as const
 
 /**
- * Takes out of the built registry anything the repository's `registry/`
- * does not hold: a fixture left behind by a run that was killed.
+ * A stand-in for the build folder whose registry also holds the made-up
+ * broker, in the system's temporary directory. Nothing is written into the
+ * build itself, so a run that is killed leaves no test broker for a later
+ * `npm start` to serve.
+ *
+ * The built server reads `registry/` in the folder its `server.js` is in.
+ * So: a copy of `server.js` and of the registry (plus the test broker),
+ * and links to everything else in the build.
  */
-export function removeFixtureBrokers(): void {
-  if (!existsSync(BUILT_BROKERS)) return
-  const shipped = new Set(readdirSync(SHIPPED_BROKERS))
-  for (const name of readdirSync(BUILT_BROKERS)) {
-    if (!shipped.has(name)) rmSync(join(BUILT_BROKERS, name), { force: true })
+function serverRootWithFixtureBrokers(): string {
+  const root = mkdtempSync(join(tmpdir(), 'remove-me-e2e-server-'))
+  for (const name of readdirSync(STANDALONE)) {
+    if (name === 'server.js' || name === 'registry') continue
+    symlinkSync(join(STANDALONE, name), join(root, name))
   }
-}
-
-function addFixtureBrokers(): void {
+  copyFileSync(join(STANDALONE, 'server.js'), join(root, 'server.js'))
+  cpSync(join(STANDALONE, 'registry'), join(root, 'registry'), { recursive: true })
   for (const name of readdirSync(FIXTURE_BROKERS)) {
-    copyFileSync(join(FIXTURE_BROKERS, name), join(BUILT_BROKERS, name))
+    copyFileSync(join(FIXTURE_BROKERS, name), join(root, 'registry', 'brokers', name))
   }
+  return root
 }
 
 export interface RawResponse {
@@ -177,8 +183,10 @@ export interface StartOptions {
   unconfiguredDataDir?: boolean
   /**
    * Also serve the made-up broker of `test-fixtures/registry/`
-   * (`FIXTURE_BROKER`). Its file is copied into the built registry for as
-   * long as this server runs and taken out again by `stop()`.
+   * (`FIXTURE_BROKER`). The server then runs from a stand-in for the build
+   * folder in the temporary directory (`serverRootWithFixtureBrokers`),
+   * with the start script's settings; the build folder itself is never
+   * changed.
    */
   fixtureBrokers?: boolean
 }
@@ -203,15 +211,12 @@ export async function startApp(options: StartOptions): Promise<AppServer> {
   // else in the evidence folder is touched.
   rmSync(logPath, { force: true })
   let child: ChildProcess | null = null
+  const fixtureRoot = options.fixtureBrokers ? serverRootWithFixtureBrokers() : null
 
   async function start(): Promise<void> {
     if ((await probe()) !== null) {
       throw new Error(`Port ${PORT} is already in use. Stop whatever is listening there, or set E2E_PORT.`)
     }
-
-    // The registry is read once, when the server first needs it.
-    removeFixtureBrokers()
-    if (options.fixtureBrokers) addFixtureBrokers()
 
     // Start from the caller's environment minus anything that changes the
     // app's behaviour, so a developer's shell cannot alter the results.
@@ -221,15 +226,20 @@ export async function startApp(options: StartOptions): Promise<AppServer> {
     }
 
     const log = createWriteStream(logPath, { flags: 'a' })
+    // As shipped: the start script. With the test broker: the same server
+    // from its stand-in folder, given what the start script would set.
     const started = spawn(
       process.execPath,
-      [join(REPO_ROOT, 'scripts', 'start.mjs'), '--hostname', HOST, '--port', String(PORT)],
+      fixtureRoot
+        ? [join(fixtureRoot, 'server.js')]
+        : [join(REPO_ROOT, 'scripts', 'start.mjs'), '--hostname', HOST, '--port', String(PORT)],
       {
         cwd: options.unconfiguredDataDir ? base : REPO_ROOT,
         env: {
           ...env,
           ...options.env,
           ...(options.unconfiguredDataDir ? {} : { REMOVE_ME_DATA_DIR: dataDir }),
+          ...(fixtureRoot ? { HOSTNAME: HOST, PORT: String(PORT), NEXT_TELEMETRY_DISABLED: '1' } : {}),
           NODE_ENV: 'production',
         },
         stdio: ['ignore', 'pipe', 'pipe'],
@@ -278,7 +288,8 @@ export async function startApp(options: StartOptions): Promise<AppServer> {
     },
     async stop() {
       await halt()
-      removeFixtureBrokers()
+      // Links are removed as links: the build they point into is untouched.
+      if (fixtureRoot) rmSync(fixtureRoot, { recursive: true, force: true })
       rmSync(base, { recursive: true, force: true })
     },
   }
