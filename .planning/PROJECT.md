@@ -27,6 +27,7 @@ Made on 2026-12-01 after an audit of the original code (see "Why the direction c
 | AI | Not in the core; optional helper later | The core flow must work with no API key |
 | Legal request generation | In scope (reverses the original brief) | It is the product |
 | Process | Client-work rules (see `CLAUDE.md`) | Real personal data, real requests to third parties |
+| Licence | MIT | Lowest friction for self-hosters and registry contributors |
 
 ## Constraints
 
@@ -48,9 +49,8 @@ The original design (archived in `.planning/archive/v0-cloud/`, code at tag `pre
 
 ## Open items for the owner
 
-- **Licence.** None chosen; all rights reserved until one is. Needed before strangers can use or contribute (M4 at the latest). Suggested default MIT; AGPL-3.0 if closed hosted forks should be prevented.
 - **Name.** The repo and UI say `remove-me`; the original brief said DataBrokerRemover.
-- **Legal review** of Australian letter wording, "reasonable period" deadlines and the OAIC complaint precondition against primary text (M2).
+- **Legal review by a lawyer** of the Australian letter wording. It has been checked against the OAIC's published text (APP 7.6, 7.7, the 30-day guidance and the complain-to-the-organisation-first rule), which is not the same thing.
 
 ## Sources for the Australian position
 

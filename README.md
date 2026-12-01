@@ -3,7 +3,7 @@
 A self-hosted tool for getting your personal information out of data brokers' hands: it prepares the right written request for each broker, you send it from your own mailbox, and it tracks who has answered.
 
 > **Status: pre-alpha. One thin path works end to end; it is not ready to rely on.**
-> Today you can start it, choose a passphrase, save a minimal profile, prepare one letter to one Australian data broker, copy it, record that you sent it, and see when a reply is due. The letter's wording is a draft that has not been checked against the legislation, and the app says so on the letter. There are two brokers in the registry.
+> Today you can start it, choose a passphrase, save a minimal profile, prepare one letter to one Australian data broker, copy it, record that you sent it, and see when a reply is due. The letter's wording has been checked against the regulator's published text but not by a lawyer, and the app says so on the letter. There are two brokers in the registry.
 
 ## Where it is going
 
@@ -26,7 +26,7 @@ Milestones are in [.planning/ROADMAP.md](.planning/ROADMAP.md).
 | Local-only access | The server listens on 127.0.0.1, refuses requests addressed to any other host name, and refuses state-changing requests that come from another site |
 | Profile | Minimal form, working and tested: first name, last name, one contact email, Australia and a state or territory. The name and email are stored encrypted. Addresses, phone numbers and former names are not built (milestone M2) |
 | Broker registry | Two Australian entries (`registry/brokers/`), each with its source page and the date it was read. Both were read by automated fetch and still await a check by a person; the broker page says so |
-| Request letter | One letter: an Australian Privacy Principle 7 request to stop direct marketing and name the source, to Equifax Australia Marketing Services by post. **Draft wording, not checked against the legislation.** Experian Australia takes requests only through its own web form: the app links to it and prepares no letter |
+| Request letter | One letter: an Australian Privacy Principle 7 request to stop direct marketing and name the source, to Equifax Australia Marketing Services by email. Wording checked against the OAIC's published text of APP 7 on 1 December 2026; not reviewed by a lawyer. Experian Australia takes requests only through its own web form: the app links to it and prepares no letter |
 | Sending | You send it yourself. The app copies the letter to the clipboard and records the date you say you sent it. It never contacts a broker |
 | Tracking | The dashboard shows each request's state, sent date and due date (30 days), and marks it overdue after that. Replies, follow-ups and complaints are not built (milestone M3) |
 | Backup and removal | "Download backup" gives a copy of the (encrypted) database file; "Delete everything" removes it. Restoring a backup from inside the app is not built: stop the app and put the file back by hand |
@@ -97,8 +97,8 @@ The first version was designed as a multi-user cloud app (Supabase, Inngest, Res
 
 ## Not legal advice
 
-Nothing in this project is legal advice. The request wording is a draft that has not been checked against the legislation, and it may not fit your situation.
+Nothing in this project is legal advice. The request wording follows the regulator's published text and guidance but has not been reviewed by a lawyer, and it may not fit your situation.
 
 ## Licence
 
-No licence has been chosen yet. Until one is added, all rights are reserved.
+[MIT](LICENSE).
