@@ -91,11 +91,12 @@ Scope changed on 2026-12-01: the guided web form was done in M2, and additional 
 - Rule packs and letters for GDPR/UK erasure and objection, CCPA deletion and opt-out, and a generic letter, each checked against the regulator's published text.
 - Verification of the US entries people actually need, promoted from unverified one at a time.
 
-## M3c: Household and upkeep
+## M3c: Household and upkeep (in progress; brief: `briefs/M3c-household-upkeep.md`)
 
-- Additional household profiles in one vault.
-- Reminders to check a broker again after a request is finished (brokers re-acquire data).
-- Web forms' fields recorded for the verified entries, and which kinds of request each channel takes.
+- Upkeep: the gaps the M3 review left (the record of what a letter disclosed always matching the letter, typing before a page is ready, setting a passphrase from the recovery key, restore without the large body limit).
+- Several people in one vault, each with their own details and requests; a household view of the dashboard.
+- A reminder to check a broker again after a request is finished (brokers re-acquire data).
+- Registry: which kinds of request each channel takes, and the fields of the verified entries' web forms, read from the companies' own forms.
 
 ## M4: Ready for strangers
 
