@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { wordingChanged, wordingChecked } from '../wording'
+import { complaintWordingChecked, wordingChanged, wordingChecked } from '../wording'
 
 const rules = { wording_verified: true }
 
@@ -22,6 +22,15 @@ describe('wordingChecked', () => {
   it('claims nothing when the rule pack is missing or not marked as checked', () => {
     expect(wordingChecked({ templateId: 'au-app7', templateVersion: 1 }, { wording_verified: false })).toBe(false)
     expect(wordingChecked({ templateId: 'au-app7', templateVersion: 1 }, null)).toBe(false)
+  })
+})
+
+describe('complaintWordingChecked', () => {
+  it('claims nothing for the complaint: its wording has not been checked against the legislation', () => {
+    expect(complaintWordingChecked({ templateId: 'au-complaint', templateVersion: 1 }, rules)).toBe(false)
+    expect(complaintWordingChecked({ templateId: 'au-complaint', templateVersion: 2 }, rules)).toBe(false)
+    // A letter template is not a complaint template.
+    expect(complaintWordingChecked({ templateId: 'au-app7', templateVersion: 1 }, rules)).toBe(false)
   })
 })
 

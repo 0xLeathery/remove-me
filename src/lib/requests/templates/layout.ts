@@ -31,7 +31,10 @@ export function recipientBlock(recipientName: string, postalAddress?: string): s
  * The whole letter around `middle` (the request itself, one entry per line,
  * `''` for an empty line).
  */
-export function letterBody(input: LetterInput, middle: readonly string[]): string {
+export function letterBody(
+  input: Pick<LetterInput, 'ref' | 'date' | 'recipientName' | 'postalAddress' | 'fullName' | 'contactEmail' | 'identifiers'>,
+  middle: readonly string[]
+): string {
   const identifiers = input.identifiers ?? [
     { label: 'Name', value: input.fullName },
     { label: 'Email', value: input.contactEmail },

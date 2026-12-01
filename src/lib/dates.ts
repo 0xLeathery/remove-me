@@ -67,6 +67,16 @@ export function addDays(date: string, days: number): string {
   return `${pad(moved.getUTCFullYear(), 4)}-${pad(moved.getUTCMonth() + 1, 2)}-${pad(moved.getUTCDate(), 2)}`
 }
 
+/** How many calendar days `to` is after `from` (negative when it is before). */
+export function daysBetween(from: string, to: string): number {
+  const start = required(from)
+  const end = required(to)
+  const day = 24 * 60 * 60 * 1000
+  return Math.round(
+    (Date.UTC(end.year, end.month - 1, end.day) - Date.UTC(start.year, start.month - 1, start.day)) / day
+  )
+}
+
 /** The same day one year earlier (28 February for a 29 February). */
 export function oneYearBefore(date: string): string {
   const { year, month, day } = required(date)

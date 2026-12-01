@@ -8,7 +8,7 @@
  * No server-only imports: the letter editor uses `wordingChanged` in the
  * browser, as the person types.
  */
-import { getTemplateVersion } from './templates'
+import { getComplaintTemplateVersion, getTemplateVersion } from './templates'
 
 /**
  * Whether the template version that wrote a request was checked against
@@ -19,6 +19,18 @@ export function wordingChecked(
   rules: { wording_verified: boolean } | null
 ): boolean {
   const template = getTemplateVersion(request.templateId, request.templateVersion)
+  return (template?.wordingVerified ?? false) && (rules?.wording_verified ?? false)
+}
+
+/**
+ * The same for a complaint to the organisation: whether the version of the
+ * complaint template that wrote it was checked against the legislation.
+ */
+export function complaintWordingChecked(
+  complaint: { templateId: string; templateVersion: number },
+  rules: { wording_verified: boolean } | null
+): boolean {
+  const template = getComplaintTemplateVersion(complaint.templateId, complaint.templateVersion)
   return (template?.wordingVerified ?? false) && (rules?.wording_verified ?? false)
 }
 
