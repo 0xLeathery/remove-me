@@ -8,7 +8,9 @@
  * It has not been reviewed by a lawyer. Australian law gives no general
  * right to erasure, and this letter does not ask for one.
  *
- * Any change to the wording needs a new `version`.
+ * Version 1 was revised once before anything was released. From the first
+ * release on, any change to the wording needs a new `version`, because sent
+ * requests record the version they used.
  */
 import { formatLongDate } from '@/lib/dates'
 import type { Letter, LetterInput, LetterTemplate } from './types'
