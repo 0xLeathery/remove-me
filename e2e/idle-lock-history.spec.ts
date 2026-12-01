@@ -16,6 +16,7 @@
  */
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test'
 import { BASE_URL, PASSPHRASE, PERSONA, evidence, startApp, type AppServer } from './support/app'
+import { completeOnboarding, setUpVault } from './support/flows'
 
 const IDLE_SECONDS = 4
 const IDLE_MS = IDLE_SECONDS * 1000
@@ -44,20 +45,8 @@ test.beforeAll(async ({ browser }) => {
   const context = await browser.newContext({ baseURL: BASE_URL })
   const page = await context.newPage()
   try {
-    await page.goto('/setup')
-    await page.getByLabel('Passphrase', { exact: true }).fill(PASSPHRASE)
-    await page.getByLabel('Type it again').fill(PASSPHRASE)
-    await page.getByRole('button', { name: 'Create vault' }).click()
-    await expect(page.getByTestId('recovery-key')).toBeVisible()
-
-    await page.goto('/profile')
-    await page.waitForLoadState('networkidle')
-    await page.getByLabel('First name').fill(PERSONA.firstName)
-    await page.getByLabel('Last name').fill(PERSONA.lastName)
-    await page.getByLabel('Contact email').fill(PERSONA.email)
-    await page.getByLabel('State or territory').selectOption({ label: PERSONA.state })
-    await page.getByRole('button', { name: 'Save profile' }).click()
-    await expect(page.getByRole('status').filter({ hasText: 'Profile saved.' })).toBeVisible()
+    await setUpVault(page)
+    await completeOnboarding(page)
 
     await page.goto('/brokers')
     await page.waitForLoadState('networkidle')
@@ -190,9 +179,9 @@ async function unlock(page: Page): Promise<void> {
 
 async function expectProfileShown(page: Page): Promise<void> {
   await expect(page).toHaveURL(/\/profile$/)
-  await expect(page.getByLabel('First name')).toBeVisible()
-  await expect(page.getByLabel('First name')).toHaveValue(PERSONA.firstName)
-  await expect(page.getByLabel('Contact email')).toHaveValue(PERSONA.email)
+  await expect(page.getByTestId('profile-name')).toBeVisible()
+  await expect(page.getByTestId('profile-name')).toHaveText(`${PERSONA.firstName} ${PERSONA.lastName}`)
+  await expect(page.getByRole('region', { name: 'Email addresses' })).toContainText(PERSONA.email)
 }
 
 /** Opens the persona's letter from the requests list, by links only. */

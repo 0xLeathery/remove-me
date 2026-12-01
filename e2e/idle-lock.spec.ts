@@ -4,6 +4,7 @@
  */
 import { expect, test } from '@playwright/test'
 import { PASSPHRASE, evidence, startApp, type AppServer } from './support/app'
+import { completeOnboarding, setUpVault } from './support/flows'
 
 const IDLE_SECONDS = 3
 
@@ -21,11 +22,9 @@ test.afterAll(async () => {
 })
 
 test('R15: a request after the idle limit is sent to /unlock', async ({ page }) => {
-  await page.goto('/setup')
-  await page.getByLabel('Passphrase', { exact: true }).fill(PASSPHRASE)
-  await page.getByLabel('Type it again').fill(PASSPHRASE)
-  await page.getByRole('button', { name: 'Create vault' }).click()
-  await expect(page.getByTestId('recovery-key')).toBeVisible()
+  // A vault with a profile, so that the dashboard and the brokers page open.
+  await setUpVault(page)
+  await completeOnboarding(page)
 
   // Within the limit the session works, and each request restarts the timer.
   await page.goto('/dashboard')

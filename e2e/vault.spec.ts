@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import { HOST, PASSPHRASE, PORT, REPO_ROOT, evidence, startApp, type AppServer } from './support/app'
+import { completeOnboarding } from './support/flows'
 
 test.describe.configure({ mode: 'serial' })
 
@@ -129,8 +130,9 @@ test('R2: setup rejects a short or mismatched passphrase, then shows the recover
     await expect(proceed).toBeEnabled({ timeout: 2000 })
   }).toPass()
   await proceed.click()
-  await expect(page).toHaveURL(/\/dashboard$/)
-  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible()
+  // A new vault has no profile yet: the app opens on the onboarding wizard.
+  await expect(page).toHaveURL(/\/onboarding$/)
+  await expect(page.getByRole('heading', { name: 'Your details', level: 1 })).toBeVisible()
   for (const label of ['Dashboard', 'Brokers', 'Requests', 'Profile', 'Settings']) {
     await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: label })).toBeVisible()
   }
@@ -145,6 +147,10 @@ test('R2: setup rejects a short or mismatched passphrase, then shows the recover
 
   // Nothing is kept in browser storage.
   expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0)
+
+  // With a profile saved, the dashboard opens (the later checks start from it).
+  await completeOnboarding(page)
+  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible()
 
   // "Once": the key cannot be shown again, and setup cannot be repeated.
   await page.goto('/setup')

@@ -11,6 +11,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import { PASSPHRASE, PERSONA, evidence, startApp, type AppServer } from './support/app'
+import { completeOnboarding, setUpVault } from './support/flows'
 
 test.describe.configure({ mode: 'serial' })
 
@@ -153,42 +154,34 @@ async function prepareEquifaxRequest() {
 }
 
 test('set up the vault for the slice', async () => {
-  await page.goto('/setup')
-  await page.getByLabel('Passphrase', { exact: true }).fill(PASSPHRASE)
-  await page.getByLabel('Type it again').fill(PASSPHRASE)
-  await page.getByRole('button', { name: 'Create vault' }).click()
-  await expect(page.getByTestId('recovery-key')).toBeVisible()
+  // A new vault has no profile yet, so the app opens on the onboarding wizard.
+  await setUpVault(page)
   await page.goto('/dashboard')
-  await expect(page).toHaveURL(/\/dashboard$/)
-  // With no profile yet, the dashboard says where to start.
-  await expect(page.getByRole('main').getByRole('link', { name: 'profile' })).toBeVisible()
+  await expect(page).toHaveURL(/\/onboarding$/)
+  expect(query(dbFile(), 'SELECT id FROM profiles')).toHaveLength(0)
 })
 
 test('R8: the profile is saved for the persona and shown again after reload', async () => {
+  // The slice uses the smallest profile: the name, Queensland and the contact
+  // email (what a profile held before the wizard existed). The full wizard
+  // and the profile cards are checked in profile.spec.ts.
+  await page.goto('/onboarding')
+  await completeOnboarding(page, 'minimal')
+
   await page.goto('/profile')
-  await expect(page.getByLabel('Country')).toHaveValue('AU')
-
-  // An empty form is refused and stores nothing.
-  await expect(async () => {
-    await page.getByRole('button', { name: 'Save profile' }).click({ timeout: 2000 })
-    await expect(page.getByRole('alert').filter({ hasText: 'Check the marked fields.' })).toBeVisible({ timeout: 3000 })
-  }).toPass()
-  expect(query(dbFile(), 'SELECT id FROM profiles')).toHaveLength(0)
-
-  await page.getByLabel('First name').fill(PERSONA.firstName)
-  await page.getByLabel('Last name').fill(PERSONA.lastName)
-  await page.getByLabel('Contact email').fill(PERSONA.email)
-  await page.getByLabel('State or territory').selectOption({ label: PERSONA.state })
-  await page.getByRole('button', { name: 'Save profile' }).click()
-  await expect(page.getByRole('status').filter({ hasText: 'Profile saved.' })).toBeVisible()
+  const name = page.getByRole('region', { name: 'Name', exact: true })
+  const emails = page.getByRole('region', { name: 'Email addresses' })
+  const place = page.getByRole('region', { name: 'Where you live' })
+  await expect(name.getByTestId('profile-name')).toHaveText(FULL_NAME)
+  await expect(emails).toContainText(PERSONA.email)
+  await expect(place).toContainText('Queensland, Australia')
   await page.screenshot({ path: evidence('R8a-profile-saved.png'), fullPage: true })
 
   await page.reload()
-  await expect(page.getByLabel('First name')).toHaveValue(PERSONA.firstName)
-  await expect(page.getByLabel('Last name')).toHaveValue(PERSONA.lastName)
-  await expect(page.getByLabel('Contact email')).toHaveValue(PERSONA.email)
-  await expect(page.getByLabel('Country')).toHaveValue('AU')
-  await expect(page.getByLabel('State or territory')).toHaveValue('QLD')
+  await expect(name.getByTestId('profile-name')).toHaveText(FULL_NAME)
+  await expect(emails).toContainText(PERSONA.email)
+  await expect(emails.getByRole('listitem')).toContainText('Brokers reply to this address')
+  await expect(place).toContainText('Queensland, Australia')
   await page.screenshot({ path: evidence('R8b-profile-shown-after-reload.png'), fullPage: true })
 
   // Stored as the brief says: a jurisdiction code, and one contact-mailbox email row.
@@ -421,10 +414,9 @@ test('R6 (with data): after a restart the vault is locked, and after unlock the 
   await page.screenshot({ path: evidence('R6d-dashboard-intact-after-restart.png'), fullPage: true })
 
   await page.goto('/profile')
-  await expect(page.getByLabel('First name')).toHaveValue(PERSONA.firstName)
-  await expect(page.getByLabel('Last name')).toHaveValue(PERSONA.lastName)
-  await expect(page.getByLabel('Contact email')).toHaveValue(PERSONA.email)
-  await expect(page.getByLabel('State or territory')).toHaveValue('QLD')
+  await expect(page.getByTestId('profile-name')).toHaveText(FULL_NAME)
+  await expect(page.getByRole('region', { name: 'Email addresses' })).toContainText(PERSONA.email)
+  await expect(page.getByTestId('profile-place')).toHaveText('Queensland, Australia')
   await page.screenshot({ path: evidence('R6e-profile-intact-after-restart.png'), fullPage: true })
 
   await page.goto(first.url)
@@ -444,7 +436,7 @@ test('R6 (with data): after a restart the vault is locked, and after unlock the 
     [
       'Server stopped and started again on the same data directory.',
       'Data pages and /settings/backup refused until unlock (redirect to /unlock, 401).',
-      'After unlock: the dashboard rows, the profile form and the sent letter match what was entered before the restart.',
+      'After unlock: the dashboard rows, the profile page and the sent letter match what was entered before the restart.',
       `Rows identical before and after: profiles ${after.profiles.length}, identifiers ${after.identifiers.length}, requests ${after.requests.length}, request_events ${after.events.length}`,
       '',
     ].join('\n')
@@ -507,7 +499,7 @@ test('R14: the backup is a valid SQLite file; "Delete everything" returns to /se
   await unlock()
   await expect(row(first.ref).getByTestId('request-state')).toHaveText('Sent')
   await page.goto('/profile')
-  await expect(page.getByLabel('Last name')).toHaveValue(PERSONA.lastName)
+  await expect(page.getByTestId('profile-name')).toHaveText(FULL_NAME)
   await page.screenshot({ path: evidence('R14d-backup-restored-by-hand.png'), fullPage: true })
 
   writeFileSync(
