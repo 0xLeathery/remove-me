@@ -12,10 +12,10 @@
  * - `Referrer-Policy: no-referrer`: no address of this app, which can hold a
  *   request's ID, goes to a broker's site when its link is followed.
  *
- * Styles allow inline: the interface libraries (Radix, Sonner) set `style`
- * attributes and add a style element at run time, neither of which can
- * carry a nonce. Styles cannot run code or send data on their own here
- * because images, fonts and connections are held to this origin.
+ * Styles allow inline: the toast library (Sonner) sets `style` attributes
+ * and adds a style element at run time, neither of which can carry a
+ * nonce. Styles cannot run code or send data on their own here because
+ * images, fonts and connections are held to this origin.
  */
 
 /** A fresh nonce for one response: 128 random bits in base64. */

@@ -248,38 +248,6 @@ function insertDraft(id: string, input: NewRequest, sealed: string, now: string)
   insertRequestEvent({ id: randomUUID(), requestId: id, type: 'created', occurredAt: now, sealed: null })
 }
 
-/**
- * Stores a new draft and its `created` event.
- * @throws when the reference code is already used, or the profile or broker does not exist
- */
-export async function createRequest(vault: UnlockedVault, input: NewRequest): Promise<RequestRecord> {
-  const id = randomUUID()
-  const sealed = await vault.seal('requests', id, input.letter)
-  const now = new Date().toISOString()
-
-  getDb().transaction(() => insertDraft(id, input, sealed, now))
-
-  return {
-    id,
-    profileId: input.profileId,
-    brokerSlug: input.brokerSlug,
-    kind: input.kind,
-    legalBasis: input.legalBasis,
-    channel: input.channel,
-    status: 'draft',
-    refToken: input.refToken,
-    templateId: input.templateId,
-    templateVersion: input.templateVersion,
-    letter: input.letter,
-    sentAt: null,
-    dueAt: null,
-    complaintSentAt: null,
-    complaintDueAt: null,
-    createdAt: now,
-    updatedAt: now,
-  }
-}
-
 /** The ID of this profile's open draft for a broker and kind (the oldest, if several), or `null`. */
 export function findOpenDraft(profileId: string, brokerSlug: string, kind: string): string | null {
   const row = getDb().get<{ id: string }>(

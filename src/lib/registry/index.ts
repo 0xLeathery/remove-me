@@ -141,11 +141,3 @@ export function letterChannels(broker: BrokerEntry): LetterChannel[] {
 export function webFormChannel(broker: BrokerEntry): WebFormChannel | null {
   return offeredChannels(broker).find((channel) => channel.type === 'web_form') ?? null
 }
-
-/**
- * The channel a letter to this broker would use when none is chosen, or
- * `null` when the broker takes no letters (for example only its web form).
- */
-export function letterChannel(broker: BrokerEntry): LetterChannel | null {
-  return letterChannels(broker)[0] ?? null
-}

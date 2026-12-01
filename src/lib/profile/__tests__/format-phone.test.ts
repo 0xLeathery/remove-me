@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addressLines, addressOneLine, fullName } from '../format'
+import { addressLines, addressOneLine } from '../format'
 import { formatPhone, toE164 } from '../phone'
 
 describe('toE164', () => {
@@ -38,16 +38,6 @@ describe('formatPhone', () => {
 
   it('returns anything else as it is', () => {
     expect(formatPhone('not a number')).toBe('not a number')
-  })
-})
-
-describe('fullName', () => {
-  it('joins the parts, leaving out a missing middle name', () => {
-    expect(fullName({ firstName: 'Zebediah', lastName: 'Quartermaine' })).toBe('Zebediah Quartermaine')
-    expect(fullName({ firstName: 'Zebediah', middleName: 'Orlando', lastName: 'Quartermaine' })).toBe(
-      'Zebediah Orlando Quartermaine'
-    )
-    expect(fullName({ firstName: 'Zebediah', middleName: '', lastName: 'Quartermaine' })).toBe('Zebediah Quartermaine')
   })
 })
 

@@ -3,7 +3,8 @@
 import { redirect } from 'next/navigation'
 import { clientToday, todayIso } from '@/lib/dates'
 import { DEVICE_DATE_MESSAGE } from '@/lib/requests/messages'
-import { CORRECTION_MAX_LENGTH, prepareRequest, type PrepareFailure } from '@/lib/requests/prepare'
+import { CORRECTION_MAX_LENGTH } from '@/lib/requests/limits'
+import { prepareRequest, type PrepareFailure } from '@/lib/requests/prepare'
 import { requireUnlockedForAction } from '@/lib/vault'
 
 export interface PrepareState {

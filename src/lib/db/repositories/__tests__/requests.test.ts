@@ -6,7 +6,6 @@ import { appendRequestEvent, listRequestEvents } from '../request-events'
 import {
   changeRequest,
   createDraftOnce,
-  createRequest,
   discardDraft,
   findOpenDraft,
   getRequest,
@@ -15,6 +14,7 @@ import {
   refTokenExists,
   saveDraftLetter,
   type NewRequest,
+  type RequestRecord,
 } from '../requests'
 import { MINIMAL_PROFILE, PERSONA, containsText, createTestVault, vault, type TestVault } from './helpers'
 
@@ -47,6 +47,15 @@ function newRequest(overrides: Partial<NewRequest> = {}): NewRequest {
   }
 }
 
+/** Stores a new draft the way the app does, and reads it back. */
+async function createRequest(unlocked: typeof vault, input: NewRequest): Promise<RequestRecord> {
+  const { id, created } = await createDraftOnce(unlocked, input)
+  if (!created) throw new Error('An open draft for this broker and kind already existed')
+  const stored = await getRequest(unlocked, id)
+  if (!stored) throw new Error('The draft was not stored')
+  return stored
+}
+
 beforeEach(async () => {
   test = await createTestVault()
   listBrokers() // puts the registry brokers in the table
@@ -57,7 +66,7 @@ afterEach(() => {
   test.cleanup()
 })
 
-describe('createRequest', () => {
+describe('a new draft', () => {
   it('stores a draft and reads it back with its letter', async () => {
     const created = await createRequest(vault, newRequest())
     expect(created.status).toBe('draft')
@@ -90,12 +99,13 @@ describe('createRequest', () => {
     await createRequest(vault, newRequest())
     expect(refTokenExists('RM-7F3K2Q')).toBe(true)
     expect(refTokenExists('RM-AAAAAA')).toBe(false)
-    await expect(createRequest(vault, newRequest())).rejects.toThrow()
+    // Another kind, so it is not the open draft given back: only the code clashes.
+    await expect(createDraftOnce(vault, newRequest({ kind: 'access' }))).rejects.toThrow(/UNIQUE/i)
     expect(listRequestSummaries()).toHaveLength(1)
   })
 
   it('refuses a broker that is not in the table', async () => {
-    await expect(createRequest(vault, newRequest({ brokerSlug: 'nobody' }))).rejects.toThrow()
+    await expect(createDraftOnce(vault, newRequest({ brokerSlug: 'nobody' }))).rejects.toThrow(/FOREIGN KEY/i)
   })
 
   it('returns null for an unknown ID', async () => {
@@ -404,7 +414,7 @@ describe('listRequestSummaries', () => {
 
   it('lists requests newest first with the broker name and no sealed content', async () => {
     const first = await createRequest(vault, newRequest())
-    const second = await createRequest(vault, newRequest({ refToken: 'RM-222222' }))
+    const second = await createRequest(vault, newRequest({ kind: 'access', refToken: 'RM-222222' }))
     getDb().run("UPDATE requests SET created_at = '2026-11-01T00:00:00.000Z' WHERE id = ?", first.id)
 
     const summaries = listRequestSummaries()

@@ -6,7 +6,6 @@ import {
   brokerName,
   getBroker,
   getRulePack,
-  letterChannel,
   letterChannels,
   listBrokers,
   listUnverifiedBrokers,
@@ -136,7 +135,6 @@ describe('reading brokers', () => {
     for (const entry of unverified) {
       expect(entry.verification.status).toBe('unverified')
       expect(letterChannels(entry)).toEqual([])
-      expect(letterChannel(entry)).toBeNull()
       expect(webFormChannel(entry)).toBeNull()
     }
   })
@@ -151,7 +149,6 @@ describe('reading brokers', () => {
   it('offers a letter by email first, then by post, and knows a web form', () => {
     const equifax = getBroker('equifax-marketing-au')!
     expect(letterChannels(equifax).map((channel) => channel.type)).toEqual(['email', 'post'])
-    expect(letterChannel(equifax)?.type).toBe('email')
     expect(webFormChannel(equifax)).toBeNull()
 
     const experian = getBroker('experian-au')!
@@ -170,7 +167,7 @@ describe('reading brokers', () => {
 
     const equifax = getBroker('equifax-marketing-au')!
     expect(equifax.legal_name).toBe('Equifax Australia Marketing Services Pty Limited')
-    expect(letterChannel(equifax)).toEqual({ type: 'email', address: 'customercomplaintsAU@equifax.com' })
+    expect(letterChannels(equifax)[0]).toEqual({ type: 'email', address: 'customercomplaintsAU@equifax.com' })
     expect(JSON.stringify(listBrokers())).not.toContain('someone-else@example.test')
   })
 

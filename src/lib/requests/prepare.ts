@@ -35,6 +35,7 @@ import type { UnlockedVault } from '@/lib/vault'
 import { disclosedDetails } from './disclosed'
 import { dueDate } from './due'
 import { hasVisibleText } from './letter-text'
+import { CORRECTION_MAX_LENGTH } from './limits'
 import { requestName } from './name'
 import { checkRecipient } from './recipient'
 import { generateRef } from './ref'
@@ -60,9 +61,6 @@ const CHANNEL_ORDER: readonly RequestChannel[] = ['email', 'web_form', 'post']
 
 /** Stored as the template of a request that has no letter. */
 export const WEB_FORM_TEMPLATE = { id: 'web-form', version: 1 } as const
-
-/** The longest correction text a letter takes. */
-export const CORRECTION_MAX_LENGTH = 4000
 
 export interface KindOption {
   kind: OfferedKind

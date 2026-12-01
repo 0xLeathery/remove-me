@@ -7,6 +7,7 @@ import { Label } from '@/components/ui/label'
 import { noteTyping } from '@/components/vault/activity'
 import { useUnsavedWarning } from '@/components/vault/unsaved-warning'
 import { CHANNEL_CHOICES, KIND_CHOICES } from '@/lib/requests/labels'
+import { CORRECTION_MAX_LENGTH } from '@/lib/requests/limits'
 import type { KindOption } from '@/lib/requests/prepare'
 import { useHydrated } from '@/lib/use-hydrated'
 import { useToday } from '@/lib/use-today'
@@ -37,7 +38,6 @@ interface PrepareFormProps {
   serverToday: string
 }
 
-const CORRECTION_MAX_LENGTH = 4000
 const initialState: PrepareState = {}
 
 const fieldset = 'rounded-xl border p-6'
