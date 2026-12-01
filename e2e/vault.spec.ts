@@ -272,7 +272,7 @@ test('R6: after a server restart the vault is locked, and unlocking finds it int
       `Data pages redirected to /unlock after restart: ${DATA_PAGES.join(', ')}`,
       'Unlock with the original passphrase succeeded.',
       `vault_meta rows before restart: ${before.length}; identical after restart: true`,
-      'Note: no profile or request data exists at this stage of M1; this check covers the vault itself.',
+      'This check covers the vault record. The same restart with a profile and requests in place is in proving-slice.spec.ts (R6-restart-with-data.log).',
       '',
     ].join('\n')
   )
