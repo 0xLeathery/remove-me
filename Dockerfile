@@ -2,7 +2,7 @@
 # Build:  docker compose build        Run:  docker compose up
 #
 # Not built on the development machine (no Docker there); CI builds it and
-# checks that /setup answers.
+# checks that /healthz answers 200 (writable /data, SQLite, registry).
 
 FROM node:24-slim AS build
 WORKDIR /app
