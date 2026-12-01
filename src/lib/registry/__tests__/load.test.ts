@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { getTemplate } from '@/lib/requests/templates'
 import { RegistryError, loadRegistry } from '../load'
 import { offeredChannels } from '../schema'
 
@@ -111,7 +112,7 @@ describe('the registry shipped with the app', () => {
         request_kinds: ['stop_marketing', 'source', 'access', 'correction'],
         response_days: 30,
         regulator: 'Office of the Australian Information Commissioner (OAIC)',
-        templates: { stop_marketing: 'au-app7' },
+        templates: { stop_marketing: 'au-app7', access: 'au-app12', correction: 'au-app13' },
         wording_verified: true,
         wording_checked_on: '2026-12-01',
         wording_source:
@@ -119,6 +120,14 @@ describe('the registry shipped with the app', () => {
         notice: 'This is not legal advice.',
       },
     ])
+  })
+
+  it('names a letter template the app carries for every kind the rule pack maps', () => {
+    for (const pack of registry.rules) {
+      for (const [kind, id] of Object.entries(pack.templates)) {
+        expect(getTemplate(id)?.kind, `${pack.regime} ${kind}`).toBe(kind)
+      }
+    }
   })
 
   it('gives every broker a content hash that changes with its content', () => {

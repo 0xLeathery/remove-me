@@ -12,42 +12,13 @@
  * release on, any change to the wording needs a new `version`, because sent
  * requests record the version they used.
  */
-import { formatLongDate } from '@/lib/dates'
+import { complaintParagraph, letterBody } from './layout'
 import type { Letter, LetterInput, LetterTemplate } from './types'
 
-function addressLines(input: LetterInput): string[] {
-  if (!input.postalAddress) return []
-  const lines = input.postalAddress
-    .split('\n')
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0)
-  // Some published addresses start with the company name, which the line
-  // above the address already gives.
-  if (lines[0]?.toLowerCase() === input.recipientName.trim().toLowerCase()) lines.shift()
-  return lines
-}
-
 function render(input: LetterInput): Letter {
-  const identifiers = input.identifiers ?? [
-    { label: 'Name', value: input.fullName },
-    { label: 'Email', value: input.contactEmail },
-  ]
-
   const subject = `Request under Australian Privacy Principle 7 (ref ${input.ref})`
 
-  const body = [
-    formatLongDate(input.date),
-    '',
-    'Privacy Officer',
-    input.recipientName,
-    ...addressLines(input),
-    '',
-    'Dear Privacy Officer,',
-    '',
-    'I am writing about personal information you may hold about me. These details should let you find my records:',
-    '',
-    ...identifiers.map((identifier) => `${identifier.label}: ${identifier.value}`),
-    '',
+  const body = letterBody(input, [
     'I make the following requests under Australian Privacy Principle 7.6 in Schedule 1 to the Privacy Act 1988 (Cth):',
     '',
     '1. Do not send me direct marketing communications.',
@@ -56,13 +27,8 @@ function render(input: LetterInput): Letter {
     '',
     `Australian Privacy Principle 7.7 requires you to give effect to requests 1 and 2 within a reasonable period, to tell me your source within a reasonable period unless that is impracticable or unreasonable, and not to charge me for any of this. Please confirm in writing to ${input.contactEmail} once this has been done.`,
     '',
-    `If I have not heard from you within ${input.responseDays} days of the date of this letter, I will make a formal complaint to you and, if it is not resolved, to the Office of the Australian Information Commissioner.`,
-    '',
-    `Please quote reference ${input.ref} in your reply.`,
-    '',
-    'Yours faithfully,',
-    input.fullName,
-  ].join('\n')
+    complaintParagraph(input),
+  ])
 
   return { subject, body }
 }

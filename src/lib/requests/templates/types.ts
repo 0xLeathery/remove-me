@@ -21,6 +21,8 @@ export interface LetterInput {
   /** Details to list. Defaults to the name and the contact email. */
   identifiers?: LetterIdentifier[]
   responseDays: number
+  /** For a correction request: what is wrong and what it should say, in the person's words. */
+  correction?: string
 }
 
 export interface Letter {
