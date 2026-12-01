@@ -131,6 +131,8 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
         <>
           <LetterEditor
             id={request.id}
+            refToken={request.refToken}
+            recipientEmail={request.channel === 'email' ? request.letter.recipient.email : undefined}
             subject={request.letter.subject}
             body={request.letter.body}
             templateBody={request.letter.templateBody}

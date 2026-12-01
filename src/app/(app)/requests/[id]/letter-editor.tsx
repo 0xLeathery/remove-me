@@ -11,10 +11,15 @@ import { wordingChanged } from '@/lib/requests/wording'
 import { useToday } from '@/lib/use-today'
 import { markSentAction, saveDraftAction, type LetterState } from '../actions'
 import { CopyLetterButton } from './copy-letter-button'
+import { MailActions } from './mail-actions'
 import { WordingNotice } from './wording-notice'
 
 interface LetterEditorProps {
   id: string
+  /** The request's reference code. */
+  refToken: string
+  /** The broker's email address, for a letter that goes by email. */
+  recipientEmail?: string
   subject: string
   body: string
   /** The body as the template wrote it. Absent on requests made before it was recorded. */
@@ -37,6 +42,8 @@ const initialState: LetterState = {}
  */
 export function LetterEditor({
   id,
+  refToken,
+  recipientEmail,
   subject: initialSubject,
   body: initialBody,
   templateBody,
@@ -115,6 +122,8 @@ export function LetterEditor({
           {!busy && !dirty ? saveState.error : ''}
         </p>
       </div>
+
+      {recipientEmail && <MailActions to={recipientEmail} refToken={refToken} subject={subject} body={body} />}
 
       <fieldset className="rounded-xl border p-6">
         <legend className="px-2 text-sm font-semibold">After you have sent it</legend>
