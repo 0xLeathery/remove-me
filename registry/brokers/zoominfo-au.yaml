@@ -27,7 +27,7 @@ honours: [stop_marketing, access, correction]
 limits:
   - The company gives this email address and postal address as a general privacy contact and directs requests to its web form, so it may answer a letter by pointing you to the form.
   - The company's address is in the United States and its privacy policy describes no process specific to Australia. Whether the Privacy Act 1988 applies to it depends on whether it carries on business in Australia, so it may answer under its own policy instead.
-notes: The company holds business-contact profiles. Its privacy page links a separate form for each request, namely "Request Removal" (which it says also opts the profile out of sale or sharing), "Request Access" and "Claim My Profile" (to check and update a profile). Its privacy policy gives this email address and postal address for questions or concerns about its privacy practices. The forms' fields have not been recorded.
+notes: The company holds business-contact profiles. Its privacy page links a separate form for each request, namely "Request Removal" (which it says also opts the profile out of sale or sharing), "Request Access", and "Claim My Profile" under the heading "Verify Profile Data". This registry treats the last as the route for a correction, because the page offers no other for one; the form itself was not read. Its privacy policy gives this email address and postal address for questions or concerns about its privacy practices. The forms' fields have not been recorded.
 verification:
   status: verified
   last_verified: 2026-12-01

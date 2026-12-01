@@ -8,7 +8,7 @@ jurisdictions: [AU]
 channels:
   - type: web_form
     url: https://enterpriseot-privacy.my.onetrust.com/webform/c0a325be-6f68-46be-a0de-e4a750890f7d/237d294b-49ff-4d3c-a728-f4839c8d081b
-    form_note: The form requires a phone number, a full address, and your consent to Acxiom LLC collecting and using your details in the United States to handle the request. Under "Select the Right You Want to Exercise" pick the one that matches your request.
+    form_note: The form requires a phone number, a full address, and your consent to Acxiom LLC collecting and using your details in the United States to handle the request. Under "Select the Right You Want to Exercise" pick the one that matches your request. The form has a CAPTCHA.
     form_fields:
       - { label: Country, value: country, required: true }
       - { label: Requestor's Email, value: email, required: true }
