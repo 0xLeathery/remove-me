@@ -24,6 +24,13 @@ const nextConfig: NextConfig = {
   // make no network calls; advisories are watched through `npm audit`.
   experimental: {
     agentUpgrade: false,
+    // Next.js keeps a copy of every request body that passes src/proxy.ts
+    // and cuts it off at this size (10 MB unless set here). "Restore from a
+    // backup file" takes up to 50 MB (RESTORE_MAX_BYTES in
+    // src/lib/db/restore.ts). One megabyte more than that is let through,
+    // so that a file over the limit still arrives over the limit and is
+    // refused for its size, not cut to fit and then read as damaged.
+    proxyClientMaxBodySize: 51 * 1024 * 1024,
   },
   // `next dev` prints every server action call with its arguments. Form data
   // is not shown today, but a plain argument would be: keep it all out of

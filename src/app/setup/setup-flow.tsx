@@ -6,10 +6,11 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { confirmRecoveryKeyAction, restartSetupAction, setupAction, type SetupState } from './actions'
+import { RestoreBackup } from './restore-backup'
 
 /**
  * What the server found when it rendered the page:
- * - `new`: no vault yet;
+ * - `new`: no vault yet (a passphrase can be chosen, or a backup restored);
  * - `key-not-saved`: this browser's vault was created, but nobody confirmed
  *   that its recovery key was saved (the page was reloaded at that step);
  * - `exists`: a vault exists and there is nothing to do here.
@@ -223,6 +224,8 @@ export function SetupFlow({ view, canStartAgain, minLength }: SetupFlowProps) {
           {pending ? 'Creating the vault…' : 'Create vault'}
         </Button>
       </form>
+
+      <RestoreBackup />
     </section>
   )
 }

@@ -10,7 +10,12 @@ const initialState: UnlockState = {}
 
 type Mode = 'passphrase' | 'recovery'
 
-export function UnlockForm() {
+interface UnlockFormProps {
+  /** True straight after a backup was restored: says which passphrase opens it. */
+  restored?: boolean
+}
+
+export function UnlockForm({ restored = false }: UnlockFormProps) {
   const [state, formAction, pending] = useActionState(unlockAction, initialState)
   const [mode, setMode] = useState<Mode>('passphrase')
 
@@ -24,6 +29,13 @@ export function UnlockForm() {
           ? 'Enter your passphrase to open the vault.'
           : 'Enter your recovery key: the one you saved when you set up the vault, or the newest one if you have made another since.'}
       </p>
+
+      {restored && (
+        <p role="note" data-testid="restored-notice" className="mt-4 rounded-lg border p-4 text-sm">
+          <strong>The backup was restored.</strong> The vault is locked. It opens with the passphrase,
+          or the recovery key, it had when the backup was made.
+        </p>
+      )}
 
       <form action={formAction} className="mt-6 space-y-4">
         <input type="hidden" name="mode" value={mode} />

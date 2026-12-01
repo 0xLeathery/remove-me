@@ -53,9 +53,14 @@ export default async function SettingsPage() {
         </h2>
         <p className="text-muted-foreground mt-2 text-sm">
           Downloads a copy of the database file. Your details inside it stay encrypted: it can
-          only be read with your passphrase or your recovery key. Restoring a backup from inside
-          the app is not built yet; to restore one by hand, stop the app and put the file in the
-          data directory under the name <code>remove-me.db</code>.
+          only be read with the passphrase or the recovery key this vault has at the moment you
+          download it.
+        </p>
+        <p data-testid="restore-help" className="text-muted-foreground mt-2 text-sm">
+          To restore a backup, choose “Restore from a backup file” on the first screen of an
+          install that has no vault. A backup is never restored over an existing vault. To bring
+          one back here, use “Delete everything” below first; this vault is then gone, so download
+          a backup of it before that if you may want it again.
         </p>
         <Button asChild variant="outline" className="mt-4">
           {/* A plain link, not a router link: the browser must download the file. */}
