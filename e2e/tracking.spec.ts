@@ -1052,7 +1052,8 @@ test('fix round I5: dates run forward: a complaint dated before the request was 
 
   // 1. The complaint recorded as sent on the request's own day, then on the day its answer was due.
   const sendIt = page.getByRole('button', { name: 'I’ve sent the complaint' })
-  const complaintAlert = page.locator('fieldset').filter({ has: sendIt }).getByRole('alert')
+  // The part of the editor that records the complaint as sent (since M3c the whole editor is a group too).
+  const complaintAlert = page.getByRole('group', { name: 'After you have sent the complaint' }).getByRole('alert')
   const tooEarly = `The complaint cannot have been sent before ${long(day(-9))}: until then the organisation still had time to answer your request.`
   await page.getByLabel('Date sent').fill(iso(day(-40)))
   await sendIt.click()
@@ -1131,6 +1132,10 @@ test('fix round I2: a "no response" complaint written before a reply is recorded
   const body = page.getByLabel('Complaint', { exact: true })
   await expect(body).toHaveValue(/I have not received a response\./)
   await expect(page.getByTestId('complaint-stale')).toHaveCount(0)
+  // A second tab keeps this page as it is now, with its "I've sent the complaint" button (see below).
+  const olderTab = await context.newPage()
+  await olderTab.goto(`${request.url}/complaint`)
+  await expect(olderTab.getByRole('button', { name: 'I’ve sent the complaint' })).toBeEnabled()
 
   // Before it is sent, a reply arrives and is recorded. The request's page says what that means for the draft.
   await openRequest(request)
@@ -1150,12 +1155,17 @@ test('fix round I2: a "no response" complaint written before a reply is recorded
   await expect(startAgain).toBeEnabled()
   await expect(body).toHaveValue(/I have not received a response\./)
 
-  const sendIt = page.getByRole('button', { name: 'I’ve sent the complaint' })
+  // Since M3c the page of a complaint that is out of date no longer offers to record it as sent.
+  await expect(page.getByRole('button', { name: 'I’ve sent the complaint' })).toHaveCount(0)
+  await expect(page.getByLabel('Date sent')).toHaveCount(0)
+
+  // The tab that was opened before the reply still has the button. The server refuses it.
   const refusal =
-    'A reply was recorded after this complaint was written, and the complaint says that no response came. It cannot be recorded as sent. Discard it and prepare a new one.'
-  await sendIt.click()
-  await expect(page.locator('fieldset').filter({ has: sendIt }).getByRole('alert')).toHaveText(refusal)
-  await expect(page).toHaveURL(`${request.url}/complaint`)
+    'A reply was recorded after this complaint was written, so what the complaint says about their response is out of date. It cannot be recorded as sent. Discard it and prepare a new one.'
+  await olderTab.getByRole('button', { name: 'I’ve sent the complaint' }).click()
+  await expect(olderTab.getByRole('group', { name: 'After you have sent the complaint' }).getByRole('alert')).toHaveText(refusal)
+  await expect(olderTab).toHaveURL(`${request.url}/complaint`)
+  await olderTab.close()
   expect(
     query(
       `SELECT status, complaint_sent_at, (SELECT COUNT(*) FROM request_events e WHERE e.request_id = r.id) AS events
@@ -1183,9 +1193,9 @@ test('fix round I2: a "no response" complaint written before a reply is recorded
     m3FixEvidence('I2-no-stale-complaint.log'),
     [
       `${request.ref} (${APOLLO}): sent ${long(day(-35))}, overdue. A complaint was prepared: "I have not received a response."`,
-      `Then "They acknowledged it" was recorded, dated ${long(day(-1))}. The request's page: "A reply was recorded after it was written. It still says that no response came, so it can no longer be recorded as sent."`,
+      `Then "They acknowledged it" was recorded, dated ${long(day(-1))}. The request's page: "A reply was recorded after it was written. What it says about their response is out of date, so it can no longer be recorded as sent."`,
       `The complaint's page: "A reply was recorded after this complaint was written. You recorded “They acknowledged it”, dated ${long(day(-1))}. ..." with "Discard it and prepare a new one".`,
-      `"I've sent the complaint" on that page → "${refusal}"`,
+      `That page no longer offers "I've sent the complaint" (since M3c). Pressed in a tab opened before the reply was recorded → "${refusal}"`,
       'After it: no complaint date in the database, three events, state "Acknowledged".',
       `"Discard it and prepare a new one" → back on the request, which asks for a reason; the new complaint reads "You responded on ${long(day(-1))}, but your response does not resolve my request: ${reason}" and was then recorded as sent today.`,
       '',
