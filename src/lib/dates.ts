@@ -1,0 +1,74 @@
+/**
+ * Calendar dates as `YYYY-MM-DD` strings.
+ *
+ * Sent and due dates are days, not moments, so they are stored and compared
+ * as plain date strings (which sort correctly as text). All arithmetic here
+ * is done on the calendar, never through the local time zone.
+ */
+
+const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/
+
+const MONTHS = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+]
+
+function parts(value: string): { year: number; month: number; day: number } | null {
+  const match = ISO_DATE.exec(value)
+  if (!match) return null
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const day = Number(match[3])
+  const check = new Date(Date.UTC(year, month - 1, day))
+  if (
+    check.getUTCFullYear() !== year ||
+    check.getUTCMonth() !== month - 1 ||
+    check.getUTCDate() !== day
+  ) {
+    return null
+  }
+  return { year, month, day }
+}
+
+function required(value: string) {
+  const parsed = parts(value)
+  if (!parsed) throw new Error('Not a date in the form YYYY-MM-DD')
+  return parsed
+}
+
+function pad(value: number, length: number): string {
+  return String(value).padStart(length, '0')
+}
+
+/** Whether `value` is a real calendar date written as `YYYY-MM-DD`. */
+export function isIsoDate(value: unknown): value is string {
+  return typeof value === 'string' && parts(value) !== null
+}
+
+/** The calendar date, in this machine's time zone, of `now`. */
+export function todayIso(now: Date = new Date()): string {
+  return `${pad(now.getFullYear(), 4)}-${pad(now.getMonth() + 1, 2)}-${pad(now.getDate(), 2)}`
+}
+
+/** The date `days` calendar days after `date` (before it when negative). */
+export function addDays(date: string, days: number): string {
+  const { year, month, day } = required(date)
+  const moved = new Date(Date.UTC(year, month - 1, day + days))
+  return `${pad(moved.getUTCFullYear(), 4)}-${pad(moved.getUTCMonth() + 1, 2)}-${pad(moved.getUTCDate(), 2)}`
+}
+
+/** A date written for a letter, for example `1 December 2026`. */
+export function formatLongDate(date: string): string {
+  const { year, month, day } = required(date)
+  return `${day} ${MONTHS[month - 1]} ${year}`
+}
