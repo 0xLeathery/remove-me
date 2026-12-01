@@ -7,6 +7,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { closeDb, getDbPath } from '@/lib/db'
+import type { NewProfile } from '@/lib/db/repositories/profiles'
 import type { UnlockedVault } from '@/lib/vault'
 import { createVault, lockVault, openSealed, seal } from '@/lib/vault/core'
 
@@ -14,9 +15,58 @@ import { createVault, lockVault, openSealed, seal } from '@/lib/vault/core'
 export const PERSONA = {
   firstName: 'Zebediah',
   lastName: 'Quartermaine',
+  formerName: 'Zebediah Ashgrove',
   email: 'zeb.quartermaine@example.test',
+  oldEmail: 'zq.old@example.test',
+  /** As the persona would type it, and as it is stored. */
+  mobile: '0491 570 156',
+  mobileE164: '+61491570156',
+  address: {
+    line1: '12 Banksia Street',
+    locality: 'Paddington',
+    region: 'QLD',
+    postcode: '4064',
+    country: 'AU',
+    label: 'home',
+  },
   jurisdiction: 'AU-QLD',
 } as const
+
+/** What the first version of the app stored: a name, one contact email, a jurisdiction. */
+export const MINIMAL_PROFILE: NewProfile = {
+  name: { firstName: PERSONA.firstName, lastName: PERSONA.lastName },
+  jurisdiction: PERSONA.jurisdiction,
+  formerNames: [],
+  addresses: [],
+  phones: [],
+  emails: [{ address: PERSONA.email, isContact: true }],
+}
+
+/** The persona's whole profile, as the onboarding wizard saves it. */
+export const FULL_PROFILE: NewProfile = {
+  name: { firstName: PERSONA.firstName, lastName: PERSONA.lastName },
+  jurisdiction: PERSONA.jurisdiction,
+  formerNames: [{ name: PERSONA.formerName }],
+  addresses: [{ ...PERSONA.address }],
+  phones: [{ number: PERSONA.mobileE164 }],
+  emails: [
+    { address: PERSONA.email, isContact: true },
+    { address: PERSONA.oldEmail, isContact: false },
+  ],
+}
+
+/** Every piece of the persona that must never be readable in the database file. */
+export const PERSONA_SECRETS = [
+  PERSONA.firstName,
+  PERSONA.lastName,
+  'Ashgrove',
+  PERSONA.email,
+  PERSONA.oldEmail,
+  PERSONA.mobileE164,
+  '491570156',
+  'Banksia',
+  PERSONA.address.locality,
+] as const
 
 export const vault: UnlockedVault = { seal, open: openSealed }
 

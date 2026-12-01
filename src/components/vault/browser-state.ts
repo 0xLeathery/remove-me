@@ -20,6 +20,44 @@ export function vaultContentWasShown(): boolean {
   return vaultContentShown
 }
 
+let leaving = false
+
+/**
+ * Records that the app itself is about to replace this document with a
+ * full page load: the vault has closed (nothing typed can be saved any
+ * more), or what was typed has just been saved. The "you have unsaved
+ * entries" prompt must not hold the page open then.
+ */
+export function noteDocumentLeaving(): void {
+  leaving = true
+}
+
+/** Whether the app is replacing this document (see `noteDocumentLeaving`). */
+export function isDocumentLeaving(): boolean {
+  return leaving
+}
+
+const unsavedSources = new Set<symbol>()
+
+/**
+ * Registers something on the page that holds entries which are not saved
+ * (see `useUnsavedWarning`).
+ *
+ * @returns a function to call once they are saved or discarded
+ */
+export function noteUnsavedWork(): () => void {
+  const source = Symbol('unsaved')
+  unsavedSources.add(source)
+  return () => {
+    unsavedSources.delete(source)
+  }
+}
+
+/** Whether anything on the page holds entries that are not saved. */
+export function hasUnsavedWork(): boolean {
+  return unsavedSources.size > 0
+}
+
 const CHANNEL = 'remove-me.vault'
 const CLOSED = 'closed'
 

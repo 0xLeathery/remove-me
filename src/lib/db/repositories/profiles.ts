@@ -2,25 +2,30 @@
  * Profiles: who the requests are for.
  *
  * Plaintext columns: `jurisdiction` (for example `AU-QLD`) and flags.
- * Sealed: the name. Callers pass the handle from `requireUnlocked()`.
+ * Sealed: the name, as { firstName, middleName?, lastName }. Everything else
+ * a person gives (email addresses, phone numbers, addresses, former names)
+ * is an `identifiers` row: see `./identifiers`. Callers pass the handle from
+ * `requireUnlocked()`.
  *
- * M1 keeps a single profile; household profiles arrive later.
+ * The app keeps a single profile; household profiles arrive later.
  */
 import 'server-only'
 import { randomUUID } from 'node:crypto'
 import { getDb } from '@/lib/db'
+import type { Address, ProfileName } from '@/lib/profile/types'
 import type { UnlockedVault } from '@/lib/vault'
-
-/** The sealed part of a profile row. */
-interface ProfileSecret {
-  firstName: string
-  lastName: string
-}
-
-/** The sealed part of an identifier row. */
-interface IdentifierSecret {
-  value: string
-}
+import {
+  addressDrafts,
+  checkDrafts,
+  emailDrafts,
+  formerNameDrafts,
+  phoneDrafts,
+  sealDrafts,
+  writeIdentifiers,
+  type IdentifierDraft,
+  type IdentifierKind,
+  type SealedIdentifier,
+} from './identifiers'
 
 interface ProfileRow {
   id: string
@@ -31,33 +36,53 @@ interface ProfileRow {
   updated_at: string
 }
 
-export interface Profile {
+export interface Profile extends ProfileName {
   id: string
   /** Country and region, for example `AU-QLD`. */
   jurisdiction: string
-  firstName: string
-  lastName: string
   onboardingCompleted: boolean
   createdAt: string
   updatedAt: string
 }
 
-export interface MinimalProfileInput {
-  firstName: string
-  lastName: string
-  /** The mailbox requests are sent from and replies come to. */
-  email: string
+/** Everything a new profile is created with (the output of `profileInputSchema`). */
+export interface NewProfile {
+  name: ProfileName
   jurisdiction: string
+  formerNames: { name: string }[]
+  addresses: Address[]
+  /** In E.164. */
+  phones: { number: string }[]
+  /** Exactly one with `isContact`: the mailbox requests are sent from and replies come to. */
+  emails: { address: string; isContact: boolean }[]
+}
+
+/** Thrown by `createProfile` when the install already has a profile. */
+export class ProfileExistsError extends Error {
+  constructor() {
+    super('A profile already exists')
+    this.name = 'ProfileExistsError'
+  }
 }
 
 const COLUMNS = 'id, jurisdiction, sealed, onboarding_completed, created_at, updated_at'
 
+/** The sealed part of a profile row: only what was given. */
+function nameSecret(name: ProfileName): ProfileName {
+  return {
+    firstName: name.firstName,
+    ...(name.middleName ? { middleName: name.middleName } : {}),
+    lastName: name.lastName,
+  }
+}
+
 async function toProfile(vault: UnlockedVault, row: ProfileRow): Promise<Profile> {
-  const secret = await vault.open<ProfileSecret>('profiles', row.id, row.sealed)
+  const secret = await vault.open<ProfileName>('profiles', row.id, row.sealed)
   return {
     id: row.id,
     jurisdiction: row.jurisdiction,
     firstName: secret.firstName,
+    middleName: secret.middleName || undefined,
     lastName: secret.lastName,
     onboardingCompleted: row.onboarding_completed === 1,
     createdAt: row.created_at,
@@ -66,9 +91,7 @@ async function toProfile(vault: UnlockedVault, row: ProfileRow): Promise<Profile
 }
 
 function firstRow(): ProfileRow | undefined {
-  return getDb().get<ProfileRow>(
-    `SELECT ${COLUMNS} FROM profiles ORDER BY created_at, id LIMIT 1`
-  )
+  return getDb().get<ProfileRow>(`SELECT ${COLUMNS} FROM profiles ORDER BY created_at, id LIMIT 1`)
 }
 
 /**
@@ -93,77 +116,92 @@ export async function getProfileById(vault: UnlockedVault, id: string): Promise<
 }
 
 /**
- * Creates the profile, or updates it when one exists, together with its
- * contact email (one `identifiers` row of kind `email` marked as the
- * contact mailbox). Both rows are written in one transaction.
+ * Creates the install's profile with all its identifiers, in one
+ * transaction: everything is written or nothing is.
+ *
+ * @throws ProfileExistsError when a profile already exists. The check is
+ *   made inside the transaction, so of two saves started together only one
+ *   creates a profile.
+ * @throws Error when a list is over its limit or the emails do not hold
+ *   exactly one contact mailbox
  */
-export async function saveMinimalProfile(
-  vault: UnlockedVault,
-  input: MinimalProfileInput
-): Promise<Profile> {
-  const existing = firstRow()
-  const profileId = existing?.id ?? randomUUID()
-  const mailbox = existing
-    ? getDb().get<{ id: string }>(
-        `SELECT id FROM identifiers
-          WHERE profile_id = ? AND kind = 'email' AND is_contact_mailbox = 1
-          ORDER BY created_at, id LIMIT 1`,
-        profileId
-      )
-    : undefined
-  const identifierId = mailbox?.id ?? randomUUID()
+export async function createProfile(vault: UnlockedVault, input: NewProfile): Promise<Profile> {
+  const drafts: Array<[IdentifierKind, IdentifierDraft[]]> = [
+    ['email', emailDrafts(input.emails)],
+    ['phone', phoneDrafts(input.phones)],
+    ['address', addressDrafts(input.addresses)],
+    ['former_name', formerNameDrafts(input.formerNames)],
+  ]
+  for (const [kind, list] of drafts) checkDrafts(kind, list)
+  if (profileExists()) throw new ProfileExistsError()
 
   // Seal first: sealing is asynchronous, the transaction is not.
-  const name: ProfileSecret = { firstName: input.firstName, lastName: input.lastName }
-  const email: IdentifierSecret = { value: input.email }
+  const profileId = randomUUID()
+  const name = nameSecret(input.name)
   const sealedName = await vault.seal('profiles', profileId, name)
-  const sealedEmail = await vault.seal('identifiers', identifierId, email)
+  const identifiers: SealedIdentifier[] = []
+  for (const [kind, list] of drafts) identifiers.push(...(await sealDrafts(vault, kind, list, new Set())))
   const now = new Date().toISOString()
 
   const db = getDb()
   db.transaction(() => {
-    if (existing) {
-      db.run(
-        'UPDATE profiles SET jurisdiction = ?, sealed = ?, updated_at = ? WHERE id = ?',
-        input.jurisdiction,
-        sealedName,
-        now,
-        profileId
-      )
-    } else {
-      db.run(
-        `INSERT INTO profiles (id, jurisdiction, sealed, onboarding_completed, created_at, updated_at)
-         VALUES (?, ?, ?, 1, ?, ?)`,
-        profileId,
-        input.jurisdiction,
-        sealedName,
-        now,
-        now
-      )
-    }
-
-    if (mailbox) {
-      db.run('UPDATE identifiers SET sealed = ?, updated_at = ? WHERE id = ?', sealedEmail, now, identifierId)
-    } else {
-      db.run(
-        `INSERT INTO identifiers (id, profile_id, kind, sealed, is_contact_mailbox, created_at, updated_at)
-         VALUES (?, ?, 'email', ?, 1, ?, ?)`,
-        identifierId,
-        profileId,
-        sealedEmail,
-        now,
-        now
-      )
-    }
+    // Sealing yielded to other requests: look again before writing.
+    if (profileExists()) throw new ProfileExistsError()
+    db.run(
+      `INSERT INTO profiles (id, jurisdiction, sealed, onboarding_completed, created_at, updated_at)
+       VALUES (?, ?, ?, 1, ?, ?)`,
+      profileId,
+      input.jurisdiction,
+      sealedName,
+      now,
+      now
+    )
+    writeIdentifiers(profileId, identifiers, now)
   })
 
   return {
     id: profileId,
     jurisdiction: input.jurisdiction,
-    firstName: input.firstName,
-    lastName: input.lastName,
+    ...name,
+    middleName: name.middleName,
     onboardingCompleted: true,
-    createdAt: existing?.created_at ?? now,
+    createdAt: now,
     updatedAt: now,
   }
+}
+
+/**
+ * Replaces the profile's name.
+ *
+ * @returns false when there is no such profile
+ */
+export async function updateProfileName(
+  vault: UnlockedVault,
+  profileId: string,
+  name: ProfileName
+): Promise<boolean> {
+  const sealed = await vault.seal('profiles', profileId, nameSecret(name))
+  const result = getDb().run(
+    'UPDATE profiles SET sealed = ?, updated_at = ? WHERE id = ?',
+    sealed,
+    new Date().toISOString(),
+    profileId
+  )
+  return result.changes === 1
+}
+
+/**
+ * Changes where the person lives (for example to `AU-NSW`). The code is a
+ * plaintext column, so no key is needed.
+ *
+ * @returns false when there is no such profile
+ */
+export function updateProfileJurisdiction(profileId: string, jurisdiction: string): boolean {
+  const result = getDb().run(
+    'UPDATE profiles SET jurisdiction = ?, updated_at = ? WHERE id = ?',
+    jurisdiction,
+    new Date().toISOString(),
+    profileId
+  )
+  return result.changes === 1
 }

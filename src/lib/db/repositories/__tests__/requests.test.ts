@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { getDb } from '@/lib/db'
 import { listBrokers } from '@/lib/registry'
-import { saveMinimalProfile } from '../profiles'
+import { createProfile } from '../profiles'
 import { appendRequestEvent, listRequestEvents } from '../request-events'
 import {
   createRequest,
@@ -12,7 +12,7 @@ import {
   saveDraftLetter,
   type NewRequest,
 } from '../requests'
-import { PERSONA, containsText, createTestVault, vault, type TestVault } from './helpers'
+import { MINIMAL_PROFILE, PERSONA, containsText, createTestVault, vault, type TestVault } from './helpers'
 
 let test: TestVault
 let profileId: string
@@ -46,7 +46,7 @@ function newRequest(overrides: Partial<NewRequest> = {}): NewRequest {
 beforeEach(async () => {
   test = await createTestVault()
   listBrokers() // puts the registry brokers in the table
-  profileId = (await saveMinimalProfile(vault, { ...PERSONA })).id
+  profileId = (await createProfile(vault, MINIMAL_PROFILE)).id
 })
 
 afterEach(() => {

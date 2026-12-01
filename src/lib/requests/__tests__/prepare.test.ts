@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { getDb } from '@/lib/db'
-import { PERSONA, createTestVault, vault, type TestVault } from '@/lib/db/repositories/__tests__/helpers'
+import { MINIMAL_PROFILE, createTestVault, vault, type TestVault } from '@/lib/db/repositories/__tests__/helpers'
 import { getContactMailbox } from '@/lib/db/repositories/identifiers'
-import { saveMinimalProfile } from '@/lib/db/repositories/profiles'
+import { createProfile } from '@/lib/db/repositories/profiles'
 import { getRequest, listRequestSummaries } from '@/lib/db/repositories/requests'
 import { markSent, prepareRequest } from '../prepare'
 import { REF_PATTERN } from '../ref'
@@ -30,7 +30,7 @@ describe('prepareRequest', () => {
   })
 
   it('drafts the APP 7 letter to Equifax Australia Marketing Services by email', async () => {
-    const profile = await saveMinimalProfile(vault, { ...PERSONA })
+    const profile = await createProfile(vault, MINIMAL_PROFILE)
     const mailbox = await getContactMailbox(vault, profile.id)
 
     const result = await prepareRequest(vault, 'equifax-marketing-au', TODAY)
@@ -71,7 +71,7 @@ describe('prepareRequest', () => {
   })
 
   it('gives each request its own reference', async () => {
-    await saveMinimalProfile(vault, { ...PERSONA })
+    await createProfile(vault, MINIMAL_PROFILE)
     await prepareRequest(vault, 'equifax-marketing-au', TODAY)
     await prepareRequest(vault, 'equifax-marketing-au', TODAY)
     const refs = listRequestSummaries().map((summary) => summary.refToken)
@@ -79,7 +79,7 @@ describe('prepareRequest', () => {
   })
 
   it('writes no letter to a broker that only takes its own web form', async () => {
-    await saveMinimalProfile(vault, { ...PERSONA })
+    await createProfile(vault, MINIMAL_PROFILE)
     expect(await prepareRequest(vault, 'experian-au', TODAY)).toEqual({
       ok: false,
       reason: 'no_letter_channel',
@@ -88,12 +88,12 @@ describe('prepareRequest', () => {
   })
 
   it('refuses an unknown broker', async () => {
-    await saveMinimalProfile(vault, { ...PERSONA })
+    await createProfile(vault, MINIMAL_PROFILE)
     expect(await prepareRequest(vault, 'nobody', TODAY)).toEqual({ ok: false, reason: 'unknown_broker' })
   })
 
   it('refuses a profile outside the places the broker covers', async () => {
-    await saveMinimalProfile(vault, { ...PERSONA, jurisdiction: 'NZ-AUK' })
+    await createProfile(vault, { ...MINIMAL_PROFILE, jurisdiction: 'NZ-AUK' })
     expect(await prepareRequest(vault, 'equifax-marketing-au', TODAY)).toEqual({
       ok: false,
       reason: 'not_covered',
@@ -103,7 +103,7 @@ describe('prepareRequest', () => {
 
 describe('markSent', () => {
   async function draft(): Promise<string> {
-    await saveMinimalProfile(vault, { ...PERSONA })
+    await createProfile(vault, MINIMAL_PROFILE)
     const result = await prepareRequest(vault, 'equifax-marketing-au', TODAY)
     if (!result.ok) throw new Error(result.reason)
     return result.id
