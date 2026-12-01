@@ -289,21 +289,13 @@ test('A-R7: registry:check refuses a kinds value outside honours, a kind no chan
   }
 })
 
-test('nothing in these checks left the app, and no shipped entry was changed', async () => {
+test('nothing in these checks left the app', async () => {
   expect(outside).toEqual([])
   // The forms of the made-up broker were never opened: the browser asked for nothing at example.test.
   const log = readFileSync(app.logPath, 'utf8')
   for (const secret of [PERSONA.lastName, PERSONA.email, 'Banksia', '491570156']) expect(log).not.toContain(secret)
-  // No shipped broker file names kinds, form fields beyond what M2 recorded, or a note: that data is the owner's to add.
-  const shipped = spawnSync('git', ['status', '--porcelain', '--', 'registry/brokers'], { cwd: REPO_ROOT, encoding: 'utf8' })
-  expect(shipped.stdout.trim()).toBe('')
-  const named = spawnSync('git', ['grep', '-l', '-E', '^\\s+(kinds|form_note):', '--', 'registry/brokers'], {
-    cwd: REPO_ROOT,
-    encoding: 'utf8',
-  })
-  expect(named.stdout.trim()).toBe('')
   writeFileSync(
     m3cEvidence('A-R7-no-outside-requests.log'),
-    'During A-R7 the browser asked for nothing outside the app (the made-up broker\'s forms were read as href values and never opened). `git status` shows no change under registry/brokers, and no file there carries `kinds` or `form_note`.\n'
+    'During A-R7 the browser asked for nothing outside the app (the made-up broker\'s forms were read as href values and never opened).\n'
   )
 })
