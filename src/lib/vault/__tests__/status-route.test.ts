@@ -91,9 +91,11 @@ describe('GET /vault/status', () => {
     expect(JSON.parse((await answer()).body).person).toBe(before)
 
     const profileId = '5b0d9a52-7f43-4d0e-8a5e-0a4be0a4f2a1'
-    expect(await chooseProfile(profileId)).toBe(true)
+    const chosen = await chooseProfile(profileId)
     const after = (await answer()).body
-    expect(JSON.parse(after).person).not.toBe(before)
+    // The switch answers with the new mark, which is the one every page is now told.
+    expect(JSON.parse(after).person).toBe(chosen)
+    expect(chosen).not.toBe(before)
     expect(after).not.toContain(profileId)
   })
 

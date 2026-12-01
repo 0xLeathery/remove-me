@@ -9,7 +9,15 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { closeDb, getDbPath } from '@/lib/db'
-import { chooseSessionPerson, createVault, lockVault, sessionPerson, sessionTimeLeftMs, unlockVault } from '../core'
+import {
+  chooseSessionPerson,
+  createVault,
+  lockVault,
+  sessionPerson,
+  sessionTimeLeftMs,
+  settleSessionPerson,
+  unlockVault,
+} from '../core'
 
 const PASSPHRASE = 'correct horse battery staple'
 const FAST = { kdfParams: { N: 2 ** 14, r: 8, p: 1 } }
@@ -44,7 +52,7 @@ describe('the person a session works on', () => {
     expect(person?.mark).toMatch(/^[A-Za-z0-9_-]{16,}$/)
   })
 
-  it('is remembered once chosen, with a new mark for each choice', async () => {
+  it('is remembered once chosen, with a new mark for each change of person', async () => {
     const { sessionToken } = await createVault(PASSPHRASE, FAST)
     const before = sessionPerson(sessionToken)!
 
@@ -58,9 +66,46 @@ describe('the person a session works on', () => {
     expect(next.profileId).toBe(SOMEONE_ELSE)
     expect(new Set([before.mark, chosen.mark, next.mark]).size).toBe(3)
 
-    // Choosing the same person again is still a new mark: every page reads afresh.
-    expect(chooseSessionPerson(sessionToken, SOMEONE_ELSE)).toBe(true)
-    expect(sessionPerson(sessionToken)!.mark).not.toBe(next.mark)
+  })
+
+  it('keeps the mark when the person chosen is the one it already works on', async () => {
+    const { sessionToken } = await createVault(PASSPHRASE, FAST)
+    chooseSessionPerson(sessionToken, SOMEONE)
+    const chosen = sessionPerson(sessionToken)!
+
+    // Nothing changed, so no page is out of date: other tabs keep what is typed in them.
+    expect(chooseSessionPerson(sessionToken, SOMEONE)).toBe(true)
+    expect(sessionPerson(sessionToken)).toEqual(chosen)
+  })
+
+  it('gives a new mark each time it goes back to "the first profile": who that is may have changed', async () => {
+    const { sessionToken } = await createVault(PASSPHRASE, FAST)
+    const before = sessionPerson(sessionToken)!
+
+    // After a person is removed: the first profile is now someone else.
+    expect(chooseSessionPerson(sessionToken, null)).toBe(true)
+    const after = sessionPerson(sessionToken)!
+    expect(after.profileId).toBeNull()
+    expect(after.mark).not.toBe(before.mark)
+  })
+
+  it('settles who "the first profile" is under the mark it has, once and for that mark only', async () => {
+    const { sessionToken } = await createVault(PASSPHRASE, FAST)
+    const { mark } = sessionPerson(sessionToken)!
+
+    // A page was rendered for the first profile: the mark now stands for that person.
+    expect(settleSessionPerson(sessionToken, mark, SOMEONE)).toBe(true)
+    expect(sessionPerson(sessionToken)).toEqual({ profileId: SOMEONE, mark })
+    // The same answer again is fine; another person under the same mark is not.
+    expect(settleSessionPerson(sessionToken, mark, SOMEONE)).toBe(true)
+    expect(settleSessionPerson(sessionToken, mark, SOMEONE_ELSE)).toBe(false)
+    expect(sessionPerson(sessionToken)).toEqual({ profileId: SOMEONE, mark })
+
+    // Under another mark, or without the session, nothing is settled.
+    chooseSessionPerson(sessionToken, null)
+    expect(settleSessionPerson(sessionToken, mark, SOMEONE)).toBe(false)
+    expect(settleSessionPerson('not-the-session-token', sessionPerson(sessionToken)!.mark, SOMEONE)).toBe(false)
+    expect(sessionPerson(sessionToken)!.profileId).toBeNull()
   })
 
   it('says nothing about the person in the mark', async () => {

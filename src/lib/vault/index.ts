@@ -39,6 +39,7 @@ import {
   sessionPerson,
   sessionTimeLeftMs,
   sessionUnlockedWith,
+  settleSessionPerson,
   unlockVault,
   vaultStatus,
   type SealedTable,
@@ -145,12 +146,28 @@ export async function getSessionPerson(): Promise<SessionPerson | null> {
 
 /**
  * Chooses whose profile this browser's session works on from now. Call
- * from a server action only, after checking that the profile exists.
+ * from a server action only, after checking that the profile exists. A
+ * change of person gives the choice a new mark; choosing the person the
+ * session already works on changes nothing.
  *
- * @returns false when the vault is not unlocked for this request
+ * @returns the mark of the choice as it now stands, or `null` when the
+ *   vault is not unlocked for this request
  */
-export async function chooseProfile(profileId: string | null): Promise<boolean> {
-  return chooseSessionPerson(await readSessionToken(), profileId)
+export async function chooseProfile(profileId: string | null): Promise<string | null> {
+  const token = await readSessionToken()
+  if (!chooseSessionPerson(token, profileId)) return null
+  return sessionPerson(token)?.mark ?? null
+}
+
+/**
+ * Records that the pages rendered under `mark` were rendered for
+ * `profileId`, for a session that had chosen nobody (see
+ * `settleSessionPerson`). Only `src/lib/profile/guard.ts` calls this.
+ *
+ * @returns whether the session is at `mark` and works on `profileId`
+ */
+export async function settleProfile(mark: string, profileId: string): Promise<boolean> {
+  return settleSessionPerson(await readSessionToken(), mark, profileId)
 }
 
 /**

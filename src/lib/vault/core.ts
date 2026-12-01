@@ -124,7 +124,7 @@ interface UnlockedState {
    * first profile created. In memory only, gone with the lock.
    */
   activeProfileId: string | null
-  /** Changes with every choice of person. Says nothing about who was chosen. */
+  /** Changes with every change of person. Says nothing about who was chosen. */
   personMark: string
   /** SHA-256 of the session token. The token itself is only in the cookie. */
   sessionTokenHash: Buffer
@@ -447,11 +447,13 @@ export interface SessionPerson {
   /** The profile chosen, or `null` when none was: the first profile created is then used. */
   profileId: string | null
   /**
-   * A random value that is made again with every choice (and every
-   * unlock). A page carries the mark it was rendered under; when the
-   * session's mark is another, the page shows someone the session no
-   * longer works on and must be read again. It is not derived from the
-   * profile and names nobody.
+   * A random value that is made again with every change of person (and
+   * every unlock). A page carries the mark it was rendered under, and
+   * sends it back with every write. When the session's mark is another,
+   * the page shows someone the session no longer works on: it must be read
+   * again, and the server refuses what it sends
+   * (`src/lib/profile/guard.ts`). It is not derived from the profile and
+   * names nobody.
    */
   mark: string
 }
@@ -474,10 +476,17 @@ export function sessionPerson(sessionToken: string | undefined): SessionPerson |
 
 /**
  * Chooses whose profile the session works on from now (`null`: the first
- * profile created) and gives the choice a new mark, also when the same
- * person is chosen again. Whether there is such a profile is the caller's
- * to check; a choice that names none falls back to the first profile
- * (`src/lib/profile/active.ts`).
+ * profile created).
+ *
+ * A change of person gives the choice a new mark, so that every page
+ * rendered for the person before is out of date. Choosing the profile the
+ * session already works on changes nothing and keeps the mark: no page is
+ * out of date, and other tabs keep what is typed in them. `null` always
+ * gives a new mark, because who the first profile is may have changed (it
+ * is chosen after a person is removed).
+ *
+ * Whether there is such a profile is the caller's to check; a choice that
+ * names none falls back to the first profile (`src/lib/profile/guard.ts`).
  *
  * @returns false, and nothing is changed, when the vault is not unlocked for that token
  */
@@ -485,9 +494,30 @@ export function chooseSessionPerson(sessionToken: string | undefined, profileId:
   if (sessionTimeLeftMs(sessionToken) === null) return false
   const state = store[SLOT]
   if (!state) return false
+  if (profileId !== null && state.activeProfileId === profileId) return true
   state.activeProfileId = profileId
   state.personMark = newPersonMark()
   return true
+}
+
+/**
+ * Records who "the first profile created" turned out to be, for a session
+ * that has chosen nobody, without a new mark: the pages rendered under
+ * `mark` were rendered for that person, and the mark stands for them from
+ * here on. A write that presents the mark after that person has been
+ * removed then finds nobody, instead of whoever is first now.
+ *
+ * @returns true when the session is at `mark` and works on `profileId`
+ *   (settled now or before). False, and nothing is changed, when the vault
+ *   is not unlocked for that token, the mark is another, or the session
+ *   works on someone else.
+ */
+export function settleSessionPerson(sessionToken: string | undefined, mark: string, profileId: string): boolean {
+  if (sessionTimeLeftMs(sessionToken) === null) return false
+  const state = store[SLOT]
+  if (!state || state.personMark !== mark) return false
+  if (state.activeProfileId === null) state.activeProfileId = profileId
+  return state.activeProfileId === profileId
 }
 
 /** Why a passphrase change or a new recovery key did not happen. Nothing was changed. */
