@@ -14,6 +14,8 @@ const nextConfig: NextConfig = {
   outputFileTracingExcludes: {
     "/*": ["./src/**/*"],
   },
+  // Stops `next dev` writing an AGENTS.md into the repository root.
+  agentRules: false,
 };
 
 export default nextConfig;
