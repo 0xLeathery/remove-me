@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server'
+import { contentSecurityPolicy, newNonce, securityHeaders } from '@/lib/security/headers'
 import { checkRequest, readAllowedHosts, type AllowedHost, type Scheme } from '@/lib/security/request-guard'
 
 let cachedList: { value: string | undefined; hosts: AllowedHost[] } | undefined
@@ -23,11 +24,17 @@ function schemeOf(request: NextRequest): Scheme {
 }
 
 /**
- * Runs before every request, including static files. Stateless: it only
- * checks the Host, Origin and Sec-Fetch-Site headers (see
- * `request-guard.ts`) and never touches the vault or the database.
+ * Runs before every request, including static files. Stateless: it checks
+ * the Host, Origin and Sec-Fetch-Site headers (see `request-guard.ts`), sets
+ * the security headers on whatever is answered (see `headers.ts`), and never
+ * touches the vault or the database.
  */
 export function proxy(request: NextRequest) {
+  const policy = contentSecurityPolicy(newNonce(), {
+    development: process.env.NODE_ENV === 'development',
+  })
+  const responseHeaders = securityHeaders(policy)
+
   const result = checkRequest({
     method: request.method,
     host: request.headers.get('host'),
@@ -40,18 +47,26 @@ export function proxy(request: NextRequest) {
   if (!result.allowed) {
     return new NextResponse('Forbidden', {
       status: 403,
-      headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' },
+      headers: {
+        ...responseHeaders,
+        'content-type': 'text/plain; charset=utf-8',
+        'cache-control': 'no-store',
+      },
     })
   }
 
+  // The renderer takes the nonce for its script tags from the request's
+  // copy of the policy.
+  const requestHeaders = new Headers(request.headers)
+  requestHeaders.set('content-security-policy', policy)
   if (result.restoredOrigin) {
     // The browser hid the Origin of a form it posted from one of our own
     // pages (see `checkRequest`). Next.js refuses a server action whose
     // Origin is `null`, so pass on the origin the guard has established.
-    const headers = new Headers(request.headers)
-    headers.set('origin', result.restoredOrigin)
-    return NextResponse.next({ request: { headers } })
+    requestHeaders.set('origin', result.restoredOrigin)
   }
 
-  return NextResponse.next()
+  const response = NextResponse.next({ request: { headers: requestHeaders } })
+  for (const [name, value] of Object.entries(responseHeaders)) response.headers.set(name, value)
+  return response
 }

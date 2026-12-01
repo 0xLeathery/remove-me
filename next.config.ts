@@ -14,6 +14,9 @@ const nextConfig: NextConfig = {
   outputFileTracingExcludes: {
     "/*": ["./src/**/*"],
   },
+  // Do not announce the framework in an `X-Powered-By` header. The other
+  // security headers are set per response in src/proxy.ts.
+  poweredByHeader: false,
   // Stops `next dev` writing an AGENTS.md into the repository root.
   agentRules: false,
   // Stops `next dev` and `next build` asking registry.npmjs.org for newer
