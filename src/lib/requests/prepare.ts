@@ -51,6 +51,13 @@ export type OfferedKind = (typeof OFFERED_KINDS)[number]
 export const REQUEST_CHANNELS = ['email', 'post', 'web_form'] as const
 export type RequestChannel = (typeof REQUEST_CHANNELS)[number]
 
+/**
+ * The order channels are offered in, and so which one is chosen when the
+ * person chooses none: email (a written record, at no cost), then the
+ * broker's own web form, then post (slowest, and sometimes overseas).
+ */
+const CHANNEL_ORDER: readonly RequestChannel[] = ['email', 'web_form', 'post']
+
 /** Stored as the template of a request that has no letter. */
 export const WEB_FORM_TEMPLATE = { id: 'web-form', version: 1 } as const
 
@@ -61,7 +68,7 @@ export interface KindOption {
   kind: OfferedKind
   /** For example `APP 12`. */
   legalBasis: string
-  /** How this kind of request can reach the broker. Never empty. */
+  /** How this kind of request can reach the broker: email, then the web form, then post. Never empty. */
   channels: RequestChannel[]
 }
 
@@ -77,12 +84,15 @@ function isOfferedKind(kind: string): kind is OfferedKind {
  * Every channel of the entry takes every kind the entry honours: a letter
  * by email or post, and the broker's own web form where it has one. So each
  * kind the Brokers page lists can be prepared by at least one channel.
+ * Channels are listed in `CHANNEL_ORDER`.
  */
 export function requestOptions(broker: BrokerEntry, rules: RulePack): KindOption[] {
   if (!isVerified(broker)) return []
 
-  const letters = letterChannels(broker).map((channel) => channel.type)
-  const hasForm = webFormChannel(broker) !== null
+  const offered = new Set<RequestChannel>(letterChannels(broker).map((channel) => channel.type))
+  if (webFormChannel(broker)) offered.add('web_form')
+  // The first one listed is what the prepare form has selected to begin with.
+  const channels = CHANNEL_ORDER.filter((channel) => offered.has(channel))
 
   const options: KindOption[] = []
   for (const kind of OFFERED_KINDS) {
@@ -91,9 +101,7 @@ export function requestOptions(broker: BrokerEntry, rules: RulePack): KindOption
     const template = templateId ? getTemplate(templateId) : null
     if (!template) continue
 
-    const channels: RequestChannel[] = [...letters]
-    if (hasForm) channels.push('web_form')
-    if (channels.length > 0) options.push({ kind, legalBasis: template.legalBasis, channels })
+    if (channels.length > 0) options.push({ kind, legalBasis: template.legalBasis, channels: [...channels] })
   }
   return options
 }

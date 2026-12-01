@@ -960,10 +960,11 @@ test.describe('with the registry as shipped', () => {
     await page.getByRole('radio', { name: KIND_CHOICE['Give access to your information'] }).check()
     const how = page.getByRole('group', { name: 'How it will go' })
     await expect(how.getByRole('radio')).toHaveCount(2)
-    await expect(how.getByRole('radio', { name: 'By post' })).toBeChecked()
-    await expect(how.getByRole('radio', { name: CHANNEL_CHOICE['Web form'] })).not.toBeChecked()
+    // With no email address, the web form is listed first and chosen to begin with; post comes last.
+    await expect(how.getByRole('radio').first()).toHaveAccessibleName(CHANNEL_CHOICE['Web form'])
+    await expect(how.getByRole('radio', { name: CHANNEL_CHOICE['Web form'] })).toBeChecked()
+    await expect(how.getByRole('radio', { name: 'By post' })).not.toBeChecked()
     await expect(page.getByText(ONLY_WAY)).toHaveCount(0)
-    await how.getByRole('radio', { name: CHANNEL_CHOICE['Web form'] }).check()
     await expect(page.getByText('No letter is written for a web form.')).toBeVisible()
     await page.screenshot({ path: fixEvidence('I3-d-acxiom-access-post-or-form.png'), fullPage: true })
     await page.getByRole('button', { name: 'Prepare request' }).click()
@@ -987,8 +988,8 @@ test.describe('with the registry as shipped', () => {
     writeFileSync(
       fixEvidence('I3-acxiom-post-or-form.log'),
       [
-        `${ACXIOM}, access: the prepare form offers "By post" (first) and "${CHANNEL_CHOICE['Web form']}", and does not say "${ONLY_WAY}"`,
-        `Chosen: the web form. Request ${ref}: kind access, APP 12, channel web_form.`,
+        `${ACXIOM}, access: the prepare form offers "${CHANNEL_CHOICE['Web form']}" (first, and selected to begin with) and "By post", and does not say "${ONLY_WAY}"`,
+        `Left as it was: the web form. Request ${ref}: kind access, APP 12, channel web_form.`,
         `Its page says "This request goes through ${ACXIOM}’s own web form." and not that the form is the only way. Form link read, never opened: ${href}`,
         '',
       ].join('\n')

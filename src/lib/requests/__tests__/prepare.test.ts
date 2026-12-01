@@ -75,9 +75,9 @@ describe('requestOptions', () => {
 
   it('offers a broker\'s web form for every kind it honours, beside the letter channels', () => {
     expect(requestOptions(getBroker(FIXTURE_BROKER.slug)!, rules())).toEqual([
-      { kind: 'stop_marketing', legalBasis: 'APP 7', channels: ['email', 'post', 'web_form'] },
-      { kind: 'access', legalBasis: 'APP 12', channels: ['email', 'post', 'web_form'] },
-      { kind: 'correction', legalBasis: 'APP 13', channels: ['email', 'post', 'web_form'] },
+      { kind: 'stop_marketing', legalBasis: 'APP 7', channels: ['email', 'web_form', 'post'] },
+      { kind: 'access', legalBasis: 'APP 12', channels: ['email', 'web_form', 'post'] },
+      { kind: 'correction', legalBasis: 'APP 13', channels: ['email', 'web_form', 'post'] },
     ])
   })
 
@@ -89,10 +89,20 @@ describe('requestOptions', () => {
     ])
   })
 
-  it('offers Acxiom access through its form as well as by post', () => {
+  // The first channel listed is the one the prepare form has selected to begin with.
+  it('lists email first, then the web form, then post', () => {
+    for (const entry of getRegistry().brokers) {
+      for (const option of requestOptions(entry, rules())) {
+        const order = option.channels.map((channel) => ['email', 'web_form', 'post'].indexOf(channel))
+        expect(order, `${entry.slug} ${option.kind}`).toEqual([...order].sort((a, b) => a - b))
+      }
+    }
+  })
+
+  it('offers Acxiom access through its form, listed before its postal address overseas', () => {
     expect(requestOptions(getBroker('acxiom-au')!, rules())).toEqual([
-      { kind: 'stop_marketing', legalBasis: 'APP 7', channels: ['post', 'web_form'] },
-      { kind: 'access', legalBasis: 'APP 12', channels: ['post', 'web_form'] },
+      { kind: 'stop_marketing', legalBasis: 'APP 7', channels: ['web_form', 'post'] },
+      { kind: 'access', legalBasis: 'APP 12', channels: ['web_form', 'post'] },
     ])
   })
 
@@ -105,7 +115,7 @@ describe('requestOptions', () => {
     ])
     const honoursOne = { ...broker, honours: ['access' as const] }
     expect(requestOptions(honoursOne, rules())).toEqual([
-      { kind: 'access', legalBasis: 'APP 12', channels: ['email', 'post', 'web_form'] },
+      { kind: 'access', legalBasis: 'APP 12', channels: ['email', 'web_form', 'post'] },
     ])
   })
 
