@@ -98,6 +98,14 @@ describe('restoreBackup: a good backup', () => {
     expect(readdirSync(dir)).toEqual(['remove-me.db'])
     expect(statSync(getDbPath()).mode & 0o777).toBe(0o600)
     expect(vaultExists()).toBe(true)
+    // The restored file is opened like any vault file: its schema is not
+    // trusted, and SQL cannot rewrite it.
+    expect(getDb().get('PRAGMA trusted_schema')).toEqual({ trusted_schema: 0 })
+    getDb().exec('PRAGMA writable_schema = ON')
+    expect(() => getDb().run("UPDATE sqlite_schema SET sql = 'CREATE TABLE settings (x)' WHERE name = 'settings'")).toThrow(
+      /may not be modified/
+    )
+    getDb().exec('PRAGMA writable_schema = OFF')
 
     expect(await unlockVault({ passphrase: 'not the passphrase at all' })).toBeNull()
     expect(await unlockVault({ passphrase: PASSPHRASE })).not.toBeNull()

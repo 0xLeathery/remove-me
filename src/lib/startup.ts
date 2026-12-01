@@ -1,9 +1,10 @@
 /**
  * Checks made once when the server starts (see `src/instrumentation.ts`),
  * before it answers any request. Nothing here opens the database or reads
- * the vault.
+ * the vault. (The SQLite check uses a scratch database in memory.)
  */
 import { sep } from 'node:path'
+import { defensiveProblem } from '@/lib/db/defensive'
 import { getDataDir } from '@/lib/db/location'
 import { readAllowedHosts } from '@/lib/security/request-guard'
 
@@ -42,5 +43,7 @@ export function checkStartup(): StartupReport {
       'Write a host name, optionally with a port (for example nas.home.arpa or nas.home.arpa:8443), ' +
       'with no scheme, path or wildcard.'
   )
-  return { fatal: dataDirProblem(getDataDir()), warnings }
+  // A runtime whose SQLite cannot be made defensive would fail at the first
+  // page that opens the vault. Say so now, and do not start.
+  return { fatal: dataDirProblem(getDataDir()) ?? defensiveProblem(), warnings }
 }

@@ -32,6 +32,7 @@ import { chmodSync, closeSync, existsSync, linkSync, openSync, readSync, renameS
 import { open } from 'node:fs/promises'
 import { DatabaseSync } from 'node:sqlite'
 import { KDF_NAME, parseKdfParams } from '@/lib/vault/kdf'
+import { hardenConnection } from './defensive'
 import { closeDb, dbFileExists, deleteDatabaseFiles, getDb, getDbPath } from './index'
 import { migrate, migrations } from './migrations'
 import { sweepTempFiles, tempPath } from './temp-files'
@@ -221,8 +222,8 @@ export function checkBackupFile(path: string): RestoreProblem | null {
   }
   try {
     // Nothing in the file's schema is trusted, and nothing is written.
-    ;(db as { enableDefensive?: (active: boolean) => void }).enableDefensive?.(true)
-    db.exec('PRAGMA trusted_schema = OFF')
+    // Throws on a runtime that cannot do it, and the file is then refused.
+    hardenConnection(db)
     db.exec('PRAGMA query_only = ON')
 
     const version = Number(db.prepare('PRAGMA user_version').get()?.user_version)
