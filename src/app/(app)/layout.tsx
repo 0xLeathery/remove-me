@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { VaultWatch } from '@/components/vault/vault-watch'
 import { requireUnlocked } from '@/lib/vault'
 import { LockButton } from './lock-button'
 
@@ -14,6 +15,11 @@ const navigation = [
  * Frame for every screen behind the vault. The check here covers the first
  * load; each page also calls `requireUnlocked()` itself, because layouts are
  * not re-run when moving between pages.
+ *
+ * `VaultWatch` is the browser's side of the lock: it takes the page off the
+ * screen when the vault is no longer unlocked for this browser (idle limit
+ * passed in a tab left open, Back or Forward after a lock, Lock in another
+ * tab). The checks above remain the gate.
  */
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   await requireUnlocked()
@@ -41,7 +47,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         </div>
       </header>
 
-      <main className="container mx-auto px-4 py-8">{children}</main>
+      <main className="container mx-auto px-4 py-8">
+        <VaultWatch>{children}</VaultWatch>
+      </main>
     </div>
   )
 }
