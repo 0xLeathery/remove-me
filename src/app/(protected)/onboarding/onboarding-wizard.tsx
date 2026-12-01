@@ -8,11 +8,7 @@ import { PhonesStep } from '@/components/forms/wizard/PhonesStep'
 import { EmailsStep } from '@/components/forms/wizard/EmailsStep'
 import { ReviewStep } from '@/components/forms/wizard/ReviewStep'
 
-interface OnboardingWizardProps {
-  userId: string
-}
-
-export function OnboardingWizard({ userId }: OnboardingWizardProps) {
+export function OnboardingWizard() {
   const step = useWizardStore((state) => state.step)
 
   const renderStep = () => {
@@ -26,7 +22,7 @@ export function OnboardingWizard({ userId }: OnboardingWizardProps) {
       case 4:
         return <EmailsStep />
       case 5:
-        return <ReviewStep userId={userId} />
+        return <ReviewStep />
       default:
         return <NameStep />
     }

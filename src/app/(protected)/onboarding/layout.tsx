@@ -8,7 +8,7 @@ export default function OnboardingLayout({
       {/* Header with logo/title */}
       <header className="border-b">
         <div className="container mx-auto px-4 py-4">
-          <h1 className="text-xl font-semibold">DataBrokerRemover</h1>
+          <h1 className="text-xl font-semibold">remove-me</h1>
         </div>
       </header>
 

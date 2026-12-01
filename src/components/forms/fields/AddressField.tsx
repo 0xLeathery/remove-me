@@ -1,8 +1,7 @@
 'use client'
 
-import { useState } from 'react'
 import { UseFormReturn } from 'react-hook-form'
-import { X, CheckCircle, XCircle, Loader2 } from 'lucide-react'
+import { X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
@@ -19,8 +18,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { validateAddress, US_STATES } from '@/lib/validation/address'
-import type { Address } from '@/types/profile'
 
 interface AddressFieldProps {
   index: number
@@ -38,40 +35,6 @@ const ADDRESS_LABELS = [
 ] as const
 
 export function AddressField({ index, form, onRemove, canRemove }: AddressFieldProps) {
-  const [validationStatus, setValidationStatus] = useState<'idle' | 'validating' | 'valid' | 'invalid'>('idle')
-
-  const handleValidate = async () => {
-    const address = form.getValues(`addresses.${index}`) as Address
-
-    // Check if required fields are filled
-    if (!address.street1 || !address.city || !address.state || !address.zip) {
-      return
-    }
-
-    setValidationStatus('validating')
-
-    try {
-      const result = await validateAddress({
-        street1: address.street1,
-        street2: address.street2,
-        city: address.city,
-        state: address.state,
-        zip: address.zip,
-      })
-
-      if (result.isValid) {
-        setValidationStatus('valid')
-        form.setValue(`addresses.${index}.isValidated`, true)
-      } else {
-        setValidationStatus('invalid')
-        form.setValue(`addresses.${index}.isValidated`, false)
-      }
-    } catch {
-      setValidationStatus('invalid')
-      form.setValue(`addresses.${index}.isValidated`, false)
-    }
-  }
-
   return (
     <div className="border rounded-lg p-4 space-y-4 relative">
       {canRemove && (
@@ -89,12 +52,6 @@ export function AddressField({ index, form, onRemove, canRemove }: AddressFieldP
 
       <div className="flex items-center gap-2">
         <span className="text-sm font-medium">Address {index + 1}</span>
-        {validationStatus === 'valid' && (
-          <CheckCircle className="h-4 w-4 text-green-600" />
-        )}
-        {validationStatus === 'invalid' && (
-          <XCircle className="h-4 w-4 text-red-600" />
-        )}
       </div>
 
       <FormField
@@ -171,53 +128,28 @@ export function AddressField({ index, form, onRemove, canRemove }: AddressFieldP
           render={({ field }) => (
             <FormItem>
               <FormLabel>State *</FormLabel>
-              <Select onValueChange={field.onChange} defaultValue={field.value}>
-                <FormControl>
-                  <SelectTrigger className="w-full">
-                    <SelectValue placeholder="Select state" />
-                  </SelectTrigger>
-                </FormControl>
-                <SelectContent>
-                  {US_STATES.map((state) => (
-                    <SelectItem key={state.code} value={state.code}>
-                      {state.code} - {state.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-      </div>
-
-      <div className="grid grid-cols-2 gap-4 items-end">
-        <FormField
-          control={form.control}
-          name={`addresses.${index}.zip`}
-          render={({ field }) => (
-            <FormItem>
-              <FormLabel>ZIP Code *</FormLabel>
               <FormControl>
-                <Input placeholder="94102" {...field} />
+                <Input placeholder="CA" {...field} />
               </FormControl>
               <FormMessage />
             </FormItem>
           )}
         />
-
-        <Button
-          type="button"
-          variant="outline"
-          onClick={handleValidate}
-          disabled={validationStatus === 'validating'}
-        >
-          {validationStatus === 'validating' && (
-            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-          )}
-          Validate
-        </Button>
       </div>
+
+      <FormField
+        control={form.control}
+        name={`addresses.${index}.zip`}
+        render={({ field }) => (
+          <FormItem>
+            <FormLabel>ZIP Code *</FormLabel>
+            <FormControl>
+              <Input placeholder="94102" {...field} />
+            </FormControl>
+            <FormMessage />
+          </FormItem>
+        )}
+      />
     </div>
   )
 }

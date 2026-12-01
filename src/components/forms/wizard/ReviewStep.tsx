@@ -14,11 +14,7 @@ import {
   CardTitle,
 } from '@/components/ui/card'
 
-interface ReviewStepProps {
-  userId: string
-}
-
-export function ReviewStep({ userId: _userId }: ReviewStepProps) {
+export function ReviewStep() {
   const router = useRouter()
   const { data, setStep, reset } = useWizardStore()
   const [isSaving, setIsSaving] = useState(false)

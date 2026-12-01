@@ -1,14 +1,13 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
-import { Loader2, FileText } from 'lucide-react'
+import { Loader2 } from 'lucide-react'
 import Link from 'next/link'
 import { Button } from '@/components/ui/button'
 import { NameCard } from '@/components/profile/NameCard'
 import { AddressesCard } from '@/components/profile/AddressesCard'
 import { PhonesCard } from '@/components/profile/PhonesCard'
 import { EmailsCard } from '@/components/profile/EmailsCard'
-import { LogoutButton } from '@/components/profile/LogoutButton'
 import { loadProfile } from '@/lib/profile/load-profile'
 import type { Profile } from '@/types/profile'
 
@@ -32,8 +31,7 @@ export function ProfileView() {
       } else {
         setProfile(result.profile)
       }
-    } catch (e) {
-      console.error('Profile load error:', e)
+    } catch {
       setError('Failed to load profile')
     } finally {
       setIsLoading(false)
@@ -85,8 +83,7 @@ export function ProfileView() {
     <div className="min-h-screen bg-background">
       <header className="border-b">
         <div className="container mx-auto px-4 py-4 flex items-center justify-between">
-          <h1 className="text-xl font-semibold">DataBrokerRemover</h1>
-          <LogoutButton />
+          <Link href="/" className="text-xl font-semibold">remove-me</Link>
         </div>
       </header>
 
@@ -99,12 +96,6 @@ export function ProfileView() {
                 View and edit your personal information
               </p>
             </div>
-            <Link href="/documents">
-              <Button variant="outline">
-                <FileText className="h-4 w-4 mr-2" />
-                Documents
-              </Button>
-            </Link>
           </div>
 
           <div className="space-y-6">
