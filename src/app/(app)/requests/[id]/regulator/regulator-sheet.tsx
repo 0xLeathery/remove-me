@@ -61,6 +61,13 @@ export function RegulatorSheet({
   const [pickedDate, setPickedDate] = useState<string | null>(null)
   const stored = sections.find((section) => section.editable)?.text ?? ''
   const [outcome, setOutcome] = useState(stored)
+  // When the stored outcome changes (it was saved, or emptied and so back to
+  // the suggested wording), the box follows it.
+  const [seen, setSeen] = useState(stored)
+  if (stored !== seen) {
+    setSeen(stored)
+    setOutcome(stored)
+  }
   const [dirty, setDirty] = useState(false)
   const [message, setMessage] = useState('')
 

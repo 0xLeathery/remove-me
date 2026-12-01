@@ -77,8 +77,6 @@ export default async function RegulatorPage({ params }: { params: Promise<{ id: 
       </div>
 
       <RegulatorSheet
-        // A saved outcome is a new text to start from.
-        key={sheet.sections.find((section) => section.editable)?.text}
         id={id}
         refToken={sheet.ref}
         regulator={sheet.regulator}
