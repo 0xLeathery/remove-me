@@ -139,6 +139,31 @@ describe('prepareComplaint', () => {
     expect(body).not.toMatch(/Phone:|Former name:/)
   })
 
+  it('discloses what the letter carried when the profile was edited between writing the letter and sending it', async () => {
+    const prepared = await prepareRequest(vault, {
+      brokerSlug: EQUIFAX,
+      kind: 'stop_marketing',
+      channel: 'email',
+      identifierIds: [details.addresses[0].id],
+      today: SENT,
+    })
+    if (!prepared.ok) throw new Error(prepared.reason)
+    // The letter is written with 12 Banksia Street. The profile then changes, and the letter is sent as it is.
+    await replaceAddresses(vault, profileId, [
+      { ...PERSONA.address, id: details.addresses[0].id, line1: '99 Wattle Road' },
+    ])
+    expect(await markSent(vault, prepared.id, { sentDate: SENT }, { today: SENT, serverToday: SENT })).toEqual({ ok: true })
+
+    const sent = await stored(prepared.id)
+    expect(sent.letter.body).toContain(`Address: ${ADDRESS}\n`)
+    expect(sent.letter.disclosed).toContainEqual({ label: 'Address', value: ADDRESS })
+
+    await prepareComplaint(vault, prepared.id, {}, clock)
+    const body = (await stored(prepared.id)).letter.complaint!.body
+    expect(body).toContain(`Name: Zebediah Quartermaine\nEmail: ${PERSONA.email}\nAddress: ${ADDRESS}\n\nI am writing to make`)
+    expect(body).not.toContain('Wattle')
+  })
+
   it('gives only the name and the contact email for a request sent before snapshots were kept', async () => {
     const id = await sentRequest({ identifierIds: [details.addresses[0].id, details.phones[0].id] })
     const request = await stored(id)

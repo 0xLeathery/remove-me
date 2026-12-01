@@ -7,7 +7,7 @@ vi.mock('next/cache', async () => (await import('@/test-support/next-mocks')).ca
 import { closeDb, getDb } from '@/lib/db'
 import { addDays, formatLongDate, todayIso } from '@/lib/dates'
 import { MINIMAL_PROFILE, vault } from '@/lib/db/repositories/__tests__/helpers'
-import { createProfile } from '@/lib/db/repositories/profiles'
+import { createProfile, getProfile, updateProfileName } from '@/lib/db/repositories/profiles'
 import { listRequestEvents } from '@/lib/db/repositories/request-events'
 import { getRequest, listRequestSummaries } from '@/lib/db/repositories/requests'
 import { prepareRequest } from '@/lib/requests/prepare'
@@ -26,6 +26,7 @@ import {
   markSubmittedAction,
   prepareComplaintAction,
   recordReplyAction,
+  rewriteLetterAction,
   saveComplaintAction,
   saveDraftAction,
   saveOutcomeAction,
@@ -248,6 +249,55 @@ describe('updateRecipientAction', () => {
   it('reports a request that does not exist', async () => {
     expect((await updateRecipientAction({}, form({ id: 'missing' }))).error).toMatch(/no longer exists/i)
     expect((await updateRecipientAction({}, form({}))).error).toMatch(/no longer exists/i)
+  })
+})
+
+describe('rewriteLetterAction', () => {
+  const rename = async () => {
+    const profile = (await getProfile(vault))!
+    await updateProfileName(vault, profile.id, { firstName: 'Zeb', lastName: profile.lastName })
+  }
+  const about = (fields: Record<string, string> = {}) => form({ id: letterId, today: TODAY, ...fields })
+
+  it('writes the letter and its list again with the details the profile has now, losing the edited wording', async () => {
+    await saveDraftAction({}, wording())
+    await rename()
+    revalidated.length = 0
+
+    expect(await rewriteLetterAction({}, about())).toEqual({ saved: true })
+    const letter = (await getRequest(vault, letterId))!.letter
+    expect(letter.disclosed).toEqual([
+      { label: 'Name', value: 'Zeb Quartermaine' },
+      { label: 'Email', value: 'zeb.quartermaine@example.test' },
+    ])
+    expect(letter.body).toContain('Name: Zeb Quartermaine\n')
+    expect(letter.body).not.toContain('My own words.')
+    expect(letter.subject).not.toBe('A subject')
+    expect(letter.body).toBe(letter.templateBody)
+    expect(revalidated).toContain(`/requests/${letterId}`)
+  })
+
+  it('changes nothing while the letter carries the details the profile gives, and says so', async () => {
+    await saveDraftAction({}, wording())
+    expect((await rewriteLetterAction({}, about())).error).toMatch(/already carries/i)
+    expect((await getRequest(vault, letterId))?.letter.body).toBe('My own words.')
+  })
+
+  it('is refused for a sent letter, a web form, a request that is not there and a device date that is off', async () => {
+    await rename()
+    expect((await rewriteLetterAction({}, about({ id: formId }))).error).toMatch(/has no letter/i)
+    expect((await rewriteLetterAction({}, about({ id: 'missing' }))).error).toMatch(/no longer exists/i)
+    expect((await rewriteLetterAction({}, about({ today: addDays(TODAY, 5) }))).error).toMatch(/date on this device/i)
+
+    await redirectOf(markSentAction({}, wording()))
+    expect((await rewriteLetterAction({}, about())).error).toMatch(/already been sent/i)
+    const sent = (await getRequest(vault, letterId))!
+    expect(sent.letter.body).toBe('My own words.')
+    // The record is the list the letter was written with, not the profile as it was when "sent" was pressed.
+    expect(sent.letter.disclosed).toEqual([
+      { label: 'Name', value: 'Zebediah Quartermaine' },
+      { label: 'Email', value: 'zeb.quartermaine@example.test' },
+    ])
   })
 })
 

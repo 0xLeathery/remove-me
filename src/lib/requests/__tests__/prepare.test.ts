@@ -8,13 +8,20 @@ import {
   vault,
   type TestVault,
 } from '@/lib/db/repositories/__tests__/helpers'
-import { getContactMailbox, listProfileDetails, type ProfileDetails } from '@/lib/db/repositories/identifiers'
-import { createProfile, type Profile } from '@/lib/db/repositories/profiles'
-import { getRequest, listRequestSummaries } from '@/lib/db/repositories/requests'
+import {
+  getContactMailbox,
+  listProfileDetails,
+  replaceAddresses,
+  replaceFormerNames,
+  replacePhones,
+  type ProfileDetails,
+} from '@/lib/db/repositories/identifiers'
+import { createProfile, updateProfileName, type Profile } from '@/lib/db/repositories/profiles'
+import { changeRequest, getRequest, listRequestSummaries, saveDraftLetter } from '@/lib/db/repositories/requests'
 import { getBroker, getRegistry, getRulePack, isVerified } from '@/lib/registry'
 import { loadRegistry } from '@/lib/registry/load'
 import { FIXTURE_BROKER, useFixtureRegistry, type FixtureRegistry } from '@/test-support/registry'
-import { markSent, prepareRequest, requestOptions, type PrepareInput } from '../prepare'
+import { markSent, prepareRequest, requestOptions, rewriteLetter, type PrepareInput } from '../prepare'
 import { REF_PATTERN } from '../ref'
 import { auApp12 } from '../templates/au-app12'
 import { auApp13 } from '../templates/au-app13'
@@ -38,6 +45,8 @@ const EQUIFAX = 'equifax-marketing-au'
 const EQUIFAX_LEGAL = 'Equifax Australia Marketing Services Pty Limited'
 const FULL_NAME = 'Zebediah Quartermaine'
 const CORRECTION = 'You list my street number as 21. It should say 12.'
+const ADDRESS = '12 Banksia Street, Paddington QLD 4064, Australia'
+const NEW_ADDRESS = '99 Wattle Road, Paddington QLD 4064, Australia'
 
 function input(overrides: Partial<PrepareInput> = {}): PrepareInput {
   return { brokerSlug: EQUIFAX, kind: 'stop_marketing', channel: 'email', today: TODAY, ...overrides }
@@ -192,6 +201,11 @@ describe('prepareRequest', () => {
       templateBody: expected.body,
       identifierIds: [mailbox!.id],
       responseDays: 30,
+      // What the letter carries, sealed with it.
+      disclosed: [
+        { label: 'Name', value: FULL_NAME },
+        { label: 'Email', value: PERSONA.email },
+      ],
     })
     expect(request.letter.body).toContain(`1 December 2026\n\nPrivacy Officer\n${EQUIFAX_LEGAL}\n\nDear Privacy Officer,`)
   })
@@ -249,6 +263,31 @@ describe('prepareRequest', () => {
       details.phones[0].id,
       details.addresses[0].id,
     ])
+  })
+
+  it('seals with a letter the list of details the template was given: the same labels, values and order', async () => {
+    const { details } = await fullProfile()
+    const chosen = [details.addresses[0].id, details.phones[0].id, details.emails[1].id, details.formerNames[0].id]
+    const { request } = await prepared({ kind: 'access', identifierIds: chosen })
+
+    expect(request.letter.disclosed).toEqual([
+      { label: 'Name', value: FULL_NAME },
+      { label: 'Former name', value: PERSONA.formerName },
+      { label: 'Email', value: PERSONA.email },
+      { label: 'Other email', value: PERSONA.oldEmail },
+      { label: 'Phone', value: '+61 491 570 156' },
+      { label: 'Address', value: ADDRESS },
+    ])
+    // Line for line what the letter says.
+    expect(request.letter.body).toContain(
+      `\n\n${request.letter.disclosed!.map((detail) => `${detail.label}: ${detail.value}`).join('\n')}\n\n`
+    )
+  })
+
+  it('seals no list with a web-form draft: the person copies the values when they submit the form', async () => {
+    const { details } = await fullProfile()
+    const { request } = await prepared({ brokerSlug: 'experian-au', channel: 'web_form', identifierIds: [details.addresses[0].id] })
+    expect(request.letter).not.toHaveProperty('disclosed')
   })
 
   it('ignores an identifier that is not on the profile, and does not list the contact email twice', async () => {
@@ -610,15 +649,71 @@ describe('markSent', () => {
     expect(request?.letter).toMatchObject({ subject: '', body: '' })
   })
 
-  it('seals what the request disclosed, as it stood that day', async () => {
+  it('keeps the list sealed with the letter when the letter is recorded as sent', async () => {
     const { details } = await fullProfile()
     const { result } = await prepared({ identifierIds: [details.addresses[0].id] })
     await markSent(vault, result.id, { sentDate: TODAY }, clock)
     expect((await getRequest(vault, result.id))?.letter.disclosed).toEqual([
       { label: 'Name', value: FULL_NAME },
       { label: 'Email', value: PERSONA.email },
-      { label: 'Address', value: '12 Banksia Street, Paddington QLD 4064, Australia' },
+      { label: 'Address', value: ADDRESS },
     ])
+  })
+
+  it('records what the letter carried, not the profile as it is when the letter is marked sent', async () => {
+    const { profile, details } = await fullProfile()
+    const chosen = [details.addresses[0].id, details.phones[0].id, details.formerNames[0].id]
+    const { result, request } = await prepared({ identifierIds: chosen })
+    const inLetter = request.letter.disclosed
+    expect(inLetter).toHaveLength(5)
+
+    // Between writing the letter and sending it: a new address, a new name, and the phone and the former name gone.
+    await replaceAddresses(vault, profile.id, [{ ...PERSONA.address, id: details.addresses[0].id, line1: '99 Wattle Road' }])
+    await updateProfileName(vault, profile.id, { firstName: 'Zeb', lastName: PERSONA.lastName })
+    await replacePhones(vault, profile.id, [])
+    await replaceFormerNames(vault, profile.id, [])
+
+    // Sent as it is, with the wording on screen.
+    expect(
+      await markSent(vault, result.id, { sentDate: TODAY, subject: request.letter.subject, body: request.letter.body }, clock)
+    ).toEqual({ ok: true })
+
+    const sent = (await getRequest(vault, result.id))!
+    expect(sent.letter.disclosed).toEqual(inLetter)
+    expect(sent.letter.disclosed).toEqual([
+      { label: 'Name', value: FULL_NAME },
+      { label: 'Former name', value: PERSONA.formerName },
+      { label: 'Email', value: PERSONA.email },
+      { label: 'Phone', value: '+61 491 570 156' },
+      { label: 'Address', value: ADDRESS },
+    ])
+    // The record and the letter say the same thing, and neither has what the letter never carried.
+    for (const detail of sent.letter.disclosed!) expect(sent.letter.body).toContain(`${detail.label}: ${detail.value}\n`)
+    expect(JSON.stringify(sent.letter)).not.toMatch(/Wattle|Zeb Quartermaine/)
+  })
+
+  it('takes a web form\'s list when it is recorded as submitted: the values the person copied that day', async () => {
+    const { profile, details } = await fullProfile()
+    const { result } = await prepared({ brokerSlug: 'experian-au', channel: 'web_form', identifierIds: [details.addresses[0].id] })
+    await replaceAddresses(vault, profile.id, [{ ...PERSONA.address, id: details.addresses[0].id, line1: '99 Wattle Road' }])
+
+    await markSent(vault, result.id, { sentDate: TODAY }, clock)
+    expect((await getRequest(vault, result.id))?.letter.disclosed).toEqual([
+      { label: 'Name', value: FULL_NAME },
+      { label: 'Email', value: PERSONA.email },
+      { label: 'Address', value: '99 Wattle Road, Paddington QLD 4064, Australia' },
+    ])
+  })
+
+  it('records no list for a letter that was drafted before lists were sealed with letters, sooner than guess one', async () => {
+    const { details } = await fullProfile()
+    const { result, request } = await prepared({ identifierIds: [details.addresses[0].id] })
+    const older = { ...request.letter }
+    delete older.disclosed
+    await changeRequest(vault, request, { letter: older })
+
+    expect(await markSent(vault, result.id, { sentDate: TODAY }, clock)).toEqual({ ok: true })
+    expect((await getRequest(vault, result.id))?.letter).not.toHaveProperty('disclosed')
   })
 
   it('will not record as sent a draft whose broker is no longer a checked entry', async () => {
@@ -662,5 +757,137 @@ describe('markSent', () => {
       ok: false,
       reason: 'not_draft',
     })
+  })
+})
+
+describe('rewriteLetter', () => {
+  const clock = { today: '2026-12-03', serverToday: '2026-12-03' }
+
+  async function movedHouse(overrides: Partial<PrepareInput> = {}) {
+    const { profile, details } = await fullProfile()
+    const { result, request } = await prepared({
+      identifierIds: [details.addresses[0].id, details.phones[0].id],
+      ...overrides,
+    })
+    await replaceAddresses(vault, profile.id, [{ ...PERSONA.address, id: details.addresses[0].id, line1: '99 Wattle Road' }])
+    return { profile, details, id: result.id, request }
+  }
+
+  it('writes the letter and its list again from the template with the details as they are now', async () => {
+    const { details, id, request } = await movedHouse()
+    expect(await rewriteLetter(vault, id, clock)).toEqual({ ok: true })
+
+    const identifiers = [
+      { label: 'Name', value: FULL_NAME },
+      { label: 'Email', value: PERSONA.email },
+      { label: 'Phone', value: '+61 491 570 156' },
+      { label: 'Address', value: NEW_ADDRESS },
+    ]
+    const expected = auApp7.render({
+      ref: request.refToken,
+      // Written again today, on the person's own date.
+      date: '2026-12-03',
+      recipientName: EQUIFAX_LEGAL,
+      fullName: FULL_NAME,
+      contactEmail: PERSONA.email,
+      identifiers,
+      responseDays: 30,
+    })
+    const rewritten = (await getRequest(vault, id))!
+    expect(rewritten.letter).toEqual({
+      recipient: request.letter.recipient,
+      subject: expected.subject,
+      body: expected.body,
+      templateBody: expected.body,
+      identifierIds: [details.emails[0].id, details.phones[0].id, details.addresses[0].id],
+      responseDays: 30,
+      disclosed: identifiers,
+    })
+    expect(rewritten).toMatchObject({ status: 'draft', refToken: request.refToken, templateId: 'au-app7', templateVersion: 1 })
+    expect(rewritten.letter.body).not.toContain('Banksia')
+
+    // Sent now, the record is the new letter's.
+    await markSent(vault, id, { sentDate: '2026-12-03' }, clock)
+    expect((await getRequest(vault, id))?.letter.disclosed).toEqual(identifiers)
+  })
+
+  it('loses the changes the person made to the wording: the letter is the template\'s again', async () => {
+    const { id } = await movedHouse()
+    await saveDraftLetter(vault, id, { subject: 'My own subject', body: 'Dear Sir,\n\nStop it.\n\nZ' })
+
+    expect(await rewriteLetter(vault, id, clock)).toEqual({ ok: true })
+    const letter = (await getRequest(vault, id))!.letter
+    expect(letter.subject).not.toBe('My own subject')
+    expect(letter.body).not.toContain('Stop it.')
+    expect(letter.body).toBe(letter.templateBody)
+    expect(letter.body).toContain(`Address: ${NEW_ADDRESS}\n`)
+  })
+
+  it('leaves out a chosen detail that has been taken off the profile, from the letter, the list and the IDs', async () => {
+    const { profile, details, id } = await movedHouse()
+    await replacePhones(vault, profile.id, [])
+
+    expect(await rewriteLetter(vault, id, clock)).toEqual({ ok: true })
+    const letter = (await getRequest(vault, id))!.letter
+    expect(letter.disclosed).toEqual([
+      { label: 'Name', value: FULL_NAME },
+      { label: 'Email', value: PERSONA.email },
+      { label: 'Address', value: NEW_ADDRESS },
+    ])
+    expect(letter.identifierIds).toEqual([details.emails[0].id, details.addresses[0].id])
+    expect(letter.body).not.toMatch(/Phone:/)
+  })
+
+  it('keeps the recipient the draft has, and the address at the top of a letter for the post', async () => {
+    const { id, request } = await movedHouse({ channel: 'post' })
+    expect(await rewriteLetter(vault, id, clock)).toEqual({ ok: true })
+    const letter = (await getRequest(vault, id))!.letter
+    expect(letter.recipient).toEqual(request.letter.recipient)
+    expect(letter.body).toContain(`Privacy Officer\n${EQUIFAX_LEGAL}\nGPO Box 13294\nBRISBANE QLD 4001\n\nDear`)
+  })
+
+  it('writes a correction again around the same correction text', async () => {
+    const { id } = await movedHouse({ brokerSlug: FIXTURE_BROKER.slug, kind: 'correction', correction: CORRECTION })
+    expect(await rewriteLetter(vault, id, clock)).toEqual({ ok: true })
+    const letter = (await getRequest(vault, id))!.letter
+    expect(letter.body).toContain(`misleading:\n\n${CORRECTION}\n\nUnder Australian Privacy Principle 13.2`)
+    expect(letter.body).toContain(`Address: ${NEW_ADDRESS}\n`)
+    expect(letter.body).toBe(letter.templateBody)
+  })
+
+  it('changes nothing when the details are the ones the letter carries', async () => {
+    const { details } = await fullProfile()
+    const { result, request } = await prepared({ identifierIds: [details.addresses[0].id] })
+    await saveDraftLetter(vault, result.id, { subject: 'My own subject', body: 'My own words.' })
+
+    expect(await rewriteLetter(vault, result.id, clock)).toEqual({ ok: false, reason: 'unchanged' })
+    expect((await getRequest(vault, result.id))?.letter).toEqual({
+      ...request.letter,
+      subject: 'My own subject',
+      body: 'My own words.',
+    })
+  })
+
+  it('is only for a draft letter: not a sent request, a web form or a request that is not there', async () => {
+    const { profile, details, id } = await movedHouse()
+    await markSent(vault, id, { sentDate: '2026-12-03' }, clock)
+    expect(await rewriteLetter(vault, id, clock)).toEqual({ ok: false, reason: 'not_draft' })
+    expect((await getRequest(vault, id))?.letter.body).toContain(`Address: ${ADDRESS}\n`)
+
+    const form = await prepared({ brokerSlug: 'experian-au', channel: 'web_form', identifierIds: [details.addresses[0].id] })
+    await replacePhones(vault, profile.id, [])
+    expect(await rewriteLetter(vault, form.result.id, clock)).toEqual({ ok: false, reason: 'no_letter' })
+    expect(await rewriteLetter(vault, 'missing', clock)).toEqual({ ok: false, reason: 'not_found' })
+  })
+
+  it('cannot write again a correction whose text was not kept apart from the letter', async () => {
+    const { id } = await movedHouse({ brokerSlug: FIXTURE_BROKER.slug, kind: 'correction', correction: CORRECTION })
+    const request = (await getRequest(vault, id))!
+    const older = { ...request.letter }
+    delete older.correction
+    await changeRequest(vault, request, { letter: older })
+
+    expect(await rewriteLetter(vault, id, clock)).toEqual({ ok: false, reason: 'no_correction' })
+    expect((await getRequest(vault, id))?.letter.body).toContain(`Address: ${ADDRESS}\n`)
   })
 })

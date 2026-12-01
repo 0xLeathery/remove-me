@@ -7,9 +7,9 @@ import {
   replacePhones,
   type ProfileDetails,
 } from '@/lib/db/repositories/identifiers'
-import { createProfile } from '@/lib/db/repositories/profiles'
-import { getRequest, type RequestRecord } from '@/lib/db/repositories/requests'
-import { disclosedDetails, disclosedRecord, formFieldValues } from '../disclosed'
+import { createProfile, updateProfileName } from '@/lib/db/repositories/profiles'
+import { changeRequest, getRequest, type RequestRecord } from '@/lib/db/repositories/requests'
+import { checkLetterDetails, disclosedDetails, disclosedRecord, formFieldValues } from '../disclosed'
 import { markSent, prepareRequest } from '../prepare'
 
 let test: TestVault
@@ -87,15 +87,37 @@ const ADDRESS = '12 Banksia Street, Paddington QLD 4064, Australia'
 
 describe('disclosedRecord', () => {
 
-  it('is the profile as it is now while the request is a draft', async () => {
+  it('is what the letter carries while a letter is a draft, whatever the profile says since it was written', async () => {
     const made = await request('equifax-marketing-au', [details.addresses[0].id])
-    expect(await disclosedRecord(vault, made)).toEqual({
-      asSent: false,
+    const inLetter = {
+      sealed: true,
       missing: 0,
       list: [
         { label: 'Name', value: 'Zebediah Quartermaine' },
         { label: 'Email', value: PERSONA.email },
         { label: 'Address', value: ADDRESS },
+      ],
+    }
+    expect(await disclosedRecord(vault, made)).toEqual(inLetter)
+
+    await replaceAddresses(vault, profileId, [
+      { ...PERSONA.address, id: details.addresses[0].id, line1: '99 Wattle Road' },
+    ])
+    expect(await disclosedRecord(vault, (await getRequest(vault, made.id))!)).toEqual(inLetter)
+  })
+
+  it('is the profile as it is now while a web form is a draft: the person copies the values when they submit it', async () => {
+    const made = await request('experian-au', [details.addresses[0].id])
+    await replaceAddresses(vault, profileId, [
+      { ...PERSONA.address, id: details.addresses[0].id, line1: '99 Wattle Road' },
+    ])
+    expect(await disclosedRecord(vault, made)).toEqual({
+      sealed: false,
+      missing: 0,
+      list: [
+        { label: 'Name', value: 'Zebediah Quartermaine' },
+        { label: 'Email', value: PERSONA.email },
+        { label: 'Address', value: '99 Wattle Road, Paddington QLD 4064, Australia' },
       ],
     })
   })
@@ -111,7 +133,7 @@ describe('disclosedRecord', () => {
 
     const sent = (await getRequest(vault, made.id))!
     expect(await disclosedRecord(vault, sent)).toEqual({
-      asSent: true,
+      sealed: true,
       missing: 0,
       list: [
         { label: 'Name', value: 'Zebediah Quartermaine' },
@@ -127,7 +149,7 @@ describe('disclosedRecord', () => {
     await markSent(vault, made.id, { sentDate: '2026-12-01' }, clock)
     await replaceAddresses(vault, profileId, [])
     const record = await disclosedRecord(vault, (await getRequest(vault, made.id))!)
-    expect(record.asSent).toBe(true)
+    expect(record.sealed).toBe(true)
     expect(record.list.at(-1)).toEqual({ label: 'Address', value: ADDRESS })
   })
 
@@ -143,8 +165,101 @@ describe('disclosedRecord', () => {
     ])
 
     const record = await disclosedRecord(vault, { ...sent, letter: older })
-    expect(record.asSent).toBe(false)
+    expect(record.sealed).toBe(false)
     expect(record.list.at(-1)?.value).toBe('99 Wattle Road, Paddington QLD 4064, Australia')
+  })
+})
+
+describe('checkLetterDetails', () => {
+  const NEW_ADDRESS = '99 Wattle Road, Paddington QLD 4064, Australia'
+  const moveHouse = () =>
+    replaceAddresses(vault, profileId, [{ ...PERSONA.address, id: details.addresses[0].id, line1: '99 Wattle Road' }])
+  const again = async (made: RequestRecord) => (await getRequest(vault, made.id))!
+
+  it('finds nothing to say while the profile still gives what the letter carries', async () => {
+    const made = await request('equifax-marketing-au', [details.addresses[0].id, details.phones[0].id])
+    expect(await checkLetterDetails(vault, made)).toEqual({ state: 'current' })
+  })
+
+  it('says so when a chosen detail has been changed since the letter was written, with both lists', async () => {
+    const made = await request('equifax-marketing-au', [details.addresses[0].id, details.phones[0].id])
+    await moveHouse()
+
+    expect(await checkLetterDetails(vault, await again(made))).toEqual({
+      state: 'changed',
+      inLetter: [
+        { label: 'Name', value: 'Zebediah Quartermaine' },
+        { label: 'Email', value: PERSONA.email },
+        { label: 'Phone', value: '+61 491 570 156' },
+        { label: 'Address', value: ADDRESS },
+      ],
+      now: [
+        { label: 'Name', value: 'Zebediah Quartermaine' },
+        { label: 'Email', value: PERSONA.email },
+        { label: 'Phone', value: '+61 491 570 156' },
+        { label: 'Address', value: NEW_ADDRESS },
+      ],
+    })
+  })
+
+  it('says so when a chosen detail has been taken off the profile', async () => {
+    const made = await request('equifax-marketing-au', [details.addresses[0].id, details.phones[0].id])
+    await replacePhones(vault, profileId, [])
+
+    const check = await checkLetterDetails(vault, await again(made))
+    expect(check).toMatchObject({ state: 'changed' })
+    if (check.state !== 'changed') throw new Error('unreachable')
+    expect(check.inLetter.map((detail) => detail.label)).toEqual(['Name', 'Email', 'Phone', 'Address'])
+    expect(check.now?.map((detail) => detail.label)).toEqual(['Name', 'Email', 'Address'])
+  })
+
+  it('says so when the name or the contact email has changed: every letter gives both', async () => {
+    const renamed = await request('equifax-marketing-au', [])
+    await updateProfileName(vault, profileId, { firstName: 'Zeb', lastName: PERSONA.lastName })
+    expect(await checkLetterDetails(vault, await again(renamed))).toMatchObject({
+      state: 'changed',
+      now: [
+        { label: 'Name', value: 'Zeb Quartermaine' },
+        { label: 'Email', value: PERSONA.email },
+      ],
+    })
+    await updateProfileName(vault, profileId, { firstName: PERSONA.firstName, lastName: PERSONA.lastName })
+    expect(await checkLetterDetails(vault, await again(renamed))).toEqual({ state: 'current' })
+
+    await replaceContactMailbox()
+    expect(await checkLetterDetails(vault, await again(renamed))).toMatchObject({
+      state: 'changed',
+      inLetter: [
+        { label: 'Name', value: 'Zebediah Quartermaine' },
+        { label: 'Email', value: PERSONA.email },
+      ],
+      now: [
+        { label: 'Name', value: 'Zebediah Quartermaine' },
+        { label: 'Email', value: NEW_CONTACT },
+      ],
+    })
+  })
+
+  it('is not moved by a change to a detail the letter does not carry', async () => {
+    const made = await request('equifax-marketing-au', [details.phones[0].id])
+    await moveHouse()
+    await replaceEmails(vault, profileId, [{ id: details.emails[0].id, address: PERSONA.email, isContact: true }])
+    expect(await checkLetterDetails(vault, await again(made))).toEqual({ state: 'current' })
+  })
+
+  it('has nothing to compare for a web form, a sent letter, or a draft written before lists were sealed with letters', async () => {
+    const form = await request('experian-au', [details.addresses[0].id])
+    const sent = await request('equifax-marketing-au', [details.addresses[0].id])
+    await markSent(vault, sent.id, { sentDate: '2026-12-01' }, clock)
+    const older = await request('quantium-au', [details.addresses[0].id])
+    const withoutList = { ...older.letter }
+    delete withoutList.disclosed
+    await changeRequest(vault, older, { letter: withoutList })
+    await moveHouse()
+
+    for (const made of [form, sent, older]) {
+      expect(await checkLetterDetails(vault, await again(made)), made.brokerSlug).toEqual({ state: 'current' })
+    }
   })
 })
 

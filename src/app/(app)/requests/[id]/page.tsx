@@ -20,17 +20,25 @@ import {
   complaintRecipient,
   staleComplaintReply,
 } from '@/lib/requests/complaint'
-import { disclosedDetails, disclosedRecord, formFieldValues, type Disclosed } from '@/lib/requests/disclosed'
+import {
+  checkLetterDetails,
+  disclosedDetails,
+  disclosedRecord,
+  formFieldValues,
+  type Disclosed,
+} from '@/lib/requests/disclosed'
 import { STATUS_LABELS, channelLabel, kindAsks, kindLabel } from '@/lib/requests/labels'
 import { repliesFor, type Trackable } from '@/lib/requests/lifecycle'
 import { requestOptions } from '@/lib/requests/prepare'
 import { checkRecipient } from '@/lib/requests/recipient'
 import { NOTE_MAX_LENGTH, sentDateCorrectable } from '@/lib/requests/replies'
 import { eventLabel } from '@/lib/requests/timeline'
+import { getTemplateVersion } from '@/lib/requests/templates'
 import { wordingChanged, wordingChecked } from '@/lib/requests/wording'
 import { requireUnlocked } from '@/lib/vault'
 import { ComplaintOffer } from './complaint-offer'
 import { CorrectSentDate } from './correct-sent-date'
+import { DetailsNotice } from './details-notice'
 import { DiscardDraft } from './discard-draft'
 import { LetterEditor } from './letter-editor'
 import { OverdueBadge } from './overdue-badge'
@@ -172,6 +180,8 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
   const checkedOn = rules?.wording_checked_on ? formatLongDate(rules.wording_checked_on) : undefined
   const isDraft = request.status === 'draft'
   const record = await disclosedRecord(vault, request)
+  // A draft letter carries the details it was written with. If the profile no longer gives them, say so.
+  const letterDetails = await checkLetterDetails(vault, request)
   // A draft is checked against the registry as it is now; a sent request went where it went.
   const recipient = isDraft ? checkRecipient(request, getBroker(request.brokerSlug)) : ({ state: 'current' } as const)
   const name = brokerName(request.brokerSlug) ?? request.brokerSlug
@@ -208,16 +218,27 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
         </p>
       )}
       <p data-testid="disclosed-basis" className="text-muted-foreground mt-1">
-        {isDraft ? (
+        {isDraft && record.sealed ? (
+          <>
+            These are the details in the letter, as they were when it was written. The broker sees
+            only what is in the letter you send.
+          </>
+        ) : isDraft ? (
           <>
             Chosen when the request was prepared, shown as your profile has them now. The broker sees
             only what is in the {viaForm ? 'form you submit' : 'letter you send'}.
           </>
-        ) : record.asSent ? (
+        ) : record.sealed && viaForm ? (
           <>
-            As they were when you recorded {viaForm ? 'the form as submitted' : 'the letter as sent'}
+            As they were when you recorded the form as submitted
             {request.sentAt ? ` on ${formatLongDate(request.sentAt)}` : ''}. Changing your profile
             afterwards does not change this record.
+          </>
+        ) : record.sealed ? (
+          <>
+            These are the details the letter carried, kept from when it was written
+            {request.sentAt ? `; you recorded it as sent on ${formatLongDate(request.sentAt)}` : ''}.
+            Changing your profile does not change this record.
           </>
         ) : (
           <>
@@ -233,6 +254,18 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
     <>
       {recipient.state !== 'current' && (
         <RecipientNotice id={request.id} brokerName={name} channel={request.channel} check={recipient} />
+      )}
+
+      {recipient.state !== 'unavailable' && letterDetails.state === 'changed' && (
+        <DetailsNotice
+          id={request.id}
+          check={letterDetails}
+          canRewrite={
+            getTemplateVersion(request.templateId, request.templateVersion) !== null &&
+            (request.kind !== 'correction' || Boolean(request.letter.correction))
+          }
+          serverToday={today}
+        />
       )}
 
       {recipient.state === 'unavailable' ? null : viaForm ? (
@@ -264,8 +297,8 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
 
           {request.status === 'draft' ? (
             <LetterEditor
-              // A new address is a new letter to edit: start again from what is stored.
-              key={`${request.letter.recipient.email ?? ''}\n${request.letter.recipient.postalAddress ?? ''}`}
+              // A new address, or the letter written again, is a new letter to edit: start again from what is stored.
+              key={`${request.letter.recipient.email ?? ''}\n${request.letter.recipient.postalAddress ?? ''}\n${request.letter.templateBody ?? ''}`}
               id={request.id}
               refToken={request.refToken}
               recipientEmail={request.channel === 'email' ? request.letter.recipient.email : undefined}

@@ -60,6 +60,7 @@ const ROCKETREACH = 'RocketReach'
 const EXPERIAN = 'Experian Australia'
 const ZOOMINFO = 'ZoomInfo'
 const APOLLO = 'Apollo.io'
+const DOMAIN = 'Domain and Allhomes (CoStar Group)'
 
 const FULL_NAME = `${PERSONA.firstName} ${PERSONA.lastName}`
 const ADDRESS_LINE = '12 Banksia Street, Paddington QLD 4064, Australia'
@@ -413,7 +414,7 @@ test('A-R7: after a request is sent, changing the profile\'s address does not ch
   await openRequest(made.overdue)
   await expect(page.getByTestId('disclosed-details')).toHaveText(disclosedThen)
   await expect(page.getByTestId('disclosed-basis')).toContainText(
-    `As they were when you recorded the letter as sent on ${long(day(-31))}.`
+    `These are the details the letter carried, kept from when it was written; you recorded it as sent on ${long(day(-31))}.`
   )
   await page.screenshot({ path: m3Evidence('A-R7a-disclosed-before-profile-change.png'), fullPage: true })
 
@@ -445,7 +446,7 @@ test('A-R7: after a request is sent, changing the profile\'s address does not ch
     [
       `${made.overdue.ref}, sent ${long(day(-31))} with the address ticked, showed: ${disclosedThen}`,
       `The profile's address was then changed to "${NEW_STREET}, ..." on /profile (the row keeps its ID).`,
-      `The sent request still shows: ${disclosedThen}, and "As they were when you recorded the letter as sent".`,
+      `The sent request still shows: ${disclosedThen}, and "These are the details the letter carried, kept from when it was written".`,
       'The prepare form for a new request offers the new address.',
       '',
     ].join('\n')
@@ -1192,6 +1193,128 @@ test('fix round I2: a "no response" complaint written before a reply is recorded
   )
 })
 
+test('fix round I1: a letter sent after the profile was edited is recorded with what the letter carried, and so is its complaint; the draft says the details changed and can be written again', async () => {
+  // The profile's address since A-R7, which both letters are written with, and the one it is changed to afterwards.
+  const letterAddress = `${NEW_STREET}, Paddington QLD 4064, Australia`
+  const laterStreet = '7 Bottlebrush Lane'
+  const laterAddress = `${laterStreet}, Paddington QLD 4064, Australia`
+  const inLetter = `Name:${FULL_NAME}Email:${PERSONA.email}Address:${letterAddress}`
+  // By its role: the question the notice asks is a group whose label also has "letter" in it.
+  const letter = page.getByRole('textbox', { name: 'Letter' })
+  const notice = page.getByTestId('details-changed')
+
+  const asIs = await prepareRequest(page, DOMAIN, { kind: /^Give access/, disclose: [letterAddress] })
+  const asIsRef = (await page.getByTestId('request-ref').innerText()).trim()
+  expect(await letter.inputValue()).toContain(`\nAddress: ${letterAddress}\n`)
+  await expect(page.getByTestId('disclosed-details')).toHaveText(inLetter)
+  await expect(page.getByTestId('disclosed-basis')).toContainText('These are the details in the letter, as they were when it was written.')
+  await expect(notice).toHaveCount(0)
+  const again = await prepareRequest(page, ZOOMINFO, { kind: /^Give access/, disclose: [letterAddress] })
+  const againRef = (await page.getByTestId('request-ref').innerText()).trim()
+  await expect(notice).toHaveCount(0)
+
+  // After both letters were written, the address on the profile changes.
+  await page.goto('/profile')
+  const addresses = page.getByRole('region', { name: 'Addresses', exact: true })
+  await addresses.getByRole('button', { name: 'Edit addresses' }).click()
+  const first = addresses.getByRole('group', { name: 'Address 1' })
+  await expect(first.getByLabel('Street address')).toHaveValue(NEW_STREET)
+  await first.getByLabel('Street address').fill(laterStreet)
+  await addresses.getByRole('button', { name: 'Save addresses' }).click()
+  await expect(addresses.getByRole('listitem').first()).toContainText(laterStreet)
+
+  // 1. The first draft says so, shows both, and still carries what it was written with.
+  await page.goto(asIs)
+  await expect(notice).toContainText('Your details have changed since this letter was written.')
+  await expect(notice.getByTestId('details-in-letter')).toContainText(`Address: ${letterAddress}`)
+  await expect(notice.getByTestId('details-now')).toContainText(`Address: ${laterAddress}`)
+  await expect(notice).toContainText('You can send the letter as it is')
+  await expect(page.getByTestId('disclosed-details')).toHaveText(inLetter)
+  expect(await letter.inputValue()).toContain(`\nAddress: ${letterAddress}\n`)
+  expect(await letter.inputValue()).not.toContain('Bottlebrush')
+  await expect(notice.getByRole('button', { name: 'Write the letter again with my current details' })).toBeEnabled()
+  await page.screenshot({ path: m3FixEvidence('I1a-draft-says-details-changed.png'), fullPage: true })
+
+  // Sent as it is, 31 days ago. The record is what the letter carried, not the profile as it is now.
+  const sentBox = page.getByLabel('Date sent')
+  await expect(async () => {
+    await sentBox.fill(iso(day(-31)), { timeout: 2000 })
+    await page.getByRole('button', { name: 'I’ve sent it' }).click({ timeout: 2000 })
+    await expect(page).toHaveURL(/\/dashboard$/, { timeout: 5000 })
+  }).toPass()
+  await page.goto(asIs)
+  await expect(state()).toHaveText('Sent')
+  await expect(page.getByTestId('disclosed-details')).toHaveText(inLetter)
+  await expect(page.getByTestId('disclosed-basis')).toContainText('These are the details the letter carried, kept from when it was written')
+  await expect(page.getByTestId('sent-letter-body')).toContainText(`Address: ${letterAddress}`)
+  await expect(notice).toHaveCount(0)
+  await expect(page.getByRole('main')).not.toContainText('Bottlebrush')
+  await page.screenshot({ path: m3FixEvidence('I1b-sent-record-is-what-the-letter-carried.png'), fullPage: true })
+
+  // And so is the complaint built from that record.
+  await prepareComplaint(page, DOMAIN)
+  const complaint = await page.getByLabel('Complaint', { exact: true }).inputValue()
+  expect(complaint).toContain(`Name: ${FULL_NAME}\nEmail: ${PERSONA.email}\nAddress: ${letterAddress}\n\nI am writing to make a privacy complaint`)
+  expect(complaint).not.toContain('Bottlebrush')
+  await expect(page.getByTestId('disclosed-details')).toHaveText(inLetter)
+  await expect(page.getByRole('main')).not.toContainText('Bottlebrush')
+  await page.screenshot({ path: m3FixEvidence('I1c-complaint-carries-the-letters-details.png'), fullPage: true })
+
+  // 2. The second draft, with wording of the person's own, is written again with the current details.
+  await page.goto(again)
+  await expect(notice).toContainText('Your details have changed since this letter was written.')
+  const own = 'P.S. Please answer by email, not by post.'
+  await letter.fill(`${await letter.inputValue()}\n\n${own}`)
+  await page.getByRole('button', { name: 'Save changes' }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'Changes saved.' })).toBeVisible()
+  await expect(page.getByTestId('changed-wording-notice')).toBeVisible()
+
+  await notice.getByRole('button', { name: 'Write the letter again with my current details' }).click()
+  // It says what is lost before anything is changed.
+  await expect(notice).toContainText('Any changes you made to the wording are lost and cannot be brought back.')
+  expect(await letter.inputValue()).toContain(own)
+  await page.screenshot({ path: m3FixEvidence('I1d-write-again-says-what-is-lost-first.png'), fullPage: true })
+  await notice.getByRole('button', { name: 'Yes, write it again' }).click()
+
+  await expect(notice).toHaveCount(0)
+  await expect(letter).toHaveValue(new RegExp(`\nAddress: ${laterAddress}\n`))
+  const rewritten = await letter.inputValue()
+  expect(rewritten).not.toContain(own)
+  expect(rewritten).not.toContain(NEW_STREET)
+  expect(rewritten.startsWith(`${long(day(0))}\n`)).toBe(true)
+  expect(rewritten).toContain(`Please quote reference ${againRef} in your reply.`)
+  await expect(page.getByTestId('changed-wording-notice')).toHaveCount(0)
+  await expect(page.getByTestId('disclosed-details')).toHaveText(
+    `Name:${FULL_NAME}Email:${PERSONA.email}Address:${laterAddress}`
+  )
+  await expect(page.getByTestId('request-ref')).toHaveText(againRef)
+  await expect(state()).toHaveText('Draft')
+  // It is the stored letter, not only what the page shows.
+  await page.reload()
+  await expect(letter).toHaveValue(rewritten)
+  await expect(notice).toHaveCount(0)
+  await page.screenshot({ path: m3FixEvidence('I1e-letter-written-again-with-current-details.png'), fullPage: true })
+
+  // Neither address, in either letter or list, is readable in the database file.
+  for (const bytes of dataFiles()) {
+    for (const secret of ['Wattle', 'Bottlebrush', 'answer by email']) expect(holdsText(bytes, secret), secret).toBe(false)
+  }
+
+  writeFileSync(
+    m3FixEvidence('I1-as-sent-record-is-the-letters.log'),
+    [
+      `Two letters were written while the profile's address was "${letterAddress}": ${asIsRef} (${DOMAIN}) and ${againRef} (${ZOOMINFO}), each with the address ticked.`,
+      `The profile's address was then changed to "${laterAddress}" on /profile.`,
+      `${asIsRef}, still a draft: "Your details have changed since this letter was written." The letter has "Address: ${letterAddress}"; "Your profile has now" "Address: ${laterAddress}".`,
+      `${asIsRef} recorded as sent as it was (dated ${long(day(-31))}): "Details this request disclosed" is ${inLetter}; the letter says the same; "Bottlebrush" is nowhere on the page.`,
+      `The complaint prepared for ${asIsRef} lists "Address: ${letterAddress}" and not the new address.`,
+      `${againRef}: its wording was edited and saved, then "Write the letter again with my current details" → the page said "Any changes you made to the wording are lost and cannot be brought back." → "Yes, write it again".`,
+      `After it: the letter is the template's again, dated ${long(day(0))}, with "Address: ${laterAddress}"; the person's own sentence is gone; the list shows the new address; same reference, still a draft; unchanged after a reload.`,
+      '',
+    ].join('\n')
+  )
+})
+
 test('nothing in these checks left the app', async () => {
   expect(outside).toEqual([])
   const log = readFileSync(app.logPath, 'utf8')
@@ -1204,6 +1327,7 @@ test('nothing in these checks left the app', async () => {
     'marketing letters still arrive',
     'say sorry in writing',
     'complaint changes nothing',
+    'Bottlebrush',
     'quokka desk',
     'not an answer to my request',
     '491570156',

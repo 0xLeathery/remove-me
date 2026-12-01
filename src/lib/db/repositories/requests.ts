@@ -92,8 +92,11 @@ export interface RequestLetter {
    */
   templateBody?: string
   /**
-   * A correction made through a web form: what is wrong and what it should
-   * say, in the person's words. Absent on a letter, whose body holds it.
+   * For a correction: what is wrong and what it should say, in the
+   * person's words. A web form has it here for the person to copy across.
+   * A letter's body holds it too; it is kept here as well so the letter
+   * can be written again from the template. Absent on letters drafted
+   * before that.
    */
   correction?: string
   /**
@@ -104,9 +107,12 @@ export interface RequestLetter {
   /** The response time the letter states, used for the due date. */
   responseDays: number
   /**
-   * What the request disclosed, labels and values, as they were on the day
-   * it was marked sent or submitted. Absent on a draft, and on requests
-   * sent before this was recorded.
+   * What the request discloses, labels and values. For a letter: the list
+   * the template was given when the letter was written, sealed with the
+   * draft and kept when it is recorded as sent, so it is what the letter
+   * carried. For a web form: the profile's values on the day the form was
+   * recorded as submitted; absent while it is a draft. Absent, too, on
+   * letters drafted and requests sent before this was recorded.
    */
   disclosed?: DisclosedDetail[]
   /** The complaint to the organisation, once one has been prepared. */
@@ -387,8 +393,8 @@ export async function saveDraftLetter(
 
 /**
  * Moves a draft to `sent`, with its sent and due dates, the final wording
- * (when given), what it disclosed (when given) and a `sent` event, in one
- * transaction.
+ * (when given), what it disclosed (when given; otherwise the list already
+ * sealed with the draft stays) and a `sent` event, in one transaction.
  * @returns false when the request does not exist or is no longer a draft
  */
 export async function markRequestSent(

@@ -269,6 +269,17 @@ describe('markRequestSent with what it disclosed', () => {
     expect((await getRequest(vault, created.id))?.letter.disclosed).toEqual(disclosed)
   })
 
+  it('keeps the list a letter was sealed with when none is given', async () => {
+    const inLetter = [
+      { label: 'Name', value: 'Zebediah Quartermaine' },
+      { label: 'Email', value: PERSONA.email },
+    ]
+    const base = newRequest()
+    const created = await createRequest(vault, { ...base, letter: { ...base.letter, disclosed: inLetter } })
+    await markRequestSent(vault, created.id, { sentAt: '2026-12-01', dueAt: '2026-12-31', body: 'My own words.' })
+    expect((await getRequest(vault, created.id))?.letter).toMatchObject({ body: 'My own words.', disclosed: inLetter })
+  })
+
   it('leaves a request sent without one as it was', async () => {
     const created = await createRequest(vault, newRequest())
     await markRequestSent(vault, created.id, { sentAt: '2026-12-01', dueAt: '2026-12-31' })

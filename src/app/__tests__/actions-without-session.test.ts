@@ -30,7 +30,7 @@ import { addDays, todayIso } from '@/lib/dates'
 import { closeDb, getDb, getDbPath } from '@/lib/db'
 import { FULL_PROFILE, PERSONA, vault } from '@/lib/db/repositories/__tests__/helpers'
 import { setActionDone } from '@/lib/db/repositories/one-off-actions'
-import { createProfile } from '@/lib/db/repositories/profiles'
+import { createProfile, updateProfileName } from '@/lib/db/repositories/profiles'
 import { changeRequest, getRequest } from '@/lib/db/repositories/requests'
 import { listBrokers } from '@/lib/registry'
 import { markComplaintSent, prepareComplaint } from '@/lib/requests/complaint'
@@ -124,6 +124,8 @@ const ACTIONS: Record<string, () => Promise<unknown>> = {
     requestActions.markLodgedAction({}, form({ id: lodgeableRequestId, date: todayIso(), today: todayIso() })),
   // The draft's address is changed in `beforeEach`, so a call let through would rewrite it.
   'requests/updateRecipientAction': () => requestActions.updateRecipientAction({}, form({ id: requestId })),
+  // The profile's name is changed in `beforeEach`, so a call let through would write the letter again.
+  'requests/rewriteLetterAction': () => requestActions.rewriteLetterAction({}, form({ id: requestId, today: todayIso() })),
   'settings/deleteEverythingAction': () =>
     settingsActions.deleteEverythingAction({}, form({ confirmation: 'delete everything' })),
   // Both with the right passphrase: a call let through would replace a wrapped key.
@@ -185,6 +187,8 @@ beforeEach(async () => {
   await prepareComplaint(vault, lodgeableRequestId, {}, clock)
   const complained = await markComplaintSent(vault, lodgeableRequestId, { sentDate: addDays(todayIso(), -35) }, clock)
   if (!complained.ok) throw new Error(complained.reason)
+  // After the letters were written: the draft now carries a name the profile no longer gives.
+  await updateProfileName(vault, profile.id, { firstName: 'Zeb', lastName: PERSONA.lastName })
   revalidated.length = 0
 })
 

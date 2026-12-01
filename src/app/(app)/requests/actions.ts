@@ -17,7 +17,13 @@ import {
 } from '@/lib/requests/complaint'
 import { hasVisibleText } from '@/lib/requests/letter-text'
 import { DEVICE_DATE_MESSAGE } from '@/lib/requests/messages'
-import { markSent, type Clock, type MarkSentFailure } from '@/lib/requests/prepare'
+import {
+  markSent,
+  rewriteLetter,
+  type Clock,
+  type MarkSentFailure,
+  type RewriteLetterFailure,
+} from '@/lib/requests/prepare'
 import { updateRecipient, type UpdateRecipientResult } from '@/lib/requests/recipient'
 import { OUTCOME_MAX_LENGTH, markLodged, saveOutcome, type LodgedFailure } from '@/lib/requests/regulator'
 import {
@@ -184,6 +190,17 @@ const RECIPIENT_MESSAGES: Record<Extract<UpdateRecipientResult, { ok: false }>['
   nothing_to_update: 'This draft already has the details the registry gives.',
 }
 
+const REWRITE_MESSAGES: Record<RewriteLetterFailure, string> = {
+  not_found: 'That request no longer exists.',
+  not_draft: 'This request has already been sent, so its letter cannot be written again.',
+  no_letter: 'This request goes through the broker’s web form: it has no letter.',
+  unchanged: 'Your details are the ones this letter already carries. Nothing was changed.',
+  no_profile: 'Your profile has no contact email, so the letter cannot be written. Add one on the Profile page.',
+  no_template: 'This app no longer has the template that wrote this letter. Discard this draft and prepare the request again.',
+  no_correction:
+    'This letter cannot be written again from here: its correction text was not kept apart from the letter. Discard this draft and prepare the request again.',
+}
+
 /** Saves the edited subject and body of a draft letter. */
 export async function saveDraftAction(_previous: LetterState, formData: FormData): Promise<LetterState> {
   const guard = await requireUnlockedForAction()
@@ -301,6 +318,32 @@ export async function updateRecipientAction(_previous: LetterState, formData: Fo
       ? {}
       : { note: 'The letter’s own text still has the earlier address. Change it in the letter before you send it.' }),
   }
+}
+
+/**
+ * "Write the letter again with my current details": for a draft letter
+ * whose details the profile no longer gives. The letter, and the list of
+ * what it discloses, are made again from the template; the wording the
+ * person changed is lost (the page asks first).
+ *
+ * Form fields: `id`, and `today`, the browser's own date, which the new
+ * letter carries.
+ */
+export async function rewriteLetterAction(_previous: LetterState, formData: FormData): Promise<LetterState> {
+  const guard = await requireUnlockedForAction()
+  if (!guard.ok) return { error: guard.error }
+
+  const id = idSchema.safeParse(formData.get('id'))
+  if (!id.success) return { error: REWRITE_MESSAGES.not_found }
+
+  const clock = readClock(formData)
+  if (!clock) return { error: DEVICE_DATE_MESSAGE }
+
+  const result = await rewriteLetter(guard.vault, id.data, clock)
+  if (!result.ok) return { error: REWRITE_MESSAGES[result.reason] }
+
+  revalidatePath(`/requests/${id.data}`)
+  return { saved: true }
 }
 
 /**

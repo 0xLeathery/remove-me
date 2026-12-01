@@ -1,16 +1,34 @@
 /**
  * What a stored request discloses.
  *
- * - `disclosedDetails` reads it back from the identifier IDs the request
- *   recorded, with the values the profile has now. For a draft: to show
- *   the person what they chose, and to put their details beside the fields
- *   of a broker's web form.
- * - `disclosedRecord` is what a page shows. For a request that has been
- *   sent it is the snapshot sealed with it that day (`letter.disclosed`),
- *   which later changes to the profile do not touch.
+ * The record is the list sealed with the request (`letter.disclosed`),
+ * which later changes to the profile do not touch. When it is sealed
+ * depends on how the request goes:
+ *
+ * - A letter (email or post): when the letter is written, from the very
+ *   values the template was given (`letterDisclosure`). Recording the
+ *   letter as sent keeps that list; the profile is not read again. So the
+ *   record always says what the letter carried, even when the profile was
+ *   edited between writing the letter and sending it.
+ * - A web form: when the person records the form as submitted, from the
+ *   profile as it is then (`disclosedDetails`), because that is when they
+ *   copy the values across.
+ *
+ * - `disclosedDetails` reads the chosen identifiers back with the values
+ *   the profile has now: for a web-form draft, to put the person's details
+ *   beside the form's fields.
+ * - `checkLetterDetails` tells a draft letter whose details the profile no
+ *   longer gives, so the page can say so and offer to write it again.
+ * - `disclosedRecord` is what a page shows.
  */
 import 'server-only'
-import { getContactMailbox, getIdentifiersByIds, type Identifier } from '@/lib/db/repositories/identifiers'
+import {
+  getContactMailbox,
+  getIdentifiersByIds,
+  listProfileDetails,
+  type EmailIdentifier,
+  type Identifier,
+} from '@/lib/db/repositories/identifiers'
 import { getProfileById, type Profile } from '@/lib/db/repositories/profiles'
 import type { DisclosedDetail, RequestRecord } from '@/lib/db/repositories/requests'
 import { formatPhone } from '@/lib/profile/phone'
@@ -94,16 +112,129 @@ export function formFieldValues(disclosed: Disclosed): Record<FormFieldValue, st
   }
 }
 
+/** What a letter gives the broker: the list the template is given, and the two values it also uses in its text. */
+export interface LetterDisclosure {
+  /**
+   * In the order letters list them: the name, chosen former names, the
+   * contact email, chosen other emails, phone numbers and addresses.
+   */
+  identifiers: DisclosedDetail[]
+  /** The contact mailbox's ID, then the ID of each other identifier listed. */
+  identifierIds: string[]
+  fullName: string
+  contactEmail: string
+}
+
+/**
+ * The details a letter discloses, from the profile as it is now: the name
+ * and the contact mailbox, which every request gives, and those of
+ * `chosenIds` that are on the profile. IDs that are not the profile's are
+ * ignored.
+ */
+export async function letterDisclosure(
+  vault: UnlockedVault,
+  profile: Profile,
+  mailbox: EmailIdentifier,
+  chosenIds: readonly string[]
+): Promise<LetterDisclosure> {
+  const chosen = new Set(chosenIds)
+  const details = await listProfileDetails(vault, profile.id)
+  const picked = <T extends { id: string }>(items: T[]): T[] =>
+    items.filter((item) => chosen.has(item.id) && item.id !== mailbox.id)
+
+  const formerNames = picked(details.formerNames)
+  const otherEmails = picked(details.emails)
+  const phones = picked(details.phones)
+  const addresses = picked(details.addresses)
+  const fullName = requestName(profile)
+
+  return {
+    identifiers: [
+      { label: 'Name', value: fullName },
+      ...formerNames.map((item) => ({ label: 'Former name', value: item.value })),
+      { label: 'Email', value: mailbox.value },
+      ...otherEmails.map((item) => ({ label: 'Other email', value: item.value })),
+      ...phones.map((item) => ({ label: 'Phone', value: formatPhone(item.value) })),
+      ...addresses.map((item) => ({ label: 'Address', value: item.value })),
+    ],
+    identifierIds: [mailbox.id, ...[...formerNames, ...otherEmails, ...phones, ...addresses].map((item) => item.id)],
+    fullName,
+    contactEmail: mailbox.value,
+  }
+}
+
+/**
+ * What a request's letter would disclose if it were written now: the
+ * details chosen for it, with the values the profile has today. A chosen
+ * detail that has been taken off the profile is left out. The contact
+ * email is the mailbox the request was prepared with, or, when that has
+ * gone, the profile's contact mailbox now (as `disclosedDetails` has it).
+ * `null` when the profile, or any contact mailbox, is gone.
+ */
+export async function currentLetterDisclosure(
+  vault: UnlockedVault,
+  request: Pick<RequestRecord, 'profileId' | 'letter'>
+): Promise<LetterDisclosure | null> {
+  const profile = await getProfileById(vault, request.profileId)
+  if (!profile) return null
+
+  const ids = request.letter.identifierIds
+  const [recorded] = ids.length > 0 ? await getIdentifiersByIds(vault, request.profileId, [ids[0]]) : []
+  const mailbox = recorded?.kind === 'email' ? recorded : await getContactMailbox(vault, request.profileId)
+  return mailbox ? letterDisclosure(vault, profile, mailbox, ids) : null
+}
+
+function sameDetails(a: readonly DisclosedDetail[], b: readonly DisclosedDetail[]): boolean {
+  return a.length === b.length && a.every((detail, index) => detail.label === b[index].label && detail.value === b[index].value)
+}
+
+export type DetailsCheck =
+  | { state: 'current' }
+  | {
+      /**
+       * The profile no longer gives what the letter carries: a chosen
+       * detail (or the name, or the contact email) was changed or taken off
+       * the profile after the letter was written.
+       */
+      state: 'changed'
+      /** What the letter carries: the list sealed with it. */
+      inLetter: DisclosedDetail[]
+      /** What it would carry if written now. `null` when the profile or its contact mailbox is gone. */
+      now: DisclosedDetail[] | null
+    }
+
+/**
+ * Whether a draft letter still carries the details the profile gives.
+ *
+ * Only a draft letter with its list sealed is compared. A web form has no
+ * letter (its values are read when it is submitted), a sent letter went as
+ * it went, and a draft written before lists were sealed with letters has
+ * nothing to compare with.
+ */
+export async function checkLetterDetails(
+  vault: UnlockedVault,
+  request: Pick<RequestRecord, 'profileId' | 'letter' | 'status' | 'channel'>
+): Promise<DetailsCheck> {
+  const inLetter = request.letter.disclosed
+  if (request.status !== 'draft' || request.channel === 'web_form' || !inLetter) return { state: 'current' }
+
+  const now = await currentLetterDisclosure(vault, request)
+  if (now && sameDetails(inLetter, now.identifiers)) return { state: 'current' }
+  return { state: 'changed', inLetter, now: now?.identifiers ?? null }
+}
+
 export interface DisclosedRecord {
   /** The name, then each detail, labelled for reading. */
   list: DisclosedDetail[]
   /**
-   * True when `list` is what the request said on the day it was sent.
-   * False when it is the profile as it is now: a draft, or a request sent
-   * before snapshots were kept.
+   * True when `list` is the record sealed with the request: what a letter
+   * carries (from the day it was written), or what a web form was given
+   * (from the day it was recorded as submitted). False when it is the
+   * profile as it is now: a web-form draft, a letter drafted before lists
+   * were sealed with letters, or a request sent before any were kept.
    */
-  asSent: boolean
-  /** With `asSent` false: how many chosen details have since been taken off the profile. */
+  sealed: boolean
+  /** With `sealed` false: how many chosen details have since been taken off the profile. */
   missing: number
 }
 
@@ -112,7 +243,7 @@ export async function disclosedRecord(
   vault: UnlockedVault,
   request: Pick<RequestRecord, 'profileId' | 'letter'>
 ): Promise<DisclosedRecord> {
-  if (request.letter.disclosed) return { list: request.letter.disclosed, asSent: true, missing: 0 }
+  if (request.letter.disclosed) return { list: request.letter.disclosed, sealed: true, missing: 0 }
   const now = await disclosedDetails(vault, request)
-  return { list: now.list, asSent: false, missing: now.missing }
+  return { list: now.list, sealed: false, missing: now.missing }
 }

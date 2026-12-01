@@ -6,13 +6,10 @@
  */
 import 'server-only'
 import { addDays, isIsoDate, oneYearBefore } from '@/lib/dates'
+import { getContactMailbox } from '@/lib/db/repositories/identifiers'
+import { getProfile } from '@/lib/db/repositories/profiles'
 import {
-  getContactMailbox,
-  listProfileDetails,
-  type EmailIdentifier,
-} from '@/lib/db/repositories/identifiers'
-import { getProfile, type Profile } from '@/lib/db/repositories/profiles'
-import {
+  changeRequest,
   createDraftOnce,
   findOpenDraft,
   getRequest,
@@ -20,7 +17,6 @@ import {
   refTokenExists,
   type RequestLetter,
 } from '@/lib/db/repositories/requests'
-import { formatPhone } from '@/lib/profile/phone'
 import {
   getBroker,
   getRulePack,
@@ -32,14 +28,13 @@ import {
   type RulePack,
 } from '@/lib/registry'
 import type { UnlockedVault } from '@/lib/vault'
-import { disclosedDetails } from './disclosed'
+import { checkLetterDetails, currentLetterDisclosure, disclosedDetails, letterDisclosure } from './disclosed'
 import { dueDate } from './due'
 import { hasVisibleText } from './letter-text'
 import { CORRECTION_MAX_LENGTH } from './limits'
-import { requestName } from './name'
 import { checkRecipient } from './recipient'
 import { generateRef } from './ref'
-import { getTemplate, type LetterIdentifier } from './templates'
+import { getTemplate, getTemplateVersion } from './templates'
 
 /**
  * The kinds of request the app prepares. A broker's entry may also list
@@ -151,43 +146,15 @@ function newRef(): string {
 export { requestName } from './name'
 
 /**
- * The details a request discloses, in the order letters list them: the
- * name, chosen former names, the contact email, chosen other emails, phone
- * numbers and addresses.
- */
-async function disclosure(
-  vault: UnlockedVault,
-  profile: Profile,
-  mailbox: EmailIdentifier,
-  chosenIds: readonly string[]
-): Promise<{ identifiers: LetterIdentifier[]; identifierIds: string[] }> {
-  const chosen = new Set(chosenIds)
-  const details = await listProfileDetails(vault, profile.id)
-  const picked = <T extends { id: string }>(items: T[]): T[] =>
-    items.filter((item) => chosen.has(item.id) && item.id !== mailbox.id)
-
-  const formerNames = picked(details.formerNames)
-  const otherEmails = picked(details.emails)
-  const phones = picked(details.phones)
-  const addresses = picked(details.addresses)
-
-  return {
-    identifiers: [
-      { label: 'Name', value: requestName(profile) },
-      ...formerNames.map((item) => ({ label: 'Former name', value: item.value })),
-      { label: 'Email', value: mailbox.value },
-      ...otherEmails.map((item) => ({ label: 'Other email', value: item.value })),
-      ...phones.map((item) => ({ label: 'Phone', value: formatPhone(item.value) })),
-      ...addresses.map((item) => ({ label: 'Address', value: item.value })),
-    ],
-    identifierIds: [mailbox.id, ...[...formerNames, ...otherEmails, ...phones, ...addresses].map((item) => item.id)],
-  }
-}
-
-/**
  * Prepares one request from the saved profile to one broker and stores it
  * as a draft: a letter for the email or post channel, or a guided
  * submission of the broker's own web form.
+ *
+ * A letter is sealed together with the list of details it carries
+ * (`letter.disclosed`): the same labels and values the template was given.
+ * That list is the record of what the request disclosed; recording the
+ * letter as sent does not read the profile again. A web form has no letter
+ * and no list yet: the person copies the values when they submit it.
  *
  * When the profile already has an open draft for the same broker and kind,
  * that draft is given back and nothing new is made.
@@ -230,7 +197,12 @@ export async function prepareRequest(vault: UnlockedVault, input: PrepareInput):
     if (correction.length > CORRECTION_MAX_LENGTH) return { ok: false, reason: 'correction_too_long' }
   }
 
-  const { identifiers, identifierIds } = await disclosure(vault, profile, mailbox, input.identifierIds ?? [])
+  const { identifiers, identifierIds, fullName, contactEmail } = await letterDisclosure(
+    vault,
+    profile,
+    mailbox,
+    input.identifierIds ?? []
+  )
   const ref = newRef()
   const common = { profileId: profile.id, brokerSlug: broker.slug, kind, refToken: ref }
 
@@ -267,8 +239,8 @@ export async function prepareRequest(vault: UnlockedVault, input: PrepareInput):
     date: input.today,
     recipientName,
     postalAddress: channel.type === 'post' ? channel.address : undefined,
-    fullName: requestName(profile),
-    contactEmail: mailbox.value,
+    fullName,
+    contactEmail,
     identifiers,
     responseDays: rules.response_days,
     correction: kind === 'correction' ? correction : undefined,
@@ -282,8 +254,12 @@ export async function prepareRequest(vault: UnlockedVault, input: PrepareInput):
     subject,
     body,
     templateBody: body,
+    // Kept beside the letter too, so the letter can be written again from the template.
+    ...(kind === 'correction' ? { correction } : {}),
     identifierIds,
     responseDays: rules.response_days,
+    // What the template was given, and so what the letter carries.
+    disclosed: identifiers,
   }
 
   const draft = await createDraftOnce(vault, {
@@ -329,8 +305,17 @@ export interface Clock {
  * empty (white space and invisible characters do not count as wording).
  * A web-form request has no letter: any wording given is ignored.
  *
- * What the request discloses is sealed with it as it stands now, labels
- * and values, so the record does not follow later changes to the profile.
+ * What the request disclosed is the list sealed with it, which does not
+ * follow later changes to the profile:
+ *
+ * - A letter keeps the list sealed with it when it was written, which is
+ *   what the letter carries. The profile is not read here. If the profile
+ *   was edited in between, the page has said so and offered to write the
+ *   letter again (`rewriteLetter`); sent as it is, the record still matches
+ *   the letter. A letter drafted before lists were sealed with letters has
+ *   none, and gets none here: the app does not guess what it carried.
+ * - A web form's list is taken now, from the profile as it is: this is
+ *   when the person copies the values across.
  *
  * A draft whose broker is no longer a checked entry of the registry, or
  * whose entry no longer gives the draft's channel, is refused: its address
@@ -366,7 +351,82 @@ export async function markSent(
     dueAt: dueDate(input.sentDate, request.letter.responseDays),
     subject: hasLetter ? input.subject : undefined,
     body: hasLetter ? input.body : undefined,
-    disclosed: (await disclosedDetails(vault, request)).list,
+    disclosed: hasLetter ? undefined : (await disclosedDetails(vault, request)).list,
+  })
+  return done ? { ok: true } : { ok: false, reason: 'not_draft' }
+}
+
+export type RewriteLetterFailure =
+  | 'not_found'
+  | 'not_draft'
+  /** A web-form request: there is no letter to write. */
+  | 'no_letter'
+  /** The details are the ones the letter already carries. */
+  | 'unchanged'
+  /** The profile, or its contact mailbox, is gone. */
+  | 'no_profile'
+  /** The app no longer carries the template version that wrote this letter. */
+  | 'no_template'
+  /** A correction drafted before its text was kept apart from the letter. */
+  | 'no_correction'
+
+/**
+ * "Write the letter again with my current details": for a draft letter
+ * whose details the profile no longer gives. The letter and the list
+ * sealed with it are made again from the template that wrote it, with the
+ * values the profile has now, dated `today` (the person's own date).
+ *
+ * - The wording the person changed is lost: the letter is the template's
+ *   again. The page says so before this is called.
+ * - A chosen detail that has been taken off the profile is left out of the
+ *   letter, the list and the recorded IDs.
+ * - The reference code, the recipient and the response time stay as they
+ *   are. Whether the recipient is still the registry's is another matter
+ *   (`recipient.ts`).
+ */
+export async function rewriteLetter(
+  vault: UnlockedVault,
+  id: string,
+  clock: Pick<Clock, 'today'>
+): Promise<{ ok: true } | { ok: false; reason: RewriteLetterFailure }> {
+  const request = await getRequest(vault, id)
+  if (!request) return { ok: false, reason: 'not_found' }
+  if (request.status !== 'draft') return { ok: false, reason: 'not_draft' }
+  if (request.channel === 'web_form') return { ok: false, reason: 'no_letter' }
+
+  const template = getTemplateVersion(request.templateId, request.templateVersion)
+  if (!template) return { ok: false, reason: 'no_template' }
+  const correction = request.kind === 'correction' ? request.letter.correction : undefined
+  if (request.kind === 'correction' && !correction) return { ok: false, reason: 'no_correction' }
+
+  if ((await checkLetterDetails(vault, request)).state === 'current' && request.letter.disclosed) {
+    return { ok: false, reason: 'unchanged' }
+  }
+  const now = await currentLetterDisclosure(vault, request)
+  if (!now) return { ok: false, reason: 'no_profile' }
+
+  const { recipient } = request.letter
+  const { subject, body } = template.render({
+    ref: request.refToken,
+    date: clock.today,
+    recipientName: recipient.name,
+    postalAddress: recipient.postalAddress,
+    fullName: now.fullName,
+    contactEmail: now.contactEmail,
+    identifiers: now.identifiers,
+    responseDays: request.letter.responseDays,
+    correction,
+  })
+
+  const done = await changeRequest(vault, request, {
+    letter: {
+      ...request.letter,
+      subject,
+      body,
+      templateBody: body,
+      identifierIds: now.identifierIds,
+      disclosed: now.identifiers,
+    },
   })
   return done ? { ok: true } : { ok: false, reason: 'not_draft' }
 }
