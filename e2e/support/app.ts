@@ -1,0 +1,151 @@
+/**
+ * Starts and stops the built app for end-to-end tests.
+ *
+ *   const app = await startApp({ label: 'vault' })   // fresh temporary data directory
+ *   ...
+ *   await app.restart()                              // same data, new process: memory is gone
+ *   await app.stop()                                 // also removes the temporary directory
+ *
+ * The server is the production build (`next start`) bound to 127.0.0.1 on a
+ * spare port. Only the fake persona below may be typed into it.
+ */
+import { spawn, type ChildProcess } from 'node:child_process'
+import { createWriteStream, mkdtempSync, rmSync } from 'node:fs'
+import { request } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+
+export const REPO_ROOT = resolve(__dirname, '..', '..')
+export const EVIDENCE_DIR = join(REPO_ROOT, '.evidence', 'm1')
+export const PORT = Number(process.env.E2E_PORT ?? 3917)
+export const HOST = '127.0.0.1'
+export const BASE_URL = `http://${HOST}:${PORT}`
+
+/** The only identity that may appear in tests. */
+export const PERSONA = {
+  firstName: 'Zebediah',
+  lastName: 'Quartermaine',
+  email: 'zeb.quartermaine@example.test',
+  state: 'Queensland',
+  jurisdiction: 'AU-QLD',
+} as const
+
+export const PASSPHRASE = 'quokka harbour lantern 42'
+
+/** Path for a screenshot or log, for example `evidence('R1-setup.png')`. */
+export function evidence(name: string): string {
+  return join(EVIDENCE_DIR, name)
+}
+
+export interface AppServer {
+  baseURL: string
+  /** The data directory this server uses. */
+  dataDir: string
+  /** Path of the file collecting the server's output. */
+  logPath: string
+  /** Stops the process and starts a new one on the same data directory. */
+  restart(): Promise<void>
+  /** Stops the process and deletes the data directory. */
+  stop(): Promise<void>
+}
+
+export interface StartOptions {
+  /** Names the server's log file in the evidence folder. */
+  label: string
+  /** Extra environment variables, for example a short idle limit. */
+  env?: Record<string, string>
+}
+
+function probe(): Promise<number | null> {
+  return new Promise((resolveProbe) => {
+    const req = request({ host: HOST, port: PORT, path: '/setup', method: 'GET', timeout: 2000 }, (res) => {
+      res.resume()
+      resolveProbe(res.statusCode ?? null)
+    })
+    req.on('timeout', () => req.destroy())
+    req.on('error', () => resolveProbe(null))
+    req.end()
+  })
+}
+
+export async function startApp(options: StartOptions): Promise<AppServer> {
+  const dataDir = mkdtempSync(join(tmpdir(), 'remove-me-e2e-'))
+  const logPath = evidence(`server-${options.label}.log`)
+  let child: ChildProcess | null = null
+
+  async function start(): Promise<void> {
+    if ((await probe()) !== null) {
+      throw new Error(`Port ${PORT} is already in use. Stop whatever is listening there, or set E2E_PORT.`)
+    }
+
+    // Start from the caller's environment minus anything that changes the
+    // app's behaviour, so a developer's shell cannot alter the results.
+    const env: NodeJS.ProcessEnv = { ...process.env }
+    for (const name of Object.keys(env)) {
+      if (name.startsWith('REMOVE_ME_')) delete env[name]
+    }
+
+    const log = createWriteStream(logPath, { flags: 'a' })
+    const started = spawn(
+      process.execPath,
+      [
+        join(REPO_ROOT, 'node_modules', 'next', 'dist', 'bin', 'next'),
+        'start',
+        '--hostname',
+        HOST,
+        '--port',
+        String(PORT),
+      ],
+      {
+        cwd: REPO_ROOT,
+        env: { ...env, ...options.env, REMOVE_ME_DATA_DIR: dataDir, NODE_ENV: 'production' },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      }
+    )
+    started.stdout?.pipe(log, { end: false })
+    started.stderr?.pipe(log, { end: false })
+    started.once('exit', () => log.end())
+    child = started
+
+    const deadline = Date.now() + 30_000
+    while (Date.now() < deadline) {
+      if (started.exitCode !== null) {
+        throw new Error(`The server exited early with code ${started.exitCode}. See ${logPath}`)
+      }
+      if ((await probe()) !== null) return
+      await new Promise((r) => setTimeout(r, 150))
+    }
+    await halt()
+    throw new Error(`The server did not answer within 30 seconds. See ${logPath}`)
+  }
+
+  async function halt(): Promise<void> {
+    const running = child
+    child = null
+    if (!running || running.exitCode !== null) return
+    await new Promise<void>((resolveExit) => {
+      const force = setTimeout(() => running.kill('SIGKILL'), 5000)
+      running.once('exit', () => {
+        clearTimeout(force)
+        resolveExit()
+      })
+      running.kill('SIGTERM')
+    })
+  }
+
+  await start()
+
+  return {
+    baseURL: BASE_URL,
+    dataDir,
+    logPath,
+    async restart() {
+      await halt()
+      await start()
+    },
+    async stop() {
+      await halt()
+      rmSync(dataDir, { recursive: true, force: true })
+    },
+  }
+}

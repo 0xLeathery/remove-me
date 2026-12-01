@@ -12,6 +12,11 @@
 
 # testing
 /coverage
+/test-results
+/playwright-report
+
+# end-to-end evidence (screenshots and logs from `npm run e2e`)
+/.evidence
 
 # next.js
 /.next/
