@@ -9,6 +9,7 @@ import { isOverdue } from '@/lib/requests/due'
 import { STATUS_LABELS, channelLabel, kindLabel } from '@/lib/requests/labels'
 import { getTemplate } from '@/lib/requests/templates'
 import { requireUnlocked } from '@/lib/vault'
+import { DiscardDraft } from './discard-draft'
 import { LetterEditor } from './letter-editor'
 import { SentLetter } from './sent-letter'
 
@@ -140,7 +141,10 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
       )}
 
       {request.status === 'draft' ? (
-        <LetterEditor id={request.id} subject={request.letter.subject} body={request.letter.body} serverToday={today} />
+        <>
+          <LetterEditor id={request.id} subject={request.letter.subject} body={request.letter.body} serverToday={today} />
+          <DiscardDraft id={request.id} />
+        </>
       ) : (
         <SentLetter subject={request.letter.subject} body={request.letter.body} />
       )}
