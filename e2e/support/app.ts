@@ -51,6 +51,27 @@ export const PERSONA = {
   jurisdiction: 'AU-QLD',
 } as const
 
+/**
+ * The second person of the household, for the tests of several people in
+ * one vault (M3c Part B). Like `PERSONA`, made up: the mobile is in the
+ * range reserved for fiction and the mailbox is under `.test`.
+ */
+export const SECOND_PERSONA = {
+  firstName: 'Marigold',
+  lastName: 'Quartermaine',
+  email: 'marigold.q@example.test',
+  mobile: '0491 570 157',
+  mobileE164: '+61491570157',
+  address: {
+    line1: '7 Wattle Lane',
+    locality: 'Newtown',
+    region: 'NSW',
+    postcode: '2042',
+  },
+  state: 'New South Wales',
+  jurisdiction: 'AU-NSW',
+} as const
+
 export const PASSPHRASE = 'quokka harbour lantern 42'
 
 /** The built server: what `npm start` and the Docker image run. */
