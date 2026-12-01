@@ -5,13 +5,13 @@ Updated: 2026-12-01
 ## Position
 
 - **Done:** M0 (cut, baseline, honesty), on branch `m0-cut-baseline`.
-- **Next:** M1, the proving slice. Starts with the `node:sqlite` spike.
+- **In progress:** M1, the proving slice, on branch `m1-proving-slice`. Storage spike done.
 
 ## What runs today
 
 - `npm install && npm run dev` with no environment variables.
 - Routes: `/` (status page), `/onboarding` (wizard preview, memory only), `/profile` (reports that storage is unavailable), `/brokers` (59 unverified US seeds, filtered in memory).
-- Checks: typecheck, lint, 18 unit tests (crypto only) and build all pass on Node 22.
+- Checks: typecheck, lint, 18 unit tests (crypto only) and build all pass.
 
 ## Known gaps carried into M1 and M2
 
@@ -28,7 +28,8 @@ Updated: 2026-12-01
 
 ## Environment notes
 
-- This machine has Node 22.23.4. `node:sqlite` is expected to need Node 24.15 or later; `mise` is installed and can provide it for the M1 spike.
+- **Storage spike result (2026-12-01): `node:sqlite` adopted.** It passed in a route handler, a server-rendered page, a server action, vitest and `next build`, sharing one handle through a `globalThis` singleton, on Node 22.23.4 (with an ExperimentalWarning) and Node 24.23.0 (no warning). The build does not open the database when the open is lazy. Vitest needs `server-only` aliased to the package's `empty.js` (done in `vitest.config.ts`). Not yet verified: Docker, and dev-mode hot reload.
+- Node floor is 24.15 (`engines`, `.node-version`). This machine's default Node is 22.23.4; Node 24.23.0 is installed through `mise` (`mise exec node@24 -- <command>`).
 - Docker is not installed on this machine. The M1 Docker smoke test needs it (or CI).
 - The CI workflow has been rehearsed locally on a clean clone but has not yet run on GitHub (nothing has been pushed).
 - `npm audit fix` crashes with an npm internal error on this lockfile; advisories were cleared by updating packages directly. Production dependencies audit clean. Dev-tooling advisories remain (eslint and vitest dependency chains: `brace-expansion`, `ajv`, `@humanfs/node`, `@vitest/mocker`).

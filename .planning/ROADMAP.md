@@ -48,7 +48,7 @@ Stored request states: `draft → sent → acknowledged ⇄ action_required → 
 
 ## M1: The proving slice (thin, end to end, including Docker)
 
-- Day-one spike: `node:sqlite` in a route handler, a server action, a test and `next build`, on the host and in Docker. If any fails, switch to `better-sqlite3`. The spike sets the Node floor in `engines` (expected 24.15 or later for `node:sqlite`).
+- Day-one spike (done on the host: `node:sqlite` adopted, Node floor 24.15). Docker still to be proven; if it fails there, switch to `better-sqlite3`.
 - `src/lib/db/` (adapter, migrations, repositories), `src/lib/vault/` (create, unlock, lock, session cookie, idle lock, recovery key), `src/proxy.ts`.
 - `/setup` and `/unlock`; `src/app/(app)/layout.tsx` with navigation and a Lock button.
 - Minimal profile (name, one email, country), one hand-verified Australian registry file, one APP 7 letter, copy to clipboard, "I've sent it", a dashboard line showing the due date.

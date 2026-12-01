@@ -30,7 +30,7 @@ Milestones are in [.planning/ROADMAP.md](.planning/ROADMAP.md).
 
 ## Run it
 
-Requires Node.js 22 or later. No environment variables or accounts are needed.
+Requires Node.js 24.15 or later (the app uses Node's built-in SQLite). No environment variables or accounts are needed.
 
 ```bash
 npm install
