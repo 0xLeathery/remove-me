@@ -85,7 +85,6 @@ src/lib/profile/    the shapes of a person's details, phone and address formatti
 src/lib/validation/ the rules for those details, shared by the forms and the server
 src/lib/registry/   loads and checks the registry files, syncs brokers into the database
 src/lib/requests/   letter templates, reference codes, preparing a request, due dates
-src/lib/brokers/    broker types and the original seed list (unused)
 registry/           one file per broker, one rule pack per legal regime
 scripts/            build and start helpers for the standalone server
 Dockerfile, compose.yaml   container packaging (not yet verified)

@@ -10,7 +10,7 @@ const nextConfig: NextConfig = {
     "/*": ["./registry/**/*"],
   },
   // The tracer also sweeps up source files whose path looks like a registry
-  // folder (for example src/lib/brokers). The server never reads them.
+  // folder (for example src/lib/registry). The server never reads them.
   outputFileTracingExcludes: {
     "/*": ["./src/**/*"],
   },
