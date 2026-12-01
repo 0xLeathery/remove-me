@@ -19,6 +19,7 @@ import {
   markComplaintSent,
   prepareComplaint,
   saveComplaintDraft,
+  staleComplaintReply,
 } from '../complaint'
 import { markSent, prepareRequest, type PrepareInput } from '../prepare'
 import { recordReply } from '../replies'
@@ -235,6 +236,37 @@ describe('prepareComplaint', () => {
     for (const secret of ['platypus', 'privacy complaint', PERSONA.lastName, PERSONA.email]) {
       expect(containsText(bytes, secret), secret).toBe(false)
     }
+  })
+})
+
+describe('staleComplaintReply', () => {
+  const sent = { type: 'sent', occurredAt: SENT }
+  const noResponse = { basis: 'no_response' } as const
+
+  it('is nothing while no reply from the organisation is recorded', () => {
+    expect(staleComplaintReply(noResponse, [{ type: 'created', occurredAt: '2026-10-31T01:00:00.000Z' }, sent])).toBeNull()
+    expect(staleComplaintReply(noResponse, [sent, { type: 'sent_date_corrected', occurredAt: TODAY }])).toBeNull()
+  })
+
+  it('is the latest reply from the organisation, for a complaint that says none came', () => {
+    for (const type of ['acknowledged', 'action_required', 'refused']) {
+      const reply = { type, occurredAt: '2026-12-02' }
+      expect(staleComplaintReply(noResponse, [sent, reply]), type).toEqual(reply)
+    }
+    expect(
+      staleComplaintReply(noResponse, [
+        sent,
+        { type: 'acknowledged', occurredAt: '2026-12-02' },
+        { type: 'action_required', occurredAt: '2026-12-03' },
+        { type: 'action_done', occurredAt: '2026-12-04' },
+      ])
+    ).toEqual({ type: 'action_required', occurredAt: '2026-12-03' })
+  })
+
+  it('is nothing for a complaint that answers a reply: its basis still agrees with the timeline', () => {
+    expect(
+      staleComplaintReply({ basis: 'unsatisfactory' }, [sent, { type: 'refused', occurredAt: '2026-11-25' }])
+    ).toBeNull()
   })
 })
 
@@ -461,6 +493,64 @@ describe('markComplaintSent', () => {
       reason: 'before_latest',
       earliest: '2026-12-03',
     })
+    expect(await markComplaintSent(vault, id, { sentDate: '2026-12-03' }, later)).toEqual({ ok: true })
+  })
+
+  it('refuses a "no response" complaint once a reply has been recorded, whichever reply it is', async () => {
+    const later = { today: '2026-12-03', serverToday: '2026-12-03' }
+    const cases: [Partial<PrepareInput>, string][] = [
+      [{}, 'acknowledged'],
+      [{ kind: 'access' }, 'action_required'],
+      [{ brokerSlug: 'quantium-au' }, 'refused'],
+    ]
+    for (const [which, reply] of cases) {
+      const id = await sentRequest(which)
+      await prepareComplaint(vault, id, {}, clock)
+      expect((await stored(id)).letter.complaint?.body).toContain('I have not received a response.')
+
+      // They answer the next day, before the complaint has gone.
+      expect((await recordReply(vault, id, { kind: reply, date: '2026-12-02' }, later)).ok, reply).toBe(true)
+
+      const before = await stored(id)
+      expect(await markComplaintSent(vault, id, { sentDate: '2026-12-03' }, later), reply).toEqual({
+        ok: false,
+        reason: 'stale',
+      })
+      // With the wording on screen too: the check is on the server, whatever the page sends.
+      expect(
+        await markComplaintSent(vault, id, { sentDate: '2026-12-03', subject: 'Mine', body: 'Still no word.' }, later),
+        reply
+      ).toEqual({ ok: false, reason: 'stale' })
+      expect(await stored(id), reply).toEqual(before)
+      expect((await listRequestEvents(vault, id)).map((event) => event.type), reply).toEqual(['created', 'sent', reply])
+    }
+  })
+
+  it('can be discarded and written again once it is out of date: the new one answers the reply', async () => {
+    const later = { today: '2026-12-03', serverToday: '2026-12-03' }
+    const id = await sentRequest()
+    await prepareComplaint(vault, id, {}, clock)
+    await recordReply(vault, id, { kind: 'acknowledged', date: '2026-12-02' }, later)
+    expect(await markComplaintSent(vault, id, { sentDate: '2026-12-03' }, later)).toEqual({ ok: false, reason: 'stale' })
+
+    expect(await discardComplaint(vault, id)).toBe(true)
+    expect(await prepareComplaint(vault, id, {}, later)).toEqual({ ok: false, reason: 'reason_required' })
+    expect(await prepareComplaint(vault, id, { reason: REASON }, later)).toEqual({ ok: true, created: true })
+
+    const complaint = (await stored(id)).letter.complaint!
+    expect(complaint.basis).toBe('unsatisfactory')
+    expect(complaint.body).toContain(`You responded on 2 December 2026, but your response does not resolve my request: ${REASON}`)
+    expect(complaint.body).not.toContain('I have not received a response')
+    expect(await markComplaintSent(vault, id, { sentDate: '2026-12-03' }, later)).toEqual({ ok: true })
+  })
+
+  it('still sends a complaint that answers a reply when another reply follows it', async () => {
+    const later = { today: '2026-12-03', serverToday: '2026-12-03' }
+    const id = await sentRequest()
+    await recordReply(vault, id, { kind: 'acknowledged', date: '2026-11-03' }, clock)
+    await prepareComplaint(vault, id, { reason: REASON }, clock)
+    await recordReply(vault, id, { kind: 'action_required', date: '2026-12-02' }, later)
+
     expect(await markComplaintSent(vault, id, { sentDate: '2026-12-03' }, later)).toEqual({ ok: true })
   })
 

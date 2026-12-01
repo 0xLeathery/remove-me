@@ -489,6 +489,29 @@ describe('the complaint to the organisation', () => {
     expect(await redirectOf(sent(refused))).toBe(`REDIRECT:/requests/${letterId}`)
   })
 
+  it('refuses to record a "no response" complaint as sent once a reply has been recorded', async () => {
+    await redirectOf(prepareComplaintAction({}, about()))
+    await recordReplyAction({}, form({ id: letterId, kind: 'acknowledged', date: TODAY, today: TODAY }))
+
+    const sent = await markComplaintSentAction(
+      {},
+      form({ id: letterId, subject: 'S', body: 'B', today: TODAY, sentDate: TODAY })
+    )
+    expect(sent.error).toBe(
+      'A reply was recorded after this complaint was written, and the complaint says that no response came. It cannot be recorded as sent. Discard it and prepare a new one.'
+    )
+    expect(await getRequest(vault, letterId)).toMatchObject({ complaintSentAt: null, complaintDueAt: null })
+    expect((await complaint())?.subject).not.toBe('S')
+
+    // Discarded, a new one is prepared with the reason the reply now calls for.
+    expect(await redirectOf(discardComplaintAction({}, about()))).toBe(`REDIRECT:/requests/${letterId}`)
+    expect((await prepareComplaintAction({}, about())).error).toMatch(/say why their response does not resolve/i)
+    expect(await redirectOf(prepareComplaintAction({}, about({ reason: 'An acknowledgement is not an answer.' })))).toBe(
+      `REDIRECT:/requests/${letterId}/complaint`
+    )
+    expect(await complaint()).toMatchObject({ basis: 'unsatisfactory' })
+  })
+
   it('can be discarded while it has not been sent', async () => {
     expect((await discardComplaintAction({}, about())).error).toMatch(/has not been sent/i)
     await redirectOf(prepareComplaintAction({}, about()))

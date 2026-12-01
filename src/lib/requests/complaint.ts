@@ -196,6 +196,28 @@ export async function prepareComplaint(
   return done ? { ok: true, created: true } : { ok: false, reason: 'not_offered' }
 }
 
+/**
+ * The reply that has put a complaint out of date, or `null` while the
+ * complaint still agrees with the timeline.
+ *
+ * A complaint written as "I have not received a response" is true only
+ * while no reply from the organisation (an acknowledgement, a request for
+ * something, a refusal) is recorded. Once one is, the complaint may not be
+ * sent as it is: it has to be discarded and written again, which then asks
+ * why the reply does not resolve the request. The answer is the latest
+ * such reply.
+ *
+ * A complaint that answers a reply stays in step with the timeline: there
+ * is always a reply for it to answer.
+ */
+export function staleComplaintReply<Event extends { type: string; occurredAt: string }>(
+  complaint: Pick<RequestComplaint, 'basis'>,
+  events: readonly Event[]
+): Event | null {
+  if (complaint.basis !== 'no_response') return null
+  return [...events].reverse().find((event) => RESPONSES.includes(event.type)) ?? null
+}
+
 /** The complaint of a request while it can still be changed: prepared, and not yet sent. */
 function draftOf(request: RequestRecord): RequestComplaint | null {
   return request.complaintSentAt === null ? (request.letter.complaint ?? null) : null
@@ -244,6 +266,8 @@ export type ComplaintSentFailure =
   | 'not_draft'
   /** The request is finished or with the regulator. */
   | 'not_allowed'
+  /** The complaint says no response came, and a reply has been recorded since it was written. */
+  | 'stale'
   | 'invalid_date'
   | 'future_date'
   | ComplaintTooEarly
@@ -280,6 +304,11 @@ export function complaintFirstAllowed(
  * date (that day plus the response time the complaint states) and adds an
  * event. The stored state does not change: a refused request stays refused.
  *
+ * The complaint's basis must agree with the timeline as it is now: one
+ * that says no response came is refused once a reply has been recorded
+ * (`staleComplaintReply`), whenever it was written and whatever wording
+ * the page sends.
+ *
  * The day must be on or after the first day a complaint was allowed
  * (`complaintFirstAllowed`), and on or after the latest thing already
  * recorded on the request. The same day is allowed.
@@ -296,6 +325,7 @@ export async function markComplaintSent(
   if (!complaint) return { ok: false, reason: 'not_draft' }
   if (!OPEN.includes(found.status)) return { ok: false, reason: 'not_allowed' }
   const request = await trackable(vault, found)
+  if (staleComplaintReply(complaint, request.events)) return { ok: false, reason: 'stale' }
 
   const problem = laterDateProblem(input.sentDate, null, clock)
   if (problem) return { ok: false, reason: problem === 'too_early' ? 'invalid_date' : problem }

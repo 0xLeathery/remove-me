@@ -22,6 +22,8 @@ interface ComplaintOfferProps {
   standing: Trackable
   /** A complaint has been prepared and not yet recorded as sent. */
   hasDraft: boolean
+  /** That complaint says no response came, and a reply has been recorded since it was written. */
+  draftStale: boolean
   /** The organisation has responded, so the complaint needs the person's own reason. */
   needsReason: boolean
   /** Whether there is an email or postal address a written complaint can go to. */
@@ -49,6 +51,7 @@ export function ComplaintOffer({
   brokerName,
   standing,
   hasDraft,
+  draftStale,
   needsReason,
   hasAddress,
   policyUrl,
@@ -92,6 +95,12 @@ export function ComplaintOffer({
         <p data-testid="complaint-draft">
           You have prepared a complaint to {brokerName} and have not recorded it as sent.
         </p>
+        {draftStale && (
+          <p role="note" data-testid="complaint-draft-stale" className="mt-1">
+            <strong>A reply was recorded after it was written.</strong> It still says that no response
+            came, so it can no longer be recorded as sent. Open it to discard it and prepare a new one.
+          </p>
+        )}
         <p className="mt-1">
           <Link href={`/requests/${id}/complaint`} prefetch={false} className={link}>
             Open the complaint

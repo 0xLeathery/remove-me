@@ -14,7 +14,12 @@ import {
   type FormFieldValue,
   type RulePack,
 } from '@/lib/registry'
-import { REASON_MAX_LENGTH, complaintNeedsReason, complaintRecipient } from '@/lib/requests/complaint'
+import {
+  REASON_MAX_LENGTH,
+  complaintNeedsReason,
+  complaintRecipient,
+  staleComplaintReply,
+} from '@/lib/requests/complaint'
 import { disclosedDetails, disclosedRecord, formFieldValues, type Disclosed } from '@/lib/requests/disclosed'
 import { STATUS_LABELS, channelLabel, kindAsks, kindLabel } from '@/lib/requests/labels'
 import { repliesFor, type Trackable } from '@/lib/requests/lifecycle'
@@ -336,6 +341,11 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
         brokerName={name}
         standing={standing}
         hasDraft={Boolean(request.letter.complaint) && request.complaintSentAt === null}
+        draftStale={
+          request.letter.complaint !== undefined &&
+          request.complaintSentAt === null &&
+          staleComplaintReply(request.letter.complaint, standing.events) !== null
+        }
         needsReason={complaintNeedsReason(standing.events)}
         hasAddress={complaintRecipient(request, broker) !== null}
         policyUrl={broker && isVerified(broker) ? broker.verification.source_url : null}

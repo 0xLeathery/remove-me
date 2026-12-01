@@ -141,6 +141,8 @@ const COMPLAINT_SENT_MESSAGES: Record<Exclude<ComplaintSentFailure, ComplaintToo
   not_found: 'That request no longer exists.',
   not_draft: 'This complaint has already been recorded as sent, or is no longer there.',
   not_allowed: `This request is finished, so its complaint cannot be recorded as sent. ${STALE_PAGE}`,
+  stale:
+    'A reply was recorded after this complaint was written, and the complaint says that no response came. It cannot be recorded as sent. Discard it and prepare a new one.',
   invalid_date: 'Enter the date you sent it.',
   future_date: 'The sent date cannot be in the future.',
   empty_body: 'The complaint is empty.',

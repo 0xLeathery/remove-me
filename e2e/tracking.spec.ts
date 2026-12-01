@@ -59,6 +59,7 @@ const LUSHA_EMAIL = 'privacy@lusha.com'
 const ROCKETREACH = 'RocketReach'
 const EXPERIAN = 'Experian Australia'
 const ZOOMINFO = 'ZoomInfo'
+const APOLLO = 'Apollo.io'
 
 const FULL_NAME = `${PERSONA.firstName} ${PERSONA.lastName}`
 const ADDRESS_LINE = '12 Banksia Street, Paddington QLD 4064, Australia'
@@ -1121,6 +1122,76 @@ test('fix round I5: dates run forward: a complaint dated before the request was 
   )
 })
 
+test('fix round I2: a "no response" complaint written before a reply is recorded cannot be sent afterwards; the page says why and offers a new one', async () => {
+  // Sent 35 days ago and overdue. The complaint is written while nothing has come back.
+  const request = await sendRequest(page, APOLLO, {}, 35)
+  await openRequest(request)
+  await prepareComplaint(page, APOLLO)
+  const body = page.getByLabel('Complaint', { exact: true })
+  await expect(body).toHaveValue(/I have not received a response\./)
+  await expect(page.getByTestId('complaint-stale')).toHaveCount(0)
+
+  // Before it is sent, a reply arrives and is recorded. The request's page says what that means for the draft.
+  await openRequest(request)
+  await expect(page.getByTestId('complaint-draft-stale')).toHaveCount(0)
+  await recordReply(page, 'They acknowledged it', { daysAgo: 1, note: 'A late reply from the quokka desk.' })
+  await expect(page.getByTestId('complaint-draft-stale')).toContainText('A reply was recorded after it was written.')
+  await page.screenshot({ path: m3FixEvidence('I2a-request-page-says-the-draft-is-out-of-date.png'), fullPage: true })
+
+  // The complaint's page says so too, and the server refuses to record it as sent.
+  await page.getByRole('link', { name: 'Open the complaint' }).click()
+  await expect(page).toHaveURL(`${request.url}/complaint`)
+  const notice = page.getByTestId('complaint-stale')
+  await expect(notice).toContainText('A reply was recorded after this complaint was written.')
+  await expect(notice).toContainText(`You recorded “They acknowledged it”, dated ${long(day(-1))}.`)
+  await expect(notice).toContainText('it can no longer be recorded as sent')
+  const startAgain = notice.getByRole('button', { name: 'Discard it and prepare a new one' })
+  await expect(startAgain).toBeEnabled()
+  await expect(body).toHaveValue(/I have not received a response\./)
+
+  const sendIt = page.getByRole('button', { name: 'I’ve sent the complaint' })
+  const refusal =
+    'A reply was recorded after this complaint was written, and the complaint says that no response came. It cannot be recorded as sent. Discard it and prepare a new one.'
+  await sendIt.click()
+  await expect(page.locator('fieldset').filter({ has: sendIt }).getByRole('alert')).toHaveText(refusal)
+  await expect(page).toHaveURL(`${request.url}/complaint`)
+  expect(
+    query(
+      `SELECT status, complaint_sent_at, (SELECT COUNT(*) FROM request_events e WHERE e.request_id = r.id) AS events
+         FROM requests r WHERE id = '${request.id}'`
+    )
+  ).toEqual([{ status: 'acknowledged', complaint_sent_at: null, events: 3 }])
+  await page.screenshot({ path: m3FixEvidence('I2b-stale-complaint-notice-and-refusal.png'), fullPage: true })
+
+  // Discard it and prepare a new one: the new complaint answers the reply.
+  await startAgain.click()
+  await expect(page).toHaveURL(request.url)
+  await expect(page.getByTestId('complaint-draft')).toHaveCount(0)
+  const reason = 'An acknowledgement is not an answer to my request.'
+  await prepareComplaint(page, APOLLO, reason)
+  await expect(body).toHaveValue(
+    new RegExp(`You responded on ${long(day(-1))}, but your response does not resolve my request: ${reason.replace(/\./g, '\\.')}`)
+  )
+  expect(await body.inputValue()).not.toContain('I have not received a response')
+  await expect(page.getByTestId('complaint-stale')).toHaveCount(0)
+  await page.screenshot({ path: m3FixEvidence('I2c-new-complaint-answers-the-reply.png'), fullPage: true })
+  await sendComplaint(page, 0)
+  await expect(page.getByTestId('complaint-status')).toContainText(`Complaint sent ${long(day(0))}, reply due ${long(day(30))}`)
+
+  writeFileSync(
+    m3FixEvidence('I2-no-stale-complaint.log'),
+    [
+      `${request.ref} (${APOLLO}): sent ${long(day(-35))}, overdue. A complaint was prepared: "I have not received a response."`,
+      `Then "They acknowledged it" was recorded, dated ${long(day(-1))}. The request's page: "A reply was recorded after it was written. It still says that no response came, so it can no longer be recorded as sent."`,
+      `The complaint's page: "A reply was recorded after this complaint was written. You recorded “They acknowledged it”, dated ${long(day(-1))}. ..." with "Discard it and prepare a new one".`,
+      `"I've sent the complaint" on that page → "${refusal}"`,
+      'After it: no complaint date in the database, three events, state "Acknowledged".',
+      `"Discard it and prepare a new one" → back on the request, which asks for a reason; the new complaint reads "You responded on ${long(day(-1))}, but your response does not resolve my request: ${reason}" and was then recorded as sent today.`,
+      '',
+    ].join('\n')
+  )
+})
+
 test('nothing in these checks left the app', async () => {
   expect(outside).toEqual([])
   const log = readFileSync(app.logPath, 'utf8')
@@ -1133,6 +1204,8 @@ test('nothing in these checks left the app', async () => {
     'marketing letters still arrive',
     'say sorry in writing',
     'complaint changes nothing',
+    'quokka desk',
+    'not an answer to my request',
     '491570156',
   ]) {
     expect(log, secret).not.toContain(secret)

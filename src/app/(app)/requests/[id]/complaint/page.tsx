@@ -1,16 +1,19 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { formatLongDate, todayIso } from '@/lib/dates'
+import { listRequestEvents } from '@/lib/db/repositories/request-events'
 import { getRequest } from '@/lib/db/repositories/requests'
 import { brokerName } from '@/lib/registry'
-import { complaintDetails, rulesFor } from '@/lib/requests/complaint'
+import { complaintDetails, rulesFor, staleComplaintReply } from '@/lib/requests/complaint'
 import { channelLabel, kindLabel } from '@/lib/requests/labels'
+import { eventLabel } from '@/lib/requests/timeline'
 import { complaintWordingSource, wordingChanged } from '@/lib/requests/wording'
 import { requireUnlocked } from '@/lib/vault'
 import { LetterEditor } from '../letter-editor'
 import { SentLetter } from '../sent-letter'
 import { ComplaintWordingNotice } from '../wording-notice'
 import { DiscardComplaint } from './discard-complaint'
+import { StaleComplaint } from './stale-complaint'
 
 export const metadata = { title: 'Complaint | remove-me' }
 
@@ -35,6 +38,9 @@ export default async function ComplaintPage({ params }: { params: Promise<{ id: 
   // legislation: a complaint has no legislative wording to check.
   const wordingSource = complaintWordingSource(complaint, rules)
   const disclosed = await complaintDetails(vault, request)
+  // A reply recorded since a "no response" complaint was written: it can no
+  // longer be sent as it is (the server refuses it too).
+  const overtakenBy = sent ? null : staleComplaintReply(complaint, await listRequestEvents(vault, request.id))
 
   return (
     <section aria-labelledby="page-heading">
@@ -136,6 +142,14 @@ export default async function ComplaintPage({ params }: { params: Promise<{ id: 
         </>
       ) : (
         <>
+          {overtakenBy && (
+            <StaleComplaint
+              id={request.id}
+              brokerName={name}
+              reply={eventLabel(overtakenBy, { channel: request.channel })}
+              repliedOn={formatLongDate(overtakenBy.occurredAt)}
+            />
+          )}
           <LetterEditor
             variant="complaint"
             id={request.id}
@@ -147,7 +161,7 @@ export default async function ComplaintPage({ params }: { params: Promise<{ id: 
             wording={{ kind: 'complaint', source: wordingSource }}
             serverToday={todayIso()}
           />
-          <DiscardComplaint id={request.id} />
+          {!overtakenBy && <DiscardComplaint id={request.id} />}
         </>
       )}
     </section>
