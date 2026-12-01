@@ -429,6 +429,34 @@ test('B-R2: while Marigold is active, the addresses of Zebediah’s request answ
   )
 })
 
+test('B-R2: Back after a switch does not bring the other person’s request back', async () => {
+  if (!his.draftUrl || !his.draftRef || !hers.sent) throw new Error('B-R1 did not run')
+  // As Zebediah, his draft opened by links inside the page: the tab holds it as a page it has shown.
+  await page.goto('/requests')
+  await switchPerson(page, ZEB)
+  await page.locator(`[data-testid="request-row"][data-ref="${his.draftRef}"]`).getByRole('link').click()
+  await expect(page).toHaveURL(his.draftUrl)
+  await expect(letterBox(page)).toHaveValue(new RegExp(PERSONA.email.replaceAll('.', '\\.')))
+
+  // Switched from his request's page: the list for her, at an address that names nothing.
+  await switchPerson(page, MARI)
+  await expect(page).toHaveURL(/\/requests$/)
+  expect(await refsShown()).toEqual([hers.sent.ref])
+
+  // Back leads to his request's address, which is not hers: not found, and no letter.
+  await page.goBack()
+  await expect(page).toHaveURL(his.draftUrl)
+  await expect(page.getByRole('heading', { name: '404' })).toBeVisible()
+  await expect(letterBox(page)).toHaveCount(0)
+  await expect(page.getByRole('main')).not.toContainText(PERSONA.email)
+  await expect(activePerson(page)).toHaveText(MARI)
+  await page.screenshot({ path: m3cEvidence('B-R2e-back-after-switch-404.png'), fullPage: true })
+
+  await page.goForward()
+  await expect(page).toHaveURL(/\/requests$/)
+  expect(await refsShown()).toEqual([hers.sent.ref])
+})
+
 test('B-R3: “Everyone” counts both people’s requests and names the person on each row; following a row switches person', async () => {
   if (!his.sent || !his.draftRef || !hers.sent) throw new Error('B-R1 did not run')
   await page.goto('/dashboard')
