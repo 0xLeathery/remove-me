@@ -10,7 +10,15 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
-import { PASSPHRASE, PERSONA, evidence, startApp, type AppServer } from './support/app'
+import {
+  PASSPHRASE,
+  PERSONA,
+  VERIFIED_BROKERS,
+  VERIFIED_EMAILS,
+  evidence,
+  startApp,
+  type AppServer,
+} from './support/app'
 import { completeOnboarding, prepareRequest, setUpVault } from './support/flows'
 
 test.describe.configure({ mode: 'serial' })
@@ -224,12 +232,14 @@ test('R9: /brokers shows both verified registry entries with verification date a
   await expect(experian).toContainText('The form asks for: Email (required), Secondary Email Address, First Name')
 
   // The unverified entries of the old US list are not among them (requests.spec.ts opens that list).
-  await expect(page.getByRole('article')).toHaveCount(2)
-  // The only email address shown is the one read from Equifax's own privacy
-  // policy, and nothing is called a deletion.
+  await expect(page.getByRole('article')).toHaveCount(VERIFIED_BROKERS)
+  // Every email address shown was read from a company's own site, and
+  // nothing is called a deletion.
   await expect(equifax).toContainText(EQUIFAX_EMAIL)
   const text = await page.getByRole('main').innerText()
-  expect(text.match(/[\w.+-]+@[\w-]+\.[\w.-]+/g)).toEqual([EQUIFAX_EMAIL])
+  const shown = text.match(/[\w.+-]+@[\w-]+\.[\w.-]+/g) ?? []
+  expect(shown).toContain(EQUIFAX_EMAIL)
+  expect(shown.filter((address) => !VERIFIED_EMAILS.includes(address))).toEqual([])
   expect(text).not.toMatch(/delet|eras/i)
   await page.screenshot({ path: evidence('R9-brokers-registry.png'), fullPage: true })
 })

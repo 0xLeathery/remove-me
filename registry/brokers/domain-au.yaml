@@ -1,0 +1,18 @@
+# registry/brokers/domain-au.yaml
+slug: domain-au
+name: Domain and Allhomes (CoStar Group)
+domains: [domain.com.au, allhomes.com.au]
+category: property
+jurisdictions: [AU]
+channels:
+  - type: email
+    address: support@domain.com.au
+  - type: web_form
+    url: https://privacy.costar.com/DSAR-submission/
+honours: [access, correction]
+notes: The owner's global privacy notice has a section for Australian residents that names the rights to access and to correct personal information, and says to use its online form (linked here) or the contact for the service concerned. For Domain.com.au and Allhomes.com.au that contact is this email address. The same notice lists a separate address for Pricefinder (support@pricefinder.com.au). The form's fields have not been recorded.
+verification:
+  status: verified
+  last_verified: 2026-12-01
+  source_url: https://www.costar.com/about/privacy-notice
+  method: Read in a browser from the owner's privacy notice, which the Domain privacy policy address redirects to (last updated 23 November 2026).

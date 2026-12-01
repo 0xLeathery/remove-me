@@ -1,0 +1,18 @@
+# registry/brokers/contactout-au.yaml
+slug: contactout-au
+name: ContactOut
+domains: [contactout.com]
+category: business_contacts
+jurisdictions: [AU]
+channels:
+  - type: email
+    address: support@contactout.com
+honours: [stop_marketing]
+limits:
+  - The company is based outside Australia and its privacy page describes no Australia-specific process. Whether the Privacy Act 1988 applies to it depends on whether it carries on business in Australia, so it may answer under its own policy instead.
+notes: The company gathers email addresses and other contact details from public sources. Its privacy policy says that people who do not want their information included in its service may opt out by writing to this address. The policy describes no other kind of request and is dated 2017.
+verification:
+  status: verified
+  last_verified: 2026-12-01
+  source_url: https://contactout.com/privacy_policy
+  method: Read in a browser from the company's own privacy policy (effective 1 January 2017).

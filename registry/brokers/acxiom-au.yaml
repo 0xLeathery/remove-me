@@ -1,0 +1,27 @@
+# registry/brokers/acxiom-au.yaml
+slug: acxiom-au
+name: Acxiom Australia
+legal_name: Acxiom LLC
+domains: [acxiom.com]
+category: marketing
+jurisdictions: [AU]
+channels:
+  - type: web_form
+    url: https://enterpriseot-privacy.my.onetrust.com/webform/c0a325be-6f68-46be-a0de-e4a750890f7d/237d294b-49ff-4d3c-a728-f4839c8d081b
+  - type: post
+    address: |
+      Acxiom LLC
+      Consumer Care Advocate CWY0301-026
+      Attention: Australia – Privacy Rights Requests
+      P.O. Box 2000
+      Conway, AR 72033
+      UNITED STATES OF AMERICA
+honours: [stop_marketing, access]
+limits:
+  - The postal address is in the United States, so a letter takes longer and costs more to send than one within Australia.
+notes: The company's Australian privacy notice names three routes for opting out of its Australian marketing products and for access requests, which are its online Consumer International Rights Portal (the form linked here), this postal address, and a telephone hotline (1-877-774-2094, a United States number). The notice gives no email address for requests. The portal's fields have not been recorded.
+verification:
+  status: verified
+  last_verified: 2026-12-01
+  source_url: https://www.acxiom.com/privacy/australia-data-products-privacy-policy/
+  method: Read in a browser from the company's own Australian privacy notice (the page carries no date).

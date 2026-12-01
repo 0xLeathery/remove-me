@@ -33,7 +33,7 @@ test('B-R8: registry:check passes on the shipped registry and fails on a deliber
   const shipped = check()
   record(shipped)
   expect(shipped.status).toBe(0)
-  expect(shipped.stdout).toMatch(/Registry OK: 61 brokers, 1 rule pack/)
+  expect(shipped.stdout).toMatch(/Registry OK: 72 brokers, 1 rule pack/)
 
   const copy = mkdtempSync(join(tmpdir(), 'remove-me-registry-broken-'))
   try {
@@ -57,11 +57,12 @@ test('B-R8: registry:check passes on the shipped registry and fails on a deliber
     expect(unknownKey.stderr).toMatch(/Registry check failed: 1 problem/)
 
     // 2. A verified entry with no source to show for it, and a second entry
-    //    claiming the first one's domain, in one run: both are reported.
+    //    claiming another's domain in the same country, in one run: both are
+    //    reported. (The same domain in an entry for another country is fine.)
     writeFileSync(experian, original.replace(/^ {2}source_url: .*\n/m, ''))
     writeFileSync(
-      join(brokers, 'us-spokeo.yaml'),
-      readFileSync(join(brokers, 'us-spokeo.yaml'), 'utf8').replace('spokeo.com', 'EQUIFAX.com.au')
+      join(brokers, 'quantium-au.yaml'),
+      readFileSync(join(brokers, 'quantium-au.yaml'), 'utf8').replace('[quantium.com]', '[EQUIFAX.com.au]')
     )
     const two = check(copy)
     record(two)
@@ -72,7 +73,7 @@ test('B-R8: registry:check passes on the shipped registry and fails on a deliber
 
     // 3. A file that is not named after its slug.
     writeFileSync(experian, original)
-    cpSync(join(REPO_ROOT, 'registry', 'brokers', 'us-spokeo.yaml'), join(brokers, 'us-spokeo.yaml'))
+    cpSync(join(REPO_ROOT, 'registry', 'brokers', 'quantium-au.yaml'), join(brokers, 'quantium-au.yaml'))
     cpSync(join(brokers, 'us-pipl.yaml'), join(brokers, 'pipl-copy.yaml'))
     const misnamed = check(copy)
     record(misnamed)

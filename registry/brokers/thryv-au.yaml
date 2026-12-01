@@ -1,0 +1,18 @@
+# registry/brokers/thryv-au.yaml
+slug: thryv-au
+name: White Pages Australia (Thryv)
+domains: [whitepages.com.au, thryv.com]
+category: people_search
+jurisdictions: [AU]
+channels:
+  - type: email
+    address: ThryvPrivacy_au@thryv.com
+honours: [access, correction]
+limits:
+  - The company says there is no charge to submit a request, but it may apply a reasonable administrative charge for providing access.
+notes: The "Notice to Australian Residents" in the company's privacy policy gives this address, for its Privacy Officer, for access requests, corrections and complaints. The White Pages Australia site links to the same policy. The policy also links a directory opt-out site for printed directories in the United States, which this registry has not examined.
+verification:
+  status: verified
+  last_verified: 2026-12-01
+  source_url: https://www.thryv.com/privacy/
+  method: Read in a browser from the "Notice to Australian Residents" in the company's own privacy policy (last updated 17 November 2026).

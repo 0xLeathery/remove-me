@@ -1,0 +1,20 @@
+# registry/brokers/apollo-au.yaml
+slug: apollo-au
+name: Apollo.io
+domains: [apollo.io]
+category: business_contacts
+jurisdictions: [AU]
+channels:
+  - type: email
+    address: privacy@apollo.io
+  - type: web_form
+    url: https://www.apollo.io/company/privacy-center
+honours: [stop_marketing, source, access, correction]
+limits:
+  - This is a United States company and its privacy page describes no Australia-specific process. Whether the Privacy Act 1988 applies to it depends on whether it carries on business in Australia, so it may answer under its own policy instead.
+notes: The company holds business-contact profiles of people worldwide. Its privacy policy says privacy requests can be made through its Privacy Center (the form linked here) or by email to this address, and it links a separate removal page (https://www.apollo.io/privacy-policy/remove). The form's fields have not been recorded.
+verification:
+  status: verified
+  last_verified: 2026-12-01
+  source_url: https://www.apollo.io/privacy-policy
+  method: Read in a browser from the company's own privacy policy (last updated 10 August 2026).

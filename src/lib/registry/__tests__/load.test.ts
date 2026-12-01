@@ -12,14 +12,42 @@ describe('the registry shipped with the app', () => {
   const verified = registry.brokers.filter((entry) => entry.verification.status === 'verified')
   const unverified = registry.brokers.filter((entry) => entry.verification.status === 'unverified')
 
-  it('holds exactly two verified brokers, both Australian', () => {
-    expect(verified.map((entry) => entry.slug)).toEqual(['equifax-marketing-au', 'experian-au'])
-    expect(verified.map((entry) => entry.jurisdictions)).toEqual([['AU'], ['AU']])
+  // The verified set. Adding a broker means adding it here too, after its
+  // contact details have been read from its own site.
+  it('holds thirteen verified brokers, every one for Australia', () => {
+    expect(verified.map((entry) => entry.slug)).toEqual([
+      'acxiom-au',
+      'apollo-au',
+      'contactout-au',
+      'cotality-au',
+      'domain-au',
+      'equifax-marketing-au',
+      'experian-au',
+      'liveramp-au',
+      'lusha-au',
+      'quantium-au',
+      'rocketreach-au',
+      'thryv-au',
+      'zoominfo-au',
+    ])
+    for (const entry of verified) {
+      expect(entry.jurisdictions, entry.slug).toEqual(['AU'])
+      expect(entry.verification, entry.slug).toMatchObject({ status: 'verified', last_verified: '2026-12-01' })
+    }
+  })
+
+  it('offers every kind of request for at least one verified broker by letter', () => {
+    for (const kind of ['stop_marketing', 'access', 'correction'] as const) {
+      const byLetter = verified.filter(
+        (entry) => entry.honours.includes(kind) && entry.channels.some((channel) => channel.type !== 'web_form')
+      )
+      expect(byLetter.length, kind).toBeGreaterThan(0)
+    }
   })
 
   it('holds the 59 entries of the original US seed list, every one marked unverified', () => {
     expect(unverified).toHaveLength(59)
-    expect(registry.brokers).toHaveLength(61)
+    expect(registry.brokers).toHaveLength(72)
     for (const entry of unverified) {
       expect(entry.slug, entry.slug).toMatch(/^us-/)
       expect(entry.jurisdictions, entry.slug).toEqual(['US'])
@@ -90,9 +118,49 @@ describe('the registry shipped with the app', () => {
     ])
   })
 
-  it('gives its verified entries only the one email address read from a company site', () => {
-    const found = JSON.stringify(verified).match(/[\w.+-]+@[\w-]+\.[\w.-]+/g)
-    expect(found).toEqual(['customercomplaintsAU@equifax.com'])
+  it('gives its verified entries only the email addresses read from the companies\' own sites', () => {
+    const channels = verified.flatMap((entry) =>
+      entry.channels.flatMap((channel) => (channel.type === 'email' ? [`${entry.slug} ${channel.address}`] : []))
+    )
+    expect(channels).toEqual([
+      'apollo-au privacy@apollo.io',
+      'contactout-au support@contactout.com',
+      'cotality-au AU-Privacy@Cotality.com',
+      'domain-au support@domain.com.au',
+      'equifax-marketing-au customercomplaintsAU@equifax.com',
+      'lusha-au privacy@lusha.com',
+      'quantium-au privacy@quantium.com.au',
+      'rocketreach-au privacy@rocketreach.co',
+      'thryv-au ThryvPrivacy_au@thryv.com',
+    ])
+    // The only other address in a verified file is one a note mentions.
+    const everywhere = JSON.stringify(verified).match(/[\w.+-]+@[\w-]+\.[\w.-]+/g) ?? []
+    const offered = channels.map((line) => line.split(' ')[1])
+    expect(everywhere.filter((address) => !offered.includes(address))).toEqual(['support@pricefinder.com.au'])
+  })
+
+  it('gives its verified entries only the web forms and postal addresses read from the companies\' own sites', () => {
+    const forms = verified.flatMap((entry) =>
+      entry.channels.flatMap((channel) => (channel.type === 'web_form' ? [`${entry.slug} ${channel.url}`] : []))
+    )
+    expect(forms).toEqual([
+      'acxiom-au https://enterpriseot-privacy.my.onetrust.com/webform/c0a325be-6f68-46be-a0de-e4a750890f7d/237d294b-49ff-4d3c-a728-f4839c8d081b',
+      'apollo-au https://www.apollo.io/company/privacy-center',
+      'domain-au https://privacy.costar.com/DSAR-submission/',
+      'experian-au https://www.experian.com.au/data-and-marketing/consumer-opt-out',
+      'liveramp-au https://submit-irm.trustarc.com/services/validation/5cd95301-1855-4698-8929-3b7e5e14750b',
+      'lusha-au https://www.lusha.com/privacy-center/',
+      'rocketreach-au https://rocketreach.co/remove-profile',
+      'zoominfo-au https://www.zoominfo.com/trust-center/your-privacy',
+    ])
+    const post = verified.flatMap((entry) =>
+      entry.channels.flatMap((channel) => (channel.type === 'post' ? [`${entry.slug}: ${channel.address.trim()}`] : []))
+    )
+    expect(post).toEqual([
+      'acxiom-au: Acxiom LLC\nConsumer Care Advocate CWY0301-026\nAttention: Australia – Privacy Rights Requests\nP.O. Box 2000\nConway, AR 72033\nUNITED STATES OF AMERICA',
+      'equifax-marketing-au: Equifax Australia Marketing Services Pty Limited\nGPO Box 13294\nBRISBANE QLD 4001',
+      'rocketreach-au: RocketReach\n144 N 7th St, PO #421\nBrooklyn, NY 11211\nUNITED STATES OF AMERICA',
+    ])
   })
 
   // The seed list named three email addresses. Nobody has checked them; they

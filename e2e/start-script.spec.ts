@@ -8,7 +8,7 @@ import { spawn } from 'node:child_process'
 import { existsSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
-import { HOST, PORT, REPO_ROOT, evidence, startApp, type AppServer } from './support/app'
+import { HOST, PORT, REPO_ROOT, VERIFIED_BROKERS, evidence, startApp, type AppServer } from './support/app'
 import { completeOnboarding, setUpVault } from './support/flows'
 
 let app: AppServer
@@ -36,7 +36,7 @@ test('with no REMOVE_ME_DATA_DIR the vault is created in ./data where the server
   // The registry travels with the build: the brokers page works from the standalone folder.
   await completeOnboarding(page)
   await page.goto('/brokers')
-  await expect(page.getByRole('article')).toHaveCount(2)
+  await expect(page.getByRole('article')).toHaveCount(VERIFIED_BROKERS)
   await page.screenshot({ path: evidence('start-script-default-data-dir.png'), fullPage: true })
 })
 

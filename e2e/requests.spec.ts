@@ -20,7 +20,15 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
-import { BASE_URL, FIXTURE_BROKER, PERSONA, evidence, startApp, type AppServer } from './support/app'
+import {
+  BASE_URL,
+  FIXTURE_BROKER,
+  PERSONA,
+  VERIFIED_BROKERS,
+  evidence,
+  startApp,
+  type AppServer,
+} from './support/app'
 import { REQUEST_URL, completeOnboarding, openPrepareForm, prepareRequest, setUpVault } from './support/flows'
 
 test.describe.configure({ mode: 'serial' })
@@ -212,12 +220,12 @@ test.describe('with the registry as shipped', () => {
   test('B-R1: /brokers lists only the verified Australian entries; the control reveals the US entries read-only', async () => {
     await page.goto('/brokers')
 
-    // The list proper: the two entries checked against the companies' own sites.
+    // The list proper: the entries checked against the companies' own sites.
     const articles = page.getByRole('article')
-    await expect(articles).toHaveCount(2)
+    await expect(articles).toHaveCount(VERIFIED_BROKERS)
     await expect(page.getByRole('article', { name: EQUIFAX })).toContainText('Last verified 1 December 2026')
     await expect(page.getByRole('article', { name: EXPERIAN })).toContainText('Last verified 1 December 2026')
-    await expect(page.getByRole('link', { name: /^Prepare request for / })).toHaveCount(2)
+    await expect(page.getByRole('link', { name: /^Prepare request for / })).toHaveCount(VERIFIED_BROKERS)
 
     // The rest is behind a control, closed until asked for.
     const unverified = page.getByTestId('unverified-entries')
@@ -248,8 +256,8 @@ test.describe('with the registry as shipped', () => {
     expect(listed).not.toMatch(/[\w.+-]+@[\w-]+\.[\w.-]+/)
     expect(listed).not.toMatch(/https?:\/\//)
     expect(listed).not.toContain('1-855')
-    // Still exactly two brokers a request can be prepared for.
-    await expect(page.getByRole('link', { name: /^Prepare request for / })).toHaveCount(2)
+    // Still only the verified brokers can have a request prepared.
+    await expect(page.getByRole('link', { name: /^Prepare request for / })).toHaveCount(VERIFIED_BROKERS)
     expect(await page.getByRole('main').innerText()).not.toMatch(/delet|eras/i)
     await page.screenshot({ path: evidence('B-R1b-unverified-entries-shown.png'), fullPage: true })
 

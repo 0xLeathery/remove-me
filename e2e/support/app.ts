@@ -50,11 +50,33 @@ const BUILT_BROKERS = join(REPO_ROOT, '.next', 'standalone', 'registry', 'broker
 const SHIPPED_BROKERS = join(REPO_ROOT, 'registry', 'brokers')
 const FIXTURE_BROKERS = join(REPO_ROOT, 'test-fixtures', 'registry', 'brokers')
 
+/** How many entries of the shipped registry are verified, all of them for Australia. */
+export const VERIFIED_BROKERS = 13
+
+/**
+ * Every email address a verified entry of the shipped registry carries: its
+ * email channels, plus one address that a note mentions. Each was read from
+ * the company's own site.
+ */
+export const VERIFIED_EMAILS = [
+  'privacy@apollo.io',
+  'support@contactout.com',
+  'AU-Privacy@Cotality.com',
+  'support@domain.com.au',
+  'support@pricefinder.com.au',
+  'customercomplaintsAU@equifax.com',
+  'privacy@lusha.com',
+  'privacy@quantium.com.au',
+  'privacy@rocketreach.co',
+  'ThryvPrivacy_au@thryv.com',
+]
+
 /**
  * The made-up broker of `test-fixtures/registry/`: not a real company, with
- * names and addresses reserved for examples. It is the only entry that
- * honours a correction, offers email and post, has a postal address
- * outside Australia and a web form whose fields are not recorded.
+ * names and addresses reserved for examples. One entry honours a correction,
+ * offers email and post, has a postal address outside Australia and a web
+ * form whose fields are not recorded, so one spec can cover all four without
+ * depending on a real company's entry.
  */
 export const FIXTURE_BROKER = {
   slug: 'example-data-au',

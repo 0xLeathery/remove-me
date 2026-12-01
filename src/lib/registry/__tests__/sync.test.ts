@@ -19,8 +19,9 @@ import { syncRegistry } from '../sync'
 
 let test: TestVault
 
-/** Everything in the registry shipped with the app. Two of the entries are verified. */
+/** Everything in the registry shipped with the app, and how much of it is verified. */
 const TOTAL = loadRegistry().brokers.length
+const VERIFIED = loadRegistry().brokers.filter((entry) => entry.verification.status === 'verified')
 
 beforeEach(async () => {
   test = await createTestVault()
@@ -48,11 +49,12 @@ describe('syncRegistry', () => {
   it('inserts each registry broker once', () => {
     const registry = loadRegistry()
     expect(syncRegistry(registry)).toEqual({ inserted: TOTAL, updated: 0, unchanged: 0, removed: 0 })
-    expect(rows().map((row) => [row.slug, row.source, row.verify_status]).slice(0, 2)).toEqual([
-      ['equifax-marketing-au', 'registry', 'verified'],
-      ['experian-au', 'registry', 'verified'],
-    ])
-    expect(rows().filter((row) => row.verify_status === 'unverified')).toHaveLength(TOTAL - 2)
+    const stored = rows().map((row) => [row.slug, row.source, row.verify_status])
+    expect(stored).toContainEqual(['equifax-marketing-au', 'registry', 'verified'])
+    expect(stored).toContainEqual(['experian-au', 'registry', 'verified'])
+    expect(stored).toContainEqual(['us-spokeo', 'registry', 'unverified'])
+    expect(rows().filter((row) => row.verify_status === 'verified')).toHaveLength(VERIFIED.length)
+    expect(rows().filter((row) => row.verify_status === 'unverified')).toHaveLength(TOTAL - VERIFIED.length)
     expect(syncRegistry(registry)).toEqual({ inserted: 0, updated: 0, unchanged: TOTAL, removed: 0 })
   })
 
@@ -110,17 +112,17 @@ describe('reading brokers', () => {
   })
 
   it('lists for a regime only the verified brokers that cover it', () => {
-    expect(listVerifiedBrokers('AU').map((entry) => entry.name)).toEqual([
-      'Equifax Australia Marketing Services',
-      'Experian Australia',
-    ])
+    const listed = listVerifiedBrokers('AU').map((entry) => entry.name)
+    expect(listed).toEqual(VERIFIED.map((entry) => entry.name).sort((a, b) => a.localeCompare(b)))
+    expect(listed).toContain('Equifax Australia Marketing Services')
+    expect(listed).toContain('Experian Australia')
     expect(listVerifiedBrokers('US')).toEqual([])
     expect(listVerifiedBrokers('NZ')).toEqual([])
   })
 
   it('lists the unverified entries apart, and offers no channel of theirs', () => {
     const unverified = listUnverifiedBrokers()
-    expect(unverified).toHaveLength(TOTAL - 2)
+    expect(unverified).toHaveLength(TOTAL - VERIFIED.length)
     for (const entry of unverified) {
       expect(entry.verification.status).toBe('unverified')
       expect(letterChannels(entry)).toEqual([])
