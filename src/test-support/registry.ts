@@ -1,7 +1,10 @@
 /**
- * A registry for tests that need what no shipped entry has yet: a broker
- * that honours a correction request, offers both email and post, has a
- * postal address outside Australia and a web form with no recorded fields.
+ * A registry for tests that need one broker with everything at once: it
+ * honours a correction request, offers email, post and a web form, has a
+ * postal address outside Australia, and its form has no recorded fields.
+ * Shipped entries have some of these each; tests that pin wording or
+ * behaviour use the made-up broker so they do not change when a real
+ * company's entry does.
  *
  * `useFixtureRegistry()` puts the shipped registry plus the made-up broker
  * of `test-fixtures/registry/` in the place where the app keeps the

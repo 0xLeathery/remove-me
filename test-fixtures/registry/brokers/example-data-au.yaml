@@ -5,9 +5,10 @@
 # here is reserved for examples (example.test, RFC 6761), so nothing typed
 # into a test can reach anyone.
 #
-# It exists because no source-checked entry yet honours a correction
-# request, offers a choice of email or post, has a postal address outside
-# Australia, or has a web form whose fields have not been recorded.
+# It exists so that tests have one entry that honours a correction request,
+# offers a choice of email, post or web form, has a postal address outside
+# Australia and a web form whose fields have not been recorded, and that
+# does not change when a real company's entry does.
 slug: example-data-au
 name: Example Data Co
 legal_name: Example Data Pty Ltd

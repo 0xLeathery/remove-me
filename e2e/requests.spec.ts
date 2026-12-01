@@ -1,19 +1,25 @@
 /**
- * M2 runtime checklist, Part B: B-R1 to B-R7, through the real pages.
+ * M2 runtime checklist, Part B: B-R1 to B-R7, through the real pages, and
+ * the fix round's checks for findings I2 to I4.
  *
  * Two servers, one after the other:
  *
- * 1. The registry as shipped (B-R1, B-R2, B-R4, B-R5, B-R6, B-R7).
+ * 1. The registry as shipped (B-R1, B-R2, B-R4, B-R5, B-R6, B-R7, the I3
+ *    checks, and a correction to a shipped entry by email). Thirteen
+ *    source-checked Australian entries; several honour a correction, and
+ *    between them they offer email, post (some to an address outside
+ *    Australia) and web forms, most with fields that are not recorded.
  * 2. The registry plus the made-up broker of `test-fixtures/registry/`
- *    (B-R3 and what else no shipped entry can show yet). No source-checked
- *    entry honours a correction request, offers a choice of email or post,
- *    has a postal address outside Australia, or a web form whose fields
- *    are not recorded. The fixture is not a real company and is never
- *    shipped.
+ *    (B-R3 and two more). One entry that has all of it at once (a
+ *    correction, a choice of email, post or form, a postal address outside
+ *    Australia, a form with no recorded fields), so these checks do not
+ *    change when a real company's entry does. The fixture is not a real
+ *    company and is never shipped.
  *
  * Only the fake persona is typed in. Nothing here contacts a broker: links
- * to a broker's site and `mailto:` links are read, never followed, and the
- * tests fail if the browser asks for anything outside the app.
+ * to a broker's site and `mailto:` links are read, never followed (a press
+ * on a `mailto:` link is recorded and stopped), and the tests fail if the
+ * browser asks for anything outside the app.
  */
 import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -42,6 +48,8 @@ const EXPERIAN_FORM = 'https://www.experian.com.au/data-and-marketing/consumer-o
 const LIVERAMP = 'LiveRamp Australia'
 const LIVERAMP_FORM = 'https://submit-irm.trustarc.com/services/validation/5cd95301-1855-4698-8929-3b7e5e14750b'
 const ACXIOM = 'Acxiom Australia'
+const THRYV = 'White Pages Australia (Thryv)'
+const THRYV_EMAIL = 'ThryvPrivacy_au@thryv.com'
 const FULL_NAME = `${PERSONA.firstName} ${PERSONA.lastName}`
 const ADDRESS_LINE = '12 Banksia Street, Paddington QLD 4064, Australia'
 const MOBILE_INTERNATIONAL = '+61 491 570 156'
@@ -285,6 +293,10 @@ test.describe('with the registry as shipped', () => {
     // The list proper: the entries checked against the companies' own sites.
     const articles = page.getByRole('article')
     await expect(articles).toHaveCount(VERIFIED_BROKERS)
+    const verifiedNames = (await articles.getByRole('heading').allInnerTexts()).map((name) => name.trim())
+    expect(verifiedNames).toHaveLength(VERIFIED_BROKERS)
+    for (const name of [EQUIFAX, EXPERIAN, LIVERAMP, ACXIOM, THRYV]) expect(verifiedNames).toContain(name)
+    for (const article of await articles.all()) await expect(article).toContainText('Last verified 1 December 2026')
     await expect(page.getByRole('article', { name: EQUIFAX })).toContainText('Last verified 1 December 2026')
     await expect(page.getByRole('article', { name: EXPERIAN })).toContainText('Last verified 1 December 2026')
     await expect(page.getByRole('link', { name: /^Prepare request for / })).toHaveCount(VERIFIED_BROKERS)
@@ -361,7 +373,7 @@ test.describe('with the registry as shipped', () => {
     writeFileSync(
       evidence('B-R1-brokers.log'),
       [
-        `Verified entries listed: ${EQUIFAX}; ${EXPERIAN}.`,
+        `Verified entries listed, read from the page (${verifiedNames.length}), each "Last verified 1 December 2026": ${verifiedNames.join('; ')}.`,
         'Control "Show unverified entries (59)": closed at first; opened, it lists 59 entries, each with a name, (US), a site and a category and nothing else.',
         'Inside the unverified list: 0 links, 0 buttons, 0 inputs, no email address, no web address, no phone number, no channel named.',
         '/brokers/us-spokeo/prepare and /brokers/us-epsilon/prepare answer 404; no request row exists.',
@@ -993,6 +1005,57 @@ test.describe('with the registry as shipped', () => {
     await page.screenshot({ path: fixEvidence('I3-f-experian-detail-not-chosen.png'), fullPage: true })
   })
 
+  test('B-R3 (shipped entry): a correction can be prepared for White Pages Australia (Thryv) by email', async () => {
+    const correction = 'You list my street number as 21. It should say 12.'
+
+    await openPrepareForm(page, THRYV)
+    // Its entry lists access and correction, and one channel: email.
+    await expect(page.getByRole('group', { name: 'What to ask for' }).getByRole('radio')).toHaveCount(2)
+    await page.getByRole('radio', { name: KIND_CHOICE['Correct your information'] }).check()
+    await expect(page.getByText(`${CHANNEL_CHOICE.Email}. ${ONLY_WAY}`)).toBeVisible()
+    await expect(page.getByTestId('correction-hint')).toContainText('This goes into the letter as you write it.')
+    await page.getByLabel('What is wrong, and what it should say').fill(correction)
+    await page.screenshot({ path: evidence('B-R3c-shipped-entry-prepare-form-correction.png'), fullPage: true })
+    await page.getByRole('button', { name: 'Prepare request' }).click()
+
+    await expect(page).toHaveURL(REQUEST_URL)
+    await expect(page.getByRole('heading', { name: `Request to ${THRYV}`, exact: true })).toBeVisible()
+    await draftReady(page)
+    const ref = (await page.getByTestId('request-ref').innerText()).trim()
+
+    // The entry gives no legal name, so the letter is addressed to the name the registry has.
+    const expected = correctionLetter(ref, THRYV, [`Name: ${FULL_NAME}`, `Email: ${PERSONA.email}`], correction)
+    await expect(page.getByLabel('Subject')).toHaveValue(expected.subject)
+    await expect(page.getByLabel('Letter')).toHaveValue(expected.body)
+    await expect(page.getByTestId('recipient-email')).toHaveText(THRYV_EMAIL)
+    await expect(page.getByTestId('wording-notice')).toContainText(CHECKED_NOTICE)
+    // The address is read, never followed.
+    await expect(page.getByTestId('mailto-link')).toHaveAttribute(
+      'href',
+      `mailto:${THRYV_EMAIL}?subject=${encodeURIComponent(expected.subject)}`
+    )
+    expect(await page.getByRole('main').innerText()).not.toMatch(/delet|eras/i)
+
+    expect(
+      query(session.dbFile(), `SELECT kind, legal_basis, channel, status, template_id, template_version FROM requests WHERE ref_token = '${ref}'`)
+    ).toEqual([
+      { kind: 'correction', legal_basis: 'APP 13', channel: 'email', status: 'draft', template_id: 'au-app13', template_version: 1 },
+    ])
+    expect(readFileSync(session.dbFile()).includes('street number')).toBe(false)
+    await page.screenshot({ path: evidence('B-R3d-shipped-entry-correction-letter.png'), fullPage: true })
+
+    writeFileSync(
+      evidence('B-R3-shipped-correction.log'),
+      [
+        `Broker: ${THRYV}, an entry of the registry as shipped (honours access and correction; email only).`,
+        `Request ${ref}: kind correction, APP 13, template au-app13 version 1, by email to ${THRYV_EMAIL} (read from the page, never written to).`,
+        'The letter equals the brief\'s APP 13 wording around the correction text, with only the name and the contact email in the list of details.',
+        'The database file does not hold the correction text in readable form.',
+        '',
+      ].join('\n')
+    )
+  })
+
   test('nothing in these checks left the app', async () => {
     expect(session.outside).toEqual([])
     const log = readFileSync(session.app.logPath, 'utf8')
@@ -1086,7 +1149,7 @@ test.describe('with the made-up broker of test-fixtures/registry', () => {
     writeFileSync(
       evidence('B-R3-correction.log'),
       [
-        `Broker: ${FIXTURE_BROKER.name}, the made-up entry of test-fixtures/registry (no shipped entry honours a correction request).`,
+        `Broker: ${FIXTURE_BROKER.name}, the made-up entry of test-fixtures/registry. (A correction to a shipped entry, ${THRYV}, is checked with the registry as shipped: B-R3-shipped-correction.log.)`,
         `Request ${ref} at ${new URL(url).pathname}: kind correction, APP 13, template au-app13 version 1, by email.`,
         'The letter equals the brief\'s APP 13 wording around the correction text, with the ticked address in the list of details.',
         `"Details this request discloses" shows the name, the contact email and the address, before and after a reload: ${disclosed}`,
