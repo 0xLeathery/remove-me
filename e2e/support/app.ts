@@ -33,6 +33,32 @@ export const PERSONA = {
 
 export const PASSPHRASE = 'quokka harbour lantern 42'
 
+export interface RawResponse {
+  status: number
+  headers: Record<string, string | string[] | undefined>
+  body: string
+}
+
+/** A request with full control of the headers, which a browser does not allow. */
+export function rawRequest(
+  method: string,
+  path: string,
+  headers: Record<string, string>,
+  body?: string
+): Promise<RawResponse> {
+  return new Promise((resolveRequest, reject) => {
+    const req = request({ host: HOST, port: PORT, path, method, headers, timeout: 10_000 }, (res) => {
+      let text = ''
+      res.setEncoding('utf8')
+      res.on('data', (chunk) => (text += chunk))
+      res.on('end', () => resolveRequest({ status: res.statusCode ?? 0, headers: res.headers, body: text }))
+    })
+    req.on('timeout', () => req.destroy(new Error('The request timed out')))
+    req.on('error', reject)
+    req.end(body)
+  })
+}
+
 /** Path for a screenshot or log, for example `evidence('R1-setup.png')`. */
 export function evidence(name: string): string {
   return join(EVIDENCE_DIR, name)
