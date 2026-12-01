@@ -59,13 +59,16 @@ async function saveSection<Schema extends z.ZodType>(
 
 /** Saves the first, middle and last name. */
 export async function saveNameAction(input: unknown): Promise<SaveResult> {
-  return saveSection(
+  const saved = await saveSection(
     () => nameSchema,
     input,
     async (vault, profile, name) => {
       await updateProfileName(vault, profile.id, name)
     }
   )
+  // The header shows the first name, and a layout is not rendered again by itself.
+  if (saved.ok) revalidatePath('/', 'layout')
+  return saved
 }
 
 /** Saves the country and state or territory the person lives in. */

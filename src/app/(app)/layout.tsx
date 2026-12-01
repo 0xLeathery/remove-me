@@ -1,7 +1,10 @@
 import Link from 'next/link'
 import { VaultWatch } from '@/components/vault/vault-watch'
-import { recoveryKeyPending, requireUnlocked } from '@/lib/vault'
+import { listProfiles } from '@/lib/db/repositories/profiles'
+import { getActiveProfile } from '@/lib/profile/guard'
+import { getSessionPerson, recoveryKeyPending, requireUnlocked } from '@/lib/vault'
 import { LockButton } from './lock-button'
+import { PersonSwitcher } from './person-switcher'
 import { RecoveryKeyWarning } from './recovery-key-warning'
 
 const navigation = [
@@ -23,12 +26,24 @@ const navigation = [
  * passed in a tab left open, Back or Forward after a lock, Lock in another
  * tab). The checks above remain the gate.
  *
+ * The header names the person of the household the session works on (their
+ * first name) and switches between them. First names are rendered here, on
+ * the server, for an unlocked session only. Because a layout is not run
+ * again when moving between pages, everything that changes who is shown
+ * (a switch, a person added or removed, a changed name) marks the layout
+ * to be read afresh, and `VaultWatch` is given the mark of the choice this
+ * page was rendered under, to notice a switch made in another tab.
+ *
  * While nobody has confirmed that the vault's recovery key was saved, every
  * screen carries a warning under the header. It is worked out here, from
  * the vault, so it is still there after a lock or a restart.
  */
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  await requireUnlocked()
+  const vault = await requireUnlocked()
+  const people = await listProfiles(vault)
+  const active = await getActiveProfile(vault)
+  // The guard above passed, so there is a session; the fallback is never rendered for one.
+  const person = (await getSessionPerson())?.mark ?? ''
 
   return (
     <div className="bg-background min-h-screen">
@@ -49,6 +64,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
               </Link>
             ))}
           </nav>
+          {active && (
+            <PersonSwitcher
+              // A new choice of person starts the list afresh.
+              key={person}
+              people={people.map(({ id, firstName }) => ({ id, firstName }))}
+              activeId={active.id}
+            />
+          )}
           <LockButton />
         </div>
       </header>
@@ -56,7 +79,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       {recoveryKeyPending() && <RecoveryKeyWarning />}
 
       <main className="container mx-auto px-4 py-8">
-        <VaultWatch>{children}</VaultWatch>
+        <VaultWatch person={person}>{children}</VaultWatch>
       </main>
     </div>
   )

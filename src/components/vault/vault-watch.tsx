@@ -4,8 +4,11 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Button } from '@/components/ui/button'
 import {
+  announcePersonChanged,
   hasUnsavedWork,
+  isPersonSwitching,
   noteDocumentLeaving,
+  notePersonSwitching,
   noteVaultContentShown,
   onVaultCheckRequested,
   onVaultClosedElsewhere,
@@ -26,8 +29,11 @@ const RETRY_GAP_MS = 3_000
 const HIDDEN_ATTRIBUTE = 'data-vault-hidden'
 
 type Answer =
-  /** The server confirms the session, with the time left before the idle lock. */
-  | { kind: 'unlocked'; leftMs: number }
+  /**
+   * The server confirms the session, with the time left before the idle
+   * lock and the mark of whose profile the session works on now.
+   */
+  | { kind: 'unlocked'; leftMs: number; person: string }
   /** The server says the vault is not unlocked for this browser. */
   | { kind: 'locked' }
   /** No usable answer: the request failed, timed out, or came back as something else. */
@@ -45,9 +51,13 @@ async function askStatus(): Promise<Answer> {
       signal: 'timeout' in AbortSignal ? AbortSignal.timeout(ANSWER_TIMEOUT_MS) : undefined,
     })
     if (!response.ok) return { kind: 'none' }
-    const answer = (await response.json()) as { state?: unknown; idleRemainingMs?: unknown }
-    if (answer.state === 'unlocked' && typeof answer.idleRemainingMs === 'number') {
-      return { kind: 'unlocked', leftMs: answer.idleRemainingMs }
+    const answer = (await response.json()) as { state?: unknown; idleRemainingMs?: unknown; person?: unknown }
+    if (
+      answer.state === 'unlocked' &&
+      typeof answer.idleRemainingMs === 'number' &&
+      typeof answer.person === 'string'
+    ) {
+      return { kind: 'unlocked', leftMs: answer.idleRemainingMs, person: answer.person }
     }
     if (answer.state === 'locked') return { kind: 'locked' }
     return { kind: 'none' }
@@ -84,6 +94,14 @@ function hide(hidden: boolean): void {
  *   asking the server. The page is hidden first and shown again only when
  *   the server confirms the session.
  * - A lock in another tab of this browser triggers a check here at once.
+ * - A household keeps several people in one vault and the session works on
+ *   one of them. `person` is the mark of that choice as it was when the
+ *   server rendered this page; every answer carries the mark as it is now.
+ *   When they differ, someone switched person (in another tab, or this page
+ *   came back with Back): the page shows a person the session no longer
+ *   works on. It is hidden and read again from the server, which then
+ *   shows the right person's page, or "not found" for a request that is
+ *   someone else's. The mark is a random value; it names nobody.
  *
  * Leaving is a full page load of /unlock, so the document that held the
  * data is thrown away (see `FreshDocument`).
@@ -91,10 +109,26 @@ function hide(hidden: boolean): void {
  * This is a second layer. The gate is on the server: `requireUnlocked()`
  * in every page and server action, and the idle limit enforced there.
  */
-export function VaultWatch({ children }: { children: React.ReactNode }) {
+export function VaultWatch({
+  person,
+  children,
+}: {
+  /** The mark of whose profile the session worked on when the server rendered this page. */
+  person: string
+  children: React.ReactNode
+}) {
   const [unreachable, setUnreachable] = useState(false)
   const checkNow = useRef<() => void>(() => {})
   const leaveNow = useRef<() => void>(() => {})
+  const shownPerson = useRef(person)
+
+  useEffect(() => {
+    // A page for this choice of person is on the screen: a switch this tab
+    // made has arrived. Other tabs may still show the person before.
+    shownPerson.current = person
+    notePersonSwitching(false)
+    announcePersonChanged()
+  }, [person])
 
   useEffect(() => {
     noteVaultContentShown()
@@ -116,6 +150,16 @@ export function VaultWatch({ children }: { children: React.ReactNode }) {
       window.location.replace('/unlock')
     }
 
+    // The session works on someone else now: nothing here may stay on
+    // the screen, and nothing typed here could be saved for them.
+    const readAgain = () => {
+      stopped = true
+      window.clearTimeout(timer)
+      hide(true)
+      noteDocumentLeaving()
+      window.location.reload()
+    }
+
     const check = async () => {
       if (stopped) return
       const thisCheck = ++latestCheck
@@ -135,6 +179,9 @@ export function VaultWatch({ children }: { children: React.ReactNode }) {
         timer = window.setTimeout(check, unanswered > RETRIES ? LONGEST_WAIT_MS : RETRY_GAP_MS)
         return
       }
+
+      // Not while this tab's own switch is on its way: its new page is coming.
+      if (answer.person !== shownPerson.current && !isPersonSwitching()) return readAgain()
 
       unanswered = 0
       setUnreachable(false)
