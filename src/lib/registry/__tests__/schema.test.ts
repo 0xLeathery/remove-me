@@ -263,6 +263,29 @@ describe('a note about a web form', () => {
     }
   })
 
+  it('carries no bare domain and no email address either', () => {
+    for (const note of [
+      'Fill it in at example.com.',
+      'The form is on optout.example.com.au, under Privacy.',
+      'See Example.COM for help.',
+      'Questions go to privacy@example.com instead.',
+    ]) {
+      const parsed = parse(note)
+      expect(parsed.success, note).toBe(false)
+      expect(parsed.error?.issues[0].message, note).toMatch(/no link/)
+    }
+  })
+
+  it('still allows the full stops of ordinary sentences, abbreviations and numbers', () => {
+    for (const note of [
+      'The form asks for your name, e.g. as it appears on your bill. It has a CAPTCHA.',
+      'Choose "U.S. residents" only if you live there; i.e. not here.',
+      'Version 2.5 of the form asks for a phone number.',
+    ]) {
+      expect(parse(note).success, note).toBe(true)
+    }
+  })
+
   it('belongs to a web form only', () => {
     expect(parse('A note.', { type: 'email', address: 'privacy@example.test' }).success).toBe(false)
     expect(parse('A note.', { type: 'post', address: 'PO Box 1' }).success).toBe(false)
@@ -346,6 +369,49 @@ describe('verification', () => {
 
   it('still refuses an unknown field on an unverified entry', () => {
     expect(brokerSchema.safeParse({ ...unverified, phone: '1-800-555-0100' }).success).toBe(false)
+  })
+
+  // A name or an origin is the one place left on an unverified entry where an unchecked
+  // contact detail could be written. Neither may hold one.
+  it('refuses an email address, a web address or a phone-like number in the name or the origin', () => {
+    const contacts = [
+      'privacy@example.com',
+      'Write to Privacy@Example.co.uk.',
+      'https://example.com/privacy',
+      'http://example.com',
+      'www.example.com',
+      'example.com/opt-out',
+      '1-800-555-0100',
+      '+1 (800) 555 0100',
+      '(02) 9999 0000',
+      '1300 123 456',
+      '13 23 45',
+      '0491570156',
+    ]
+    for (const contact of contacts) {
+      for (const [field, value] of [
+        ['name', { ...unverified, name: `Example Broker ${contact}` }],
+        ['verification.origin', { ...unverified, verification: { status: 'unverified', origin: `Old list; ${contact}` } }],
+      ] as const) {
+        const result = brokerSchema.safeParse(value)
+        expect(result.success, `${field}: ${contact}`).toBe(false)
+        expect(result.error?.issues.map((issue) => issue.path.join('.')), `${field}: ${contact}`).toEqual([field])
+        expect(result.error?.issues[0].message, `${field}: ${contact}`).toMatch(/unverified entry/)
+      }
+    }
+  })
+
+  it('still lets a name be a brand that is a domain, and an origin carry a date or a year', () => {
+    for (const name of ['411.com', 'Addresses.com', 'Apollo.io', 'PublicRecords360', 'Area 51 Data']) {
+      expect(brokerSchema.safeParse({ ...unverified, name }).success, name).toBe(true)
+    }
+    for (const origin of [
+      "Imported from the project's original seed list (January 2026). Never checked against the company's site.",
+      'Listed on 2026-01-15 by a contributor; never checked.',
+      'One of 59 names from an old list, checked by nobody since 2019.',
+    ]) {
+      expect(brokerSchema.safeParse({ ...unverified, verification: { status: 'unverified', origin } }).success, origin).toBe(true)
+    }
   })
 
   it('requires the origin of an unverified entry', () => {

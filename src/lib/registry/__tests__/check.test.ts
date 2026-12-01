@@ -247,4 +247,20 @@ describe('scripts/registry-check.mjs', () => {
     expect(result.stderr).toContain('channels')
     expect(result.stderr).toMatch(/Registry check failed: 1 problem/)
   })
+
+  it('fails on an unverified file with a phone number in its origin, or a web or email address in its name', () => {
+    const base = unverifiedEntry('us-unchecked', 'unchecked.example.test')
+    for (const [field, file] of [
+      ['verification.origin', base.replace('Never checked.', 'Never checked. Call 1-800-555-0100.')],
+      ['name', base.replace('name: Unchecked Broker', 'name: Unchecked Broker (www.unchecked.example.test)')],
+      ['name', base.replace('name: Unchecked Broker', 'name: Unchecked Broker <optout@unchecked.example.test>')],
+    ] as const) {
+      write('us-unchecked.yaml', file)
+      const result = run(dir)
+      expect(result.status, file).toBe(1)
+      expect(result.stderr, file).toContain(join(dir, 'brokers', 'us-unchecked.yaml'))
+      expect(result.stderr, file).toContain(field)
+      expect(result.stderr, file).toMatch(/Registry check failed: 1 problem/)
+    }
+  })
 })

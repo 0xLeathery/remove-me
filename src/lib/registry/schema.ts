@@ -72,14 +72,65 @@ const channelKinds = z
   .optional()
 
 /**
+ * A domain written on its own (`example.com`, `optout.example.com.au`):
+ * labels joined by full stops, ending in a top-level label of two or more
+ * letters. The part of an email address after its `@` is one too. A
+ * sentence's full stop with a space after it, an abbreviation such as
+ * `e.g.` or `U.S.` and a number such as `2.5` are not.
+ */
+const BARE_DOMAIN = /(?<![\p{L}\p{N}-])(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?\.)+\p{L}{2,}(?![\p{L}\p{N}-])/u
+/** Two letters after a full stop with no space are a domain only when the label before is not a single letter (`e.g`, `i.e`). */
+function holdsBareDomain(value: string): boolean {
+  for (const match of value.matchAll(new RegExp(BARE_DOMAIN, 'gu'))) {
+    const labels = match[0].split('.')
+    if (labels.slice(0, -1).every((label) => label.length === 1)) continue
+    return true
+  }
+  return false
+}
+
+/** An email address: something, `@`, and a domain. */
+const EMAIL_ADDRESS = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/u
+/** A web address: with its scheme, starting `www.`, or a domain followed by a path. */
+const WEB_ADDRESS = /https?:\/\/|\bwww\.|(?:[\p{L}\p{N}-]+\.)+\p{L}{2,}\//iu
+/**
+ * Six or more digits in one run, with at most two spaces, brackets, full
+ * stops or hyphens between any two of them, and a `+` allowed before:
+ * `1-800-555-0100`, `(02) 9999 0000`, `13 23 45`. A date written
+ * `2026-01-15` is not counted, nor is a year or a short number.
+ */
+const PHONE_LIKE = /(?<![\p{L}\p{N}])\+?\(?\d(?:[\s().-]{0,2}\d){5,}(?![\p{L}\p{N}])/gu
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
+
+function holdsPhoneLike(value: string): boolean {
+  return [...value.matchAll(PHONE_LIKE)].some((match) => !ISO_DATE.test(match[0]))
+}
+
+/**
+ * Which kind of contact detail a text holds, if any: an email address, a
+ * web address or a phone-like number. Used on the two fields an unverified
+ * entry may have that are free text (`name`, `verification.origin`).
+ */
+function contactDetailIn(value: string): string | null {
+  if (EMAIL_ADDRESS.test(value)) return 'an email address'
+  if (WEB_ADDRESS.test(value)) return 'a web address'
+  if (holdsPhoneLike(value)) return 'a phone-like number'
+  return null
+}
+
+/**
  * One sentence about a web form that the guided page shows beside its
  * link (for example that the form asks which right is being exercised).
- * Plain text: one line, no link, no markup.
+ * Plain text: one line, no link, no markup, and no domain or email
+ * address written out (the form's own link is the entry's `url`).
  */
 const formNote = text
   .max(300, 'Keep the note to one sentence (300 characters at most)')
   .refine((note) => !/[\r\n]/.test(note), 'The note is one line')
-  .refine((note) => !/https?:\/\/|www\.|[<>]|\]\(/i.test(note), 'The note is plain text: no link and no markup')
+  .refine(
+    (note) => !/https?:\/\/|www\.|[<>]|\]\(/i.test(note) && !holdsBareDomain(note),
+    'The note is plain text: no link (not even a bare domain such as example.com), no email address and no markup'
+  )
 
 export const channelSchema = z.discriminatedUnion('type', [
   z.strictObject({
@@ -260,6 +311,20 @@ export const brokerSchema = z
         code: 'custom',
         path: [key],
         message: `An unverified entry may not carry \`${key}\`: nobody has checked it against the company's own site`,
+      })
+    }
+    // The two free-text fields it has left may not hold a contact detail either.
+    for (const [path, value] of [
+      [['name'], raw.name],
+      [['verification', 'origin'], raw.verification.origin],
+    ] as const) {
+      if (typeof value !== 'string') continue
+      const found = contactDetailIn(value)
+      if (!found) continue
+      context.addIssue({
+        code: 'custom',
+        path: [...path],
+        message: `An unverified entry's \`${path.join('.')}\` may not hold ${found}: nobody has checked it against the company's own site`,
       })
     }
   })
