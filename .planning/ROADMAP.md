@@ -3,7 +3,7 @@
 Each milestone ends with something a real person can do. One milestone at a time. See `PROJECT.md` for the decisions behind this.
 
 - [x] **M0** Cut, baseline, honesty
-- [ ] **M1** The proving slice
+- [x] **M1** The proving slice
 - [ ] **M2** Full profile, registry and request generation
 - [ ] **M3** Tracking, follow-ups, guided forms
 - [ ] **M4** Ready for strangers
@@ -46,7 +46,9 @@ Stored request states: `draft → sent → acknowledged ⇄ action_required → 
 - CI workflow (typecheck, lint, tests, build on Node 22 and 24).
 - Honest README; package renamed `remove-me`; planning docs rewritten.
 
-## M1: The proving slice (thin, end to end, including Docker)
+## M1: The proving slice (done 2026-12-01, one gap)
+
+Gap: in Docker only the image build, the non-root user and a 200 from `/setup` are proven (CI). The full slice has not been driven inside a container; M2 extends the CI check to open the database and read the registry.
 
 - Day-one spike (done on the host: `node:sqlite` adopted, Node floor 24.15). Docker still to be proven; if it fails there, switch to `better-sqlite3`.
 - `src/lib/db/` (adapter, migrations, repositories), `src/lib/vault/` (create, unlock, lock, session cookie, idle lock, recovery key), `src/proxy.ts`.

@@ -5,7 +5,7 @@ Updated: 2026-12-01
 ## Position
 
 - **Done:** M0 (cut, baseline, honesty), on branch `m0-cut-baseline`.
-- **Built, verified and reviewed except Docker:** M1, the proving slice, on branch `m1-proving-slice`. Checklist R1 to R16 were confirmed at runtime by an independent verifier; a reviewer found no Critical issues; the two Important findings were fixed and re-checked (`.planning/reviews/M1-findings.md`). R17 (Docker) is implemented but **has never been run** on this machine: Docker is not installed here, so CI is its first run.
+- **Built, verified and reviewed except Docker:** M1, the proving slice, on branch `m1-proving-slice`. Checklist R1 to R16 were confirmed at runtime by an independent verifier; a reviewer found no Critical issues; the two Important findings were fixed and re-checked (`.planning/reviews/M1-findings.md`). R17 (Docker) passed in CI on pull request 2 (image builds, runs as a non-root user, `/setup` answers 200), along with the typecheck/lint/test/build job and the browser tests on Ubuntu. It has not been run on this machine (no Docker here), and that CI check does not yet open the database or read the registry inside the container.
 
 ## What runs today
 
@@ -23,8 +23,7 @@ Updated: 2026-12-01
 
 | What | Why | Where it will be |
 |---|---|---|
-| The Docker image builds, starts and answers `/setup`; `node:sqlite` works in the container; the volume is writable by user `node` | Docker is not installed on this machine. Locally, only this was done: the standalone folder was copied outside the repository and run with `node server.js`, and setup, profile, brokers, a letter and a backup worked there | CI job `docker` (never run) |
-| The CI workflow itself (three jobs) | Nothing has been pushed | First push |
+| `node:sqlite` and a writable `/data` volume inside the container | CI (pull request 2) proved that the image builds, runs as a non-root user and answers `/setup` with 200. That request never opens the database, writes `/data` or reads the registry, so those remain unproven in a container | M2: extend the CI check |
 | The letter's legal wording, by a lawyer | Checked against the OAIC's published text (read in a browser, 2026-12-01), not by a lawyer. The app says so on the letter | Owner / legal review (see `PROJECT.md`) |
 | The Experian form's field list | The Experian page was read in a browser, but the list of form fields comes from an automated fetch of the same page (the form did not expose its labels to the page reader). The Equifax email and postal address were read in a browser from its privacy policy (dated 15 July 2025). Acxiom Australia's site would not load and is not in the registry | Owner |
 | "Copy letter" outside Chromium, or when the app is reached by a non-loopback host name over http (the clipboard API needs a secure context; the button then tells the user to copy by hand) | Tests run in Chromium on 127.0.0.1 only | M2 |
@@ -54,7 +53,7 @@ Updated: 2026-12-01
 - **Storage spike result (2026-12-01): `node:sqlite` adopted.** It passed in a route handler, a server-rendered page, a server action, vitest and `next build`, sharing one handle through a `globalThis` singleton, on Node 22.23.4 (with an ExperimentalWarning) and Node 24.23.0 (no warning). The build does not open the database when the open is lazy. Vitest needs `server-only` aliased to the package's `empty.js` (done in `vitest.config.ts`). Not yet verified: Docker.
 - Node floor is 24.15 (`engines`, `.node-version`). This machine's default Node is 22.23.4; Node 24.23.0 is installed through `mise` (`mise exec node@24 -- <command>`).
 - Docker is not installed on this machine.
-- The CI workflow has not yet run on GitHub (nothing has been pushed). Its end-to-end job (Playwright browser install on Ubuntu) and its Docker job have not been rehearsed at all.
+- CI has run on GitHub: pull request 1 (M0) and pull request 2 (M1: check, docker and e2e jobs) all passed on 2026-12-01.
 - With `output: 'standalone'`, `next start` still answers but prints a warning that it does not work with that setting. Use `npm start`. The standalone server changes its working directory to `.next/standalone`; `scripts/start.mjs` therefore sets `REMOVE_ME_DATA_DIR` to an absolute path first. Running `node .next/standalone/server.js` by hand without that variable would put the vault inside the build folder, where the next build deletes it.
 - The build's file tracer also picked up source files whose paths resemble the registry folders (for example `src/lib/brokers`); `outputFileTracingExcludes` keeps `src/` out of the standalone folder.
 - `agentRules: false` in `next.config.ts` stops `next dev` (Next 16.4) writing an `AGENTS.md` into the repository root. `logging.serverFunctions: false` stops it printing server action calls with their arguments.
