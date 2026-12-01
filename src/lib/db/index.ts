@@ -13,11 +13,11 @@
  */
 import 'server-only'
 import { chmodSync, closeSync, existsSync, mkdirSync, openSync, rmSync } from 'node:fs'
-import { join, resolve } from 'node:path'
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
+import { getDataDir, getDbPath } from './location'
 import { migrate } from './migrations'
 
-export const DB_FILE_NAME = 'remove-me.db'
+export { DB_FILE_NAME, getDataDir, getDbPath } from './location'
 
 export type SqlValue = SQLInputValue
 
@@ -48,17 +48,6 @@ interface OpenDatabase {
 
 const SLOT = Symbol.for('remove-me.db')
 const store = globalThis as { [SLOT]?: OpenDatabase }
-
-/** The directory holding the database: `REMOVE_ME_DATA_DIR`, default `./data`. */
-export function getDataDir(): string {
-  const configured = process.env.REMOVE_ME_DATA_DIR?.trim()
-  return resolve(configured ? configured : 'data')
-}
-
-/** Absolute path of the database file. */
-export function getDbPath(): string {
-  return join(getDataDir(), DB_FILE_NAME)
-}
 
 /**
  * Whether the database file exists on disk. Does not open or create it, so
