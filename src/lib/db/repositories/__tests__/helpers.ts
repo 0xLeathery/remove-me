@@ -6,8 +6,9 @@
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { closeDb, getDbPath } from '@/lib/db'
+import { closeDb, getDb, getDbPath } from '@/lib/db'
 import type { NewProfile } from '@/lib/db/repositories/profiles'
+import { forProfile, type ProfileVault } from '@/lib/profile/scope'
 import type { UnlockedVault } from '@/lib/vault'
 import { createVault, lockVault, openSealed, seal } from '@/lib/vault/core'
 
@@ -106,7 +107,30 @@ export const SECOND_SECRETS = [
   SECOND_PERSONA.address.locality,
 ] as const
 
-export const vault: UnlockedVault = { seal, open: openSealed }
+/** The sealing handle with no profile to it, as `requireUnlocked()` gives it. */
+export const unscoped: UnlockedVault = { seal, open: openSealed }
+
+/**
+ * The handle most tests use, as a session that has not switched person has
+ * it: for the rows of the first profile created (the app's own rule for
+ * who is active after an unlock). Before any profile exists it names a
+ * profile that is not there, so every scoped read finds nothing.
+ *
+ * A test about two people makes a handle for each with `actingAs`.
+ */
+export const vault: ProfileVault = {
+  seal,
+  open: openSealed,
+  get profileId(): string {
+    const first = getDb().get<{ id: string }>('SELECT id FROM profiles ORDER BY created_at, rowid LIMIT 1')
+    return first?.id ?? 'no-profile-yet'
+  },
+}
+
+/** The handle for one person's rows, as the app's guard gives it once that person is active. */
+export function actingAs(profile: { id: string } | string): ProfileVault {
+  return forProfile(unscoped, typeof profile === 'string' ? profile : profile.id)
+}
 
 export interface TestVault {
   dir: string

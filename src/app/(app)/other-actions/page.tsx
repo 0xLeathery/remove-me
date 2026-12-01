@@ -1,7 +1,6 @@
 import { formatLongDate, todayIso } from '@/lib/dates'
 import { listOneOffActions } from '@/lib/one-off-actions'
 import { requireProfile } from '@/lib/profile/guard'
-import { requireUnlocked } from '@/lib/vault'
 import { ActionDone } from './action-done'
 
 export const metadata = { title: 'Other things you can do | remove-me' }
@@ -14,8 +13,7 @@ const link = 'break-all underline underline-offset-4'
  * that was read. The person can note the day they did one.
  */
 export default async function OtherActionsPage() {
-  const vault = await requireUnlocked()
-  const profile = await requireProfile(vault)
+  const { vault, profile } = await requireProfile()
   const actions = await listOneOffActions(vault, profile)
   const today = todayIso()
 

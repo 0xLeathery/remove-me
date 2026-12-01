@@ -272,7 +272,7 @@ describe('discardDraftAction', () => {
   it('removes the draft and its history and returns to the list', async () => {
     expect(await redirectOf(discardDraftAction({}, form({ id: letterId })))).toBe('REDIRECT:/requests')
     expect(await getRequest(vault, letterId)).toBeNull()
-    expect(listRequestSummaries().map((summary) => summary.id)).toEqual([formId])
+    expect(listRequestSummaries(vault).map((summary) => summary.id)).toEqual([formId])
     expect(getDb().all('SELECT id FROM request_events WHERE request_id = ?', letterId)).toEqual([])
     expect(revalidated).toEqual(expect.arrayContaining(['/requests', '/dashboard']))
   })

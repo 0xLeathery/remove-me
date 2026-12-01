@@ -7,7 +7,7 @@
 import 'server-only'
 import { addDays, isIsoDate, oneYearBefore } from '@/lib/dates'
 import { getContactMailbox } from '@/lib/db/repositories/identifiers'
-import { getFirstProfile } from '@/lib/db/repositories/profiles'
+import { getProfileById } from '@/lib/db/repositories/profiles'
 import {
   changeRequest,
   createDraftOnce,
@@ -28,7 +28,7 @@ import {
   type BrokerEntry,
   type RulePack,
 } from '@/lib/registry'
-import type { UnlockedVault } from '@/lib/vault'
+import type { ProfileVault } from '@/lib/profile/scope'
 import { stillDisclosed } from './as-sent'
 import { checkLetterDetails, currentLetterDisclosure, letterDisclosure, webFormDisclosure } from './disclosed'
 import { dueDate } from './due'
@@ -112,8 +112,8 @@ export interface PrepareInput {
   channel?: string
   /**
    * IDs of the identifiers to disclose besides the name and the contact
-   * email, which every request gives. IDs that are not the profile's are
-   * ignored.
+   * email, which every request gives. IDs that are not this profile's
+   * (another person's of the same vault included) are ignored.
    */
   identifierIds?: readonly string[]
   /**
@@ -151,7 +151,7 @@ function newRef(): string {
 export { requestName } from './name'
 
 /**
- * Prepares one request from the saved profile to one broker and stores it
+ * Prepares one request from the profile the handle is for to one broker and stores it
  * as a draft: a letter for the email or post channel, or a guided
  * submission of the broker's own web form.
  *
@@ -166,8 +166,8 @@ export { requestName } from './name'
  *
  * Where the request goes is read from the registry files in memory.
  */
-export async function prepareRequest(vault: UnlockedVault, input: PrepareInput): Promise<PrepareResult> {
-  const profile = await getFirstProfile(vault)
+export async function prepareRequest(vault: ProfileVault, input: PrepareInput): Promise<PrepareResult> {
+  const profile = await getProfileById(vault, vault.profileId)
   const mailbox = profile ? await getContactMailbox(vault, profile.id) : null
   if (!profile || !mailbox) return { ok: false, reason: 'no_profile' }
 
@@ -183,7 +183,7 @@ export async function prepareRequest(vault: UnlockedVault, input: PrepareInput):
   if (!option || !isOfferedKind(input.kind)) return { ok: false, reason: 'kind_not_offered' }
   const kind = option.kind
 
-  const existing = findOpenDraft(profile.id, broker.slug, kind)
+  const existing = findOpenDraft(vault, broker.slug, kind)
   if (existing) return { ok: true, id: existing, reopened: true }
 
   let channelType: RequestChannel
@@ -209,7 +209,7 @@ export async function prepareRequest(vault: UnlockedVault, input: PrepareInput):
     input.identifierIds ?? []
   )
   const ref = newRef()
-  const common = { profileId: profile.id, brokerSlug: broker.slug, kind, refToken: ref }
+  const common = { brokerSlug: broker.slug, kind, refToken: ref }
 
   if (channelType === 'web_form') {
     // The form for this kind of request: an entry may have one for each.
@@ -291,7 +291,7 @@ export type SaveDraftResult =
  *   or given a new address in another tab) nothing is written.
  */
 export async function saveDraft(
-  vault: UnlockedVault,
+  vault: ProfileVault,
   id: string,
   wording: { subject: string; body: string },
   version?: string
@@ -363,7 +363,7 @@ export interface Clock {
  * letter than the one stored.
  */
 export async function markSent(
-  vault: UnlockedVault,
+  vault: ProfileVault,
   id: string,
   input: { sentDate: string; subject?: string; body?: string; version?: string },
   clock: Clock
@@ -435,7 +435,7 @@ export type RewriteLetterFailure =
  *   (`recipient.ts`).
  */
 export async function rewriteLetter(
-  vault: UnlockedVault,
+  vault: ProfileVault,
   id: string,
   clock: Pick<Clock, 'today'>
 ): Promise<{ ok: true } | { ok: false; reason: RewriteLetterFailure }> {

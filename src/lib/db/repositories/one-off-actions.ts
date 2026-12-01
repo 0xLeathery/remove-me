@@ -14,7 +14,7 @@
  */
 import 'server-only'
 import { getDb } from '@/lib/db'
-import type { UnlockedVault } from '@/lib/vault'
+import type { ProfileVault } from '@/lib/profile/scope'
 
 /** Action ID → the day it was done (`YYYY-MM-DD`). */
 export type DoneActions = Record<string, { doneOn: string }>
@@ -23,16 +23,16 @@ function rowKey(profileId: string): string {
   return `one_off_actions:${profileId}`
 }
 
-/** What the profile has marked as done. Empty when nothing is. */
-export async function getDoneActions(vault: UnlockedVault, profileId: string): Promise<DoneActions> {
-  const key = rowKey(profileId)
+/** What this profile has marked as done. Empty when nothing is. */
+export async function getDoneActions(vault: ProfileVault): Promise<DoneActions> {
+  const key = rowKey(vault.profileId)
   const row = getDb().get<{ sealed: string | null }>('SELECT sealed FROM settings WHERE key = ?', key)
   if (!row?.sealed) return {}
   return vault.open<DoneActions>('settings', key, row.sealed)
 }
 
 /**
- * Marks an action as done on `doneOn`, or, with `null`, takes the mark off.
+ * Marks an action as done by this profile on `doneOn`, or, with `null`, takes the mark off.
  * The row goes when nothing is marked any more.
  *
  * The row holds every mark of the profile in one sealed value, so a write
@@ -43,12 +43,11 @@ export async function getDoneActions(vault: UnlockedVault, profileId: string): P
  * moment are therefore both kept.
  */
 export async function setActionDone(
-  vault: UnlockedVault,
-  profileId: string,
+  vault: ProfileVault,
   actionId: string,
   doneOn: string | null
 ): Promise<void> {
-  const key = rowKey(profileId)
+  const key = rowKey(vault.profileId)
   const db = getDb()
   const read = () => db.get<{ sealed: string | null }>('SELECT sealed FROM settings WHERE key = ?', key)?.sealed ?? null
 

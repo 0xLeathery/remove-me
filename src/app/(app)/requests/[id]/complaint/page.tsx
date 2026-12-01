@@ -9,7 +9,8 @@ import { channelLabel, kindLabel } from '@/lib/requests/labels'
 import { eventLabel } from '@/lib/requests/timeline'
 import { versionOf } from '@/lib/requests/version'
 import { complaintWordingSource, wordingChanged } from '@/lib/requests/wording'
-import { requireUnlocked, type UnlockedVault } from '@/lib/vault'
+import { requireProfile } from '@/lib/profile/guard'
+import type { ProfileVault } from '@/lib/profile/scope'
 import { LetterEditor } from '../letter-editor'
 import { RecipientNotice } from '../recipient-notice'
 import { SentLetter } from '../sent-letter'
@@ -27,13 +28,14 @@ export const metadata = { title: 'Complaint | remove-me' }
  * address is "not found".
  */
 export default async function ComplaintPage({ params }: { params: Promise<{ id: string }> }) {
-  const vault = await requireUnlocked()
+  // The active person's requests only: anyone else's is "not found" here.
+  const { vault } = await requireProfile()
   const { id } = await params
   // The complaint is kept in the request's sealed content: if that does not open, say so.
-  return orUnreadable(id, () => complaintPage(vault, id))
+  return orUnreadable(vault, id, () => complaintPage(vault, id))
 }
 
-async function complaintPage(vault: UnlockedVault, id: string) {
+async function complaintPage(vault: ProfileVault, id: string) {
   const request = await getRequest(vault, id)
   const complaint = request?.letter.complaint
   if (!request || !complaint) notFound()

@@ -9,7 +9,6 @@ import {
   replacePhones,
 } from '@/lib/db/repositories/identifiers'
 import {
-  getFirstProfile,
   updateProfileJurisdiction,
   updateProfileName,
   type Profile,
@@ -25,12 +24,14 @@ import {
   nameSchema,
   phonesSchema,
 } from '@/lib/validation/profile'
-import { requireUnlockedForAction, type UnlockedVault } from '@/lib/vault'
+import { requireProfileForAction } from '@/lib/profile/guard'
+import type { UnlockedVault } from '@/lib/vault'
 
 const INVALID = 'Some entries need another look.'
 
 /**
- * The frame every action below shares: check the session, find the profile,
+ * The frame every action below shares: check the session, find the active
+ * profile (the person the session works on; no action takes a profile ID),
  * validate what was sent (never trusting the browser's own check), store
  * it, and have the profile page read it afresh.
  *
@@ -42,11 +43,11 @@ async function saveSection<Schema extends z.ZodType>(
   input: unknown,
   store: (vault: UnlockedVault, profile: Profile, values: z.output<Schema>) => Promise<void> | void
 ): Promise<SaveResult> {
-  const guard = await requireUnlockedForAction()
-  if (!guard.ok) return { ok: false, error: guard.error }
-
-  const profile = await getFirstProfile(guard.vault)
-  if (!profile) return { ok: false, error: 'Set up your profile first.' }
+  const guard = await requireProfileForAction()
+  if (!guard.ok) {
+    return { ok: false, error: guard.reason === 'no_profile' ? 'Set up your profile first.' : guard.error }
+  }
+  const { profile } = guard
 
   const parsed = schemaFor(profile).safeParse(input)
   if (!parsed.success) return { ok: false, error: INVALID, fieldErrors: fieldErrors(parsed.error) }

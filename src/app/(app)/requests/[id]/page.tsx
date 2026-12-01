@@ -40,7 +40,8 @@ import { eventLabel } from '@/lib/requests/timeline'
 import { getTemplateVersion } from '@/lib/requests/templates'
 import { versionOf } from '@/lib/requests/version'
 import { wordingChanged, wordingChecked } from '@/lib/requests/wording'
-import { requireUnlocked, type UnlockedVault } from '@/lib/vault'
+import { requireProfile } from '@/lib/profile/guard'
+import type { ProfileVault } from '@/lib/profile/scope'
 import { ComplaintOffer } from './complaint-offer'
 import { CorrectSentDate } from './correct-sent-date'
 import { DetailsNotice } from './details-notice'
@@ -217,13 +218,14 @@ function WebFormSection({
 }
 
 export default async function RequestPage({ params }: { params: Promise<{ id: string }> }) {
-  const vault = await requireUnlocked()
+  // The active person's requests only: anyone else's is "not found" here.
+  const { vault } = await requireProfile()
   const { id } = await params
   // A request whose sealed content does not open gets a page that says so, not an error page.
-  return orUnreadable(id, () => requestPage(vault, id))
+  return orUnreadable(vault, id, () => requestPage(vault, id))
 }
 
-async function requestPage(vault: UnlockedVault, id: string) {
+async function requestPage(vault: ProfileVault, id: string) {
   const request = await getRequest(vault, id)
   if (!request) notFound()
 

@@ -10,7 +10,7 @@ import 'server-only'
 import { addDays, isIsoDate, oneYearBefore } from '@/lib/dates'
 import { listRequestEvents } from '@/lib/db/repositories/request-events'
 import { changeRequest, getRequest, type RequestRecord, type RequestStatus } from '@/lib/db/repositories/requests'
-import type { UnlockedVault } from '@/lib/vault'
+import type { ProfileVault } from '@/lib/profile/scope'
 import { dueDate } from './due'
 import { EVENT_TYPES, REPLY_KINDS, latestDate, replyTarget, type ReplyKind, type Trackable } from './lifecycle'
 import type { Clock } from './prepare'
@@ -19,7 +19,7 @@ import type { Clock } from './prepare'
 export const NOTE_MAX_LENGTH = 2000
 
 /** A request with the kinds and dates of its events, as the lifecycle rules want it. */
-export async function trackable(vault: UnlockedVault, request: RequestRecord): Promise<RequestRecord & Trackable> {
+export async function trackable(vault: ProfileVault, request: RequestRecord): Promise<RequestRecord & Trackable> {
   const events = await listRequestEvents(vault, request.id)
   return { ...request, events: events.map((event) => ({ type: event.type, occurredAt: event.occurredAt })) }
 }
@@ -77,7 +77,7 @@ export function laterDateProblem(
  * day is allowed.
  */
 export async function recordReply(
-  vault: UnlockedVault,
+  vault: ProfileVault,
   id: string,
   input: { kind: string; date: string; note?: string },
   clock: Clock
@@ -135,7 +135,7 @@ export function sentDateCorrectable(request: Trackable & { hasComplaint: boolean
  * not in the future, not more than a year back.
  */
 export async function correctSentDate(
-  vault: UnlockedVault,
+  vault: ProfileVault,
   id: string,
   input: { sentDate: string },
   clock: Clock

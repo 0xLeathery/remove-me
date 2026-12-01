@@ -16,6 +16,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { forProfile } from '@/lib/profile/scope'
 import { listBrokers } from '@/lib/registry'
 import { markSent, prepareRequest } from '@/lib/requests/prepare'
 import { createVault, lockVault, openSealed, seal, unlockVault, vaultExists } from '@/lib/vault/core'
@@ -152,8 +153,8 @@ describe('restoreBackup: a good backup', () => {
   it('restores a backup of version 1 and of version 2 that holds a profile and a request, and migrates it with every value intact', async () => {
     // A vault as the app makes it today: the persona's whole profile and a request recorded as sent.
     await createVault(PASSPHRASE, FAST)
-    const handle = { seal, open: openSealed }
-    const profile = await createProfile(handle, FULL_PROFILE)
+    const profile = await createProfile({ seal, open: openSealed }, FULL_PROFILE)
+    const handle = forProfile({ seal, open: openSealed }, profile.id)
     listBrokers()
     const prepared = await prepareRequest(handle, {
       brokerSlug: 'equifax-marketing-au',
@@ -236,7 +237,7 @@ describe('restoreBackup: a good backup', () => {
       expect((await listRequestEvents(handle, prepared.id)).map((event) => [event.type, event.occurredAt])).toEqual(
         before.events.map((event) => [event.type, event.occurredAt])
       )
-      expect(listRequestSummaries()).toHaveLength(1)
+      expect(listRequestSummaries(handle)).toHaveLength(1)
 
       lockVault()
       deleteDatabaseFiles()

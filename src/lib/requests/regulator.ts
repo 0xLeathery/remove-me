@@ -14,7 +14,7 @@ import 'server-only'
 import { listRequestEvents } from '@/lib/db/repositories/request-events'
 import { changeRequest, getRequest, type RequestLetter } from '@/lib/db/repositories/requests'
 import { getBroker } from '@/lib/registry'
-import type { UnlockedVault } from '@/lib/vault'
+import type { ProfileVault } from '@/lib/profile/scope'
 import { complaintDetails, rulesFor } from './complaint'
 import { EVENT_TYPES, latestDate, regulatorReady, type Trackable } from './lifecycle'
 import type { Clock } from './prepare'
@@ -66,7 +66,7 @@ export type RegulatorSheet =
  * the organisation refused it. Before that the answer is `not_ready`.
  * Once it has been lodged it stays readable as a record.
  */
-export async function regulatorComplaint(vault: UnlockedVault, id: string, today: string): Promise<RegulatorSheet> {
+export async function regulatorComplaint(vault: ProfileVault, id: string, today: string): Promise<RegulatorSheet> {
   const request = await getRequest(vault, id)
   if (!request) return { ok: false, reason: 'not_found' }
 
@@ -136,7 +136,7 @@ export async function regulatorComplaint(vault: UnlockedVault, id: string, today
   }
 }
 
-async function ready(vault: UnlockedVault, id: string, today: string) {
+async function ready(vault: ProfileVault, id: string, today: string) {
   const request = await getRequest(vault, id)
   if (!request) return { ok: false as const, reason: 'not_found' as const }
   const events = await listRequestEvents(vault, id)
@@ -149,7 +149,7 @@ async function ready(vault: UnlockedVault, id: string, today: string) {
  * request. Emptied, it goes back to the default wording.
  */
 export async function saveOutcome(
-  vault: UnlockedVault,
+  vault: ProfileVault,
   id: string,
   outcome: string,
   clock: Clock
@@ -190,7 +190,7 @@ export type LodgedResult =
  * the complaint). The same day is allowed.
  */
 export async function markLodged(
-  vault: UnlockedVault,
+  vault: ProfileVault,
   id: string,
   input: { date: string },
   clock: Clock

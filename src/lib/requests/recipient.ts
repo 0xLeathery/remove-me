@@ -11,7 +11,7 @@
 import 'server-only'
 import { changeRequest, getRequest, type RequestLetter } from '@/lib/db/repositories/requests'
 import { channelTakes, getBroker, isVerified, offeredChannels, type BrokerEntry } from '@/lib/registry'
-import type { UnlockedVault } from '@/lib/vault'
+import type { ProfileVault } from '@/lib/profile/scope'
 import { recipientBlock } from './templates/layout'
 
 export type RecipientCheck =
@@ -119,7 +119,7 @@ export function readdressed(body: string, name: string, from: string, to: string
  * on a draft. For a letter for the post the address is also replaced at
  * the top of the letter, where the template wrote it.
  */
-export async function updateRecipient(vault: UnlockedVault, id: string): Promise<UpdateRecipientResult> {
+export async function updateRecipient(vault: ProfileVault, id: string): Promise<UpdateRecipientResult> {
   const request = await getRequest(vault, id)
   if (!request) return { ok: false, reason: 'not_found' }
   if (request.status !== 'draft') return { ok: false, reason: 'not_draft' }

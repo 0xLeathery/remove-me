@@ -82,13 +82,13 @@ describe('markOneOffDoneAction', () => {
       expect(containsText(bytes, secret), secret).toBe(false)
     }
     expect(await unlockVault({ passphrase: PASSPHRASE })).not.toBeNull()
-    expect(await getDoneActions(vault, profile.id)).toEqual({ [REGISTER]: { doneOn: yesterday } })
+    expect(await getDoneActions(vault)).toEqual({ [REGISTER]: { doneOn: yesterday } })
   })
 
   it('takes a later date in place of the first', async () => {
     await markOneOffDoneAction({}, done({ date: addDays(TODAY, -30) }))
     await markOneOffDoneAction({}, done({ date: addDays(TODAY, -3) }))
-    expect(await getDoneActions(vault, profile.id)).toEqual({ [REGISTER]: { doneOn: addDays(TODAY, -3) } })
+    expect(await getDoneActions(vault)).toEqual({ [REGISTER]: { doneOn: addDays(TODAY, -3) } })
   })
 
   it('accepts a date long ago, and refuses the future and what is not a date', async () => {
@@ -96,14 +96,14 @@ describe('markOneOffDoneAction', () => {
     expect((await markOneOffDoneAction({}, done({ date: addDays(TODAY, 2) }))).error).toMatch(/future/i)
     expect((await markOneOffDoneAction({}, done({ date: '' }))).error).toMatch(/enter the date/i)
     expect((await markOneOffDoneAction({}, done({ date: '4 March' }))).error).toMatch(/enter the date/i)
-    expect(await getDoneActions(vault, profile.id)).toEqual({ [REGISTER]: { doneOn: '2012-03-04' } })
+    expect(await getDoneActions(vault)).toEqual({ [REGISTER]: { doneOn: '2012-03-04' } })
   })
 
   it('knows only the actions of the rule pack', async () => {
     expect((await markOneOffDoneAction({}, done({ action: 'made-up-action' }))).error).toMatch(/not one this app lists/i)
     expect((await markOneOffDoneAction({}, done({ action: '' }))).error).toMatch(/not one this app lists/i)
     expect((await markOneOffDoneAction({}, done({ today: addDays(TODAY, 5) }))).error).toMatch(/date on this device/i)
-    expect(await getDoneActions(vault, profile.id)).toEqual({})
+    expect(await getDoneActions(vault)).toEqual({})
     expect(getDb().all("SELECT key FROM settings WHERE key LIKE 'one_off_actions:%'")).toEqual([])
   })
 })

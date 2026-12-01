@@ -2,7 +2,8 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { addDays, formatLongDate, todayIso } from '@/lib/dates'
 import { OUTCOME_MAX_LENGTH, regulatorComplaint } from '@/lib/requests/regulator'
-import { requireUnlocked, type UnlockedVault } from '@/lib/vault'
+import { requireProfile } from '@/lib/profile/guard'
+import type { ProfileVault } from '@/lib/profile/scope'
 import { orUnreadable } from '../unreadable-request'
 import { RegulatorSheet } from './regulator-sheet'
 
@@ -25,13 +26,14 @@ const link = 'underline underline-offset-4'
  * person's own date.
  */
 export default async function RegulatorPage({ params }: { params: Promise<{ id: string }> }) {
-  const vault = await requireUnlocked()
+  // The active person's requests only: anyone else's is "not found" here.
+  const { vault } = await requireProfile()
   const { id } = await params
   // The text here is built from the request's sealed content: if that does not open, say so.
-  return orUnreadable(id, () => regulatorPage(vault, id))
+  return orUnreadable(vault, id, () => regulatorPage(vault, id))
 }
 
-async function regulatorPage(vault: UnlockedVault, id: string) {
+async function regulatorPage(vault: ProfileVault, id: string) {
   const today = todayIso()
   const sheet = await regulatorComplaint(vault, id, addDays(today, 1))
   if (!sheet.ok) notFound()

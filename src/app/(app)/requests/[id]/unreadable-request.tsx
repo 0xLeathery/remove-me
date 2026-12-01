@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation'
 import { formatLongDate } from '@/lib/dates'
 import { getRequestSummary } from '@/lib/db/repositories/requests'
 import { STATUS_LABELS, kindLabel } from '@/lib/requests/labels'
+import type { ProfileVault } from '@/lib/profile/scope'
 import { isSealedValueError } from '@/lib/vault'
 import { DiscardDraft } from './discard-draft'
 
@@ -20,8 +21,9 @@ import { DiscardDraft } from './discard-draft'
  * Nothing is repaired or changed here. A draft can be discarded, as any
  * draft can; a request that was sent stays as a record.
  */
-export function UnreadableRequest({ id }: { id: string }) {
-  const summary = getRequestSummary(id)
+export function UnreadableRequest({ vault, id }: { vault: ProfileVault; id: string }) {
+  // Only the active person's: a damaged request of anyone else is "not found" like any other of theirs.
+  const summary = getRequestSummary(vault, id)
   if (!summary) notFound()
 
   return (
@@ -105,11 +107,15 @@ export function UnreadableRequest({ id }: { id: string }) {
  * Every other error (a redirect to the unlock screen, "not found", a real
  * fault) passes through untouched.
  */
-export async function orUnreadable(id: string, render: () => Promise<React.ReactNode>): Promise<React.ReactNode> {
+export async function orUnreadable(
+  vault: ProfileVault,
+  id: string,
+  render: () => Promise<React.ReactNode>
+): Promise<React.ReactNode> {
   try {
     return await render()
   } catch (error) {
     if (!isSealedValueError(error)) throw error
-    return <UnreadableRequest id={id} />
+    return <UnreadableRequest vault={vault} id={id} />
   }
 }

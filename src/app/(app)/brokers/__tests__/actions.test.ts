@@ -102,7 +102,7 @@ describe('prepareRequestAction', () => {
     const form = equifax()
     form.delete('today')
     expect((await prepareRequestAction({}, form)).error).toMatch(/date on this device/i)
-    expect(listRequestSummaries()).toHaveLength(0)
+    expect(listRequestSummaries(vault)).toHaveLength(0)
   })
 
   it('passes the correction text into the letter', async () => {
@@ -122,7 +122,7 @@ describe('prepareRequestAction', () => {
     const first = await opened(equifax())
     const second = await opened(equifax({ channel: 'post', identifier: [details.phones[0].id] }))
     expect(second.id).toBe(first.id)
-    expect(listRequestSummaries()).toHaveLength(1)
+    expect(listRequestSummaries(vault)).toHaveLength(1)
   })
 
   it('says why when nothing can be prepared, and never calls it a deletion', async () => {
@@ -141,7 +141,7 @@ describe('prepareRequestAction', () => {
       expect(state.error, JSON.stringify(fields)).toMatch(message)
       expect(state.error).not.toMatch(/delet|eras/i)
     }
-    expect(listRequestSummaries()).toHaveLength(0)
+    expect(listRequestSummaries(vault)).toHaveLength(0)
   })
 
   it('ignores a file sent where text belongs', async () => {

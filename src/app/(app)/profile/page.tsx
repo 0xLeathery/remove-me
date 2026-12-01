@@ -11,13 +11,11 @@ import { listProfileDetails } from '@/lib/db/repositories/identifiers'
 import { DEFAULT_COUNTRY, splitJurisdiction } from '@/lib/jurisdictions'
 import { detailEntries } from '@/lib/profile/entries'
 import { requireProfile } from '@/lib/profile/guard'
-import { requireUnlocked } from '@/lib/vault'
 
 export const metadata = { title: 'Profile | remove-me' }
 
 export default async function ProfilePage() {
-  const vault = await requireUnlocked()
-  const profile = await requireProfile(vault)
+  const { vault, profile } = await requireProfile()
 
   const details = detailEntries(await listProfileDetails(vault, profile.id))
   // A profile from before the wizard may hold a place the app no longer offers: ask again.

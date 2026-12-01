@@ -208,7 +208,7 @@ beforeEach(async () => {
     await createVault(PASSPHRASE, { kdfParams: { N: 2 ** 14, r: 8, p: 1 } })
   ).sessionToken
   const profile = await createProfile(vault, FULL_PROFILE)
-  await setActionDone(vault, profile.id, 'do-not-call-register', addDays(todayIso(), -10))
+  await setActionDone(vault, 'do-not-call-register', addDays(todayIso(), -10))
   listBrokers()
   const prepare = async (brokerSlug: string, channel: string, kind = 'stop_marketing') => {
     const prepared = await prepareRequest(vault, { brokerSlug, kind, channel, today: todayIso() })

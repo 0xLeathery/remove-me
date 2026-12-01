@@ -12,11 +12,17 @@
  * `sent_at`, `due_at`, `complaint_sent_at` and `complaint_due_at` are
  * calendar dates (`YYYY-MM-DD`). Whether anything is overdue is worked out
  * when a page is rendered (`src/lib/requests/due.ts`) and is never stored.
+ *
+ * **Every function here works on one person's requests.** It takes a
+ * `ProfileVault` (`src/lib/profile/scope.ts`) and puts its profile ID into
+ * the query, so another person's request is "not found" for a read and
+ * unchanged by a write, whatever ID is asked for. The one exception is
+ * `refTokenExists`: reference codes are unique across the vault.
  */
 import 'server-only'
 import { randomUUID } from 'node:crypto'
 import { getDb } from '@/lib/db'
-import type { UnlockedVault } from '@/lib/vault'
+import type { ProfileVault } from '@/lib/profile/scope'
 import { insertRequestEvent, listEventHeads, type EventHead } from './request-events'
 
 export const REQUEST_STATUSES = [
@@ -198,8 +204,8 @@ export interface RequestSummary {
   createdAt: string
 }
 
+/** A new draft. Whose it is comes from the handle it is stored with, never from here. */
 export interface NewRequest {
-  profileId: string
   brokerSlug: string
   kind: string
   legalBasis: string
@@ -214,11 +220,15 @@ const COLUMNS = `id, profile_id, broker_slug, kind, legal_basis, channel, status
   template_id, template_version, sealed, sent_at, due_at, complaint_sent_at, complaint_due_at,
   created_at, updated_at`
 
-function getRow(id: string): RequestRow | undefined {
-  return getDb().get<RequestRow>(`SELECT ${COLUMNS} FROM requests WHERE id = ?`, id)
+function getRow(scope: ProfileVault, id: string): RequestRow | undefined {
+  return getDb().get<RequestRow>(
+    `SELECT ${COLUMNS} FROM requests WHERE id = ? AND profile_id = ?`,
+    id,
+    scope.profileId
+  )
 }
 
-async function toRecord(vault: UnlockedVault, row: RequestRow): Promise<RequestRecord> {
+async function toRecord(vault: ProfileVault, row: RequestRow): Promise<RequestRecord> {
   return {
     id: row.id,
     profileId: row.profile_id,
@@ -240,12 +250,12 @@ async function toRecord(vault: UnlockedVault, row: RequestRow): Promise<RequestR
   }
 }
 
-/** Whether a reference code is already taken. */
+/** Whether a reference code is already taken, by anyone in the vault: a code is never used twice. */
 export function refTokenExists(refToken: string): boolean {
   return getDb().get('SELECT 1 AS found FROM requests WHERE ref_token = ?', refToken) !== undefined
 }
 
-function insertDraft(id: string, input: NewRequest, sealed: string, now: string): void {
+function insertDraft(profileId: string, id: string, input: NewRequest, sealed: string, now: string): void {
   const db = getDb()
   db.run(
     `INSERT INTO requests
@@ -253,7 +263,7 @@ function insertDraft(id: string, input: NewRequest, sealed: string, now: string)
         template_id, template_version, sealed, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?)`,
     id,
-    input.profileId,
+    profileId,
     input.brokerSlug,
     input.kind,
     input.legalBasis,
@@ -269,12 +279,12 @@ function insertDraft(id: string, input: NewRequest, sealed: string, now: string)
 }
 
 /** The ID of this profile's open draft for a broker and kind (the oldest, if several), or `null`. */
-export function findOpenDraft(profileId: string, brokerSlug: string, kind: string): string | null {
+export function findOpenDraft(scope: ProfileVault, brokerSlug: string, kind: string): string | null {
   const row = getDb().get<{ id: string }>(
     `SELECT id FROM requests
       WHERE profile_id = ? AND broker_slug = ? AND kind = ? AND status = 'draft'
       ORDER BY created_at, rowid LIMIT 1`,
-    profileId,
+    scope.profileId,
     brokerSlug,
     kind
   )
@@ -290,10 +300,10 @@ export function findOpenDraft(profileId: string, brokerSlug: string, kind: strin
  * @throws when the reference code is already used, or the profile or broker does not exist
  */
 export async function createDraftOnce(
-  vault: UnlockedVault,
+  vault: ProfileVault,
   input: NewRequest
 ): Promise<{ id: string; created: boolean }> {
-  const existing = findOpenDraft(input.profileId, input.brokerSlug, input.kind)
+  const existing = findOpenDraft(vault, input.brokerSlug, input.kind)
   if (existing) return { id: existing, created: false }
 
   // Seal first: sealing is asynchronous, the transaction is not.
@@ -303,9 +313,9 @@ export async function createDraftOnce(
 
   return getDb().transaction(() => {
     // Sealing yielded to other requests: look again before writing.
-    const raced = findOpenDraft(input.profileId, input.brokerSlug, input.kind)
+    const raced = findOpenDraft(vault, input.brokerSlug, input.kind)
     if (raced) return { id: raced, created: false }
-    insertDraft(id, input, sealed, now)
+    insertDraft(vault.profileId, id, input, sealed, now)
     return { id, created: true }
   })
 }
@@ -314,21 +324,28 @@ export async function createDraftOnce(
  * Removes a draft and its history for good. Only a draft: a request that
  * has been sent is a record and stays.
  *
- * @returns false when the request does not exist or is no longer a draft
+ * @returns false when this profile has no such request, or it is no longer a draft
  */
-export function discardDraft(id: string): boolean {
+export function discardDraft(scope: ProfileVault, id: string): boolean {
   const db = getDb()
   return db.transaction(() => {
-    const row = db.get<{ status: RequestStatus }>('SELECT status FROM requests WHERE id = ?', id)
+    const row = db.get<{ status: RequestStatus }>(
+      'SELECT status FROM requests WHERE id = ? AND profile_id = ?',
+      id,
+      scope.profileId
+    )
     if (!row || row.status !== 'draft') return false
     db.run('DELETE FROM request_events WHERE request_id = ?', id)
-    return db.run("DELETE FROM requests WHERE id = ? AND status = 'draft'", id).changes === 1
+    return (
+      db.run("DELETE FROM requests WHERE id = ? AND profile_id = ? AND status = 'draft'", id, scope.profileId)
+        .changes === 1
+    )
   })
 }
 
-/** One request with its letter, or `null`. */
-export async function getRequest(vault: UnlockedVault, id: string): Promise<RequestRecord | null> {
-  const row = getRow(id)
+/** One of this profile's requests with its letter, or `null`. */
+export async function getRequest(vault: ProfileVault, id: string): Promise<RequestRecord | null> {
+  const row = getRow(vault, id)
   return row ? toRecord(vault, row) : null
 }
 
@@ -370,30 +387,39 @@ function toSummary(row: SummaryRow, events: EventHead[]): RequestSummary {
   }
 }
 
-/**
- * Every request, newest first, without sealed content: what a list needs
- * to say where each one stands.
- */
-export function listRequestSummaries(): RequestSummary[] {
+/** Event heads, gathered by request. */
+function byRequest(heads: readonly (EventHead & { requestId: string })[]): Map<string, EventHead[]> {
   const events = new Map<string, EventHead[]>()
-  for (const { requestId, ...head } of listEventHeads()) {
+  for (const { requestId, ...head } of heads) {
     const list = events.get(requestId)
     if (list) list.push(head)
     else events.set(requestId, [head])
   }
+  return events
+}
 
-  const rows = getDb().all<SummaryRow>(`${SUMMARY_QUERY} ORDER BY r.created_at DESC, r.rowid DESC`)
+/**
+ * Every request of this profile, newest first, without sealed content:
+ * what a list needs to say where each one stands.
+ */
+export function listRequestSummaries(scope: ProfileVault): RequestSummary[] {
+  const events = byRequest(listEventHeads(scope))
+  const rows = getDb().all<SummaryRow>(
+    `${SUMMARY_QUERY} WHERE r.profile_id = ? ORDER BY r.created_at DESC, r.rowid DESC`,
+    scope.profileId
+  )
   return rows.map((row) => toSummary(row, events.get(row.id) ?? []))
 }
 
 /**
- * One request without its sealed content, or `null`: what can still be
- * said of a request whose sealed part cannot be opened. Opens nothing.
+ * One of this profile's requests without its sealed content, or `null`:
+ * what can still be said of a request whose sealed part cannot be opened.
+ * Opens nothing.
  */
-export function getRequestSummary(id: string): RequestSummary | null {
-  const row = getDb().get<SummaryRow>(`${SUMMARY_QUERY} WHERE r.id = ?`, id)
+export function getRequestSummary(scope: ProfileVault, id: string): RequestSummary | null {
+  const row = getDb().get<SummaryRow>(`${SUMMARY_QUERY} WHERE r.id = ? AND r.profile_id = ?`, id, scope.profileId)
   if (!row) return null
-  const events = listEventHeads()
+  const events = listEventHeads(scope)
     .filter((head) => head.requestId === id)
     .map(({ type, occurredAt }) => ({ type, occurredAt }))
   return toSummary(row, events)
@@ -435,15 +461,19 @@ export type RequestAsRead = Pick<RequestRecord, 'id' | 'status' | 'updatedAt'>
  * still be the ones in `current`. So of two writers that read the same
  * row, the second is refused, whatever each of them changes.
  *
+ * The row must also be this profile's: the profile ID is in the `UPDATE`,
+ * so a request of another person is never written, even by a caller that
+ * holds a true copy of its state and timestamp.
+ *
  * This applies what it is given. The rules for which change is allowed
  * are the caller's (`src/lib/requests/lifecycle.ts`).
  *
  * @returns the row's new timestamp (its new version, see
- *   `src/lib/requests/version.ts`), or `null` when the request is gone or
- *   has changed since it was read
+ *   `src/lib/requests/version.ts`), or `null` when the request is gone, is
+ *   not this profile's, or has changed since it was read
  */
 export async function writeRequest(
-  vault: UnlockedVault,
+  vault: ProfileVault,
   current: RequestAsRead,
   change: RequestChange
 ): Promise<string | null> {
@@ -480,9 +510,11 @@ export async function writeRequest(
   const db = getDb()
   return db.transaction(() => {
     const result = db.run(
-      `UPDATE requests SET ${sets.join(', ')} WHERE id = ? AND status = ? AND updated_at = ?`,
+      `UPDATE requests SET ${sets.join(', ')}
+        WHERE id = ? AND profile_id = ? AND status = ? AND updated_at = ?`,
       ...values,
       current.id,
+      vault.profileId,
       current.status,
       current.updatedAt
     )
@@ -506,7 +538,7 @@ export async function writeRequest(
  * @returns false when the request is gone or has changed since it was read
  */
 export async function changeRequest(
-  vault: UnlockedVault,
+  vault: ProfileVault,
   current: RequestAsRead,
   change: RequestChange
 ): Promise<boolean> {
@@ -522,7 +554,7 @@ export async function changeRequest(
  *   since it was read
  */
 export async function saveDraftLetter(
-  vault: UnlockedVault,
+  vault: ProfileVault,
   current: RequestAsRead & Pick<RequestRecord, 'channel' | 'letter'>,
   wording: { subject: string; body: string }
 ): Promise<string | null> {
@@ -539,7 +571,7 @@ export async function saveDraftLetter(
  * @returns false when it is no longer a draft, or has changed since it was read
  */
 export async function markRequestSent(
-  vault: UnlockedVault,
+  vault: ProfileVault,
   current: RequestAsRead & Pick<RequestRecord, 'letter'>,
   input: { sentAt: string; dueAt: string; subject?: string; body?: string; disclosed?: DisclosedDetail[] }
 ): Promise<boolean> {

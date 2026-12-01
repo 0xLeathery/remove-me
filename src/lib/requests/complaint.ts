@@ -26,7 +26,7 @@ import {
   type BrokerEntry,
   type RulePack,
 } from '@/lib/registry'
-import type { UnlockedVault } from '@/lib/vault'
+import type { ProfileVault } from '@/lib/profile/scope'
 import { stillDisclosed } from './as-sent'
 import { disclosedDetails } from './disclosed'
 import { hasVisibleText } from './letter-text'
@@ -91,7 +91,7 @@ export function complaintRecipient(
 }
 
 /** The rule pack of the person the request belongs to, or `null`. */
-export async function rulesFor(vault: UnlockedVault, request: Pick<RequestRecord, 'profileId'>): Promise<RulePack | null> {
+export async function rulesFor(vault: ProfileVault, request: Pick<RequestRecord, 'profileId'>): Promise<RulePack | null> {
   const profile = await getProfileById(vault, request.profileId)
   return profile ? getRulePack(regimeOf(profile.jurisdiction)) : null
 }
@@ -107,7 +107,7 @@ export async function rulesFor(vault: UnlockedVault, request: Pick<RequestRecord
  * the app does not put back what the person took out of their letter.
  */
 export async function complaintDetails(
-  vault: UnlockedVault,
+  vault: ProfileVault,
   request: Pick<RequestRecord, 'profileId' | 'letter'>
 ): Promise<{ details: DisclosedDetail[]; fullName: string; contactEmail: string } | null> {
   const details =
@@ -159,7 +159,7 @@ export function complaintNeedsReason(events: readonly { type: string }[]): boole
  * and the letter gives the date of the organisation's latest response.
  */
 export async function prepareComplaint(
-  vault: UnlockedVault,
+  vault: ProfileVault,
   id: string,
   input: { reason?: string },
   clock: Clock
@@ -286,7 +286,7 @@ export function checkComplaintRecipient(
  * address is also replaced at the top of the complaint, where the template
  * wrote it. Where the request itself went is a record and does not change.
  */
-export async function updateComplaintRecipient(vault: UnlockedVault, id: string): Promise<UpdateRecipientResult> {
+export async function updateComplaintRecipient(vault: ProfileVault, id: string): Promise<UpdateRecipientResult> {
   const request = await getRequest(vault, id)
   if (!request) return { ok: false, reason: 'not_found' }
   const complaint = draftOf(request)
@@ -329,7 +329,7 @@ export type SaveComplaintResult =
  *   reply was recorded) nothing is written.
  */
 export async function saveComplaintDraft(
-  vault: UnlockedVault,
+  vault: ProfileVault,
   id: string,
   wording: { subject: string; body: string },
   version?: string
@@ -351,7 +351,7 @@ export async function saveComplaintDraft(
  * untouched, and another complaint can be prepared.
  * @returns false when there is no such complaint
  */
-export async function discardComplaint(vault: UnlockedVault, id: string): Promise<boolean> {
+export async function discardComplaint(vault: ProfileVault, id: string): Promise<boolean> {
   const request = await getRequest(vault, id)
   if (!request || !draftOf(request)) return false
   const letter: RequestLetter = { ...request.letter }
@@ -438,7 +438,7 @@ export function complaintFirstAllowed(
  * recorded on the request. The same day is allowed.
  */
 export async function markComplaintSent(
-  vault: UnlockedVault,
+  vault: ProfileVault,
   id: string,
   input: { sentDate: string; subject?: string; body?: string; version?: string },
   clock: Clock

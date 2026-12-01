@@ -185,7 +185,7 @@ describe('every kind a shipped entry is listed as honouring', () => {
 describe('prepareRequest', () => {
   it('needs a profile first', async () => {
     expect(await prepareRequest(vault, input())).toEqual({ ok: false, reason: 'no_profile' })
-    expect(listRequestSummaries()).toHaveLength(0)
+    expect(listRequestSummaries(vault)).toHaveLength(0)
   })
 
   it('drafts the APP 7 letter to Equifax Australia Marketing Services by email', async () => {
@@ -353,7 +353,7 @@ describe('prepareRequest', () => {
       reason: 'channel_not_offered',
     })
     expect(await prepareRequest(vault, input({ channel: 'fax' }))).toEqual({ ok: false, reason: 'channel_not_offered' })
-    expect(listRequestSummaries()).toHaveLength(0)
+    expect(listRequestSummaries(vault)).toHaveLength(0)
   })
 
   it('offers a kind only when the broker honours it and a letter exists for it', async () => {
@@ -362,7 +362,7 @@ describe('prepareRequest', () => {
     for (const kind of ['correction', 'source', 'deletion', '']) {
       expect(await prepareRequest(vault, input({ kind })), kind).toEqual({ ok: false, reason: 'kind_not_offered' })
     }
-    expect(listRequestSummaries()).toHaveLength(0)
+    expect(listRequestSummaries(vault)).toHaveLength(0)
   })
 
   it('writes the correction letter around what the person says is wrong', async () => {
@@ -402,7 +402,7 @@ describe('prepareRequest', () => {
     expect(await correction(undefined)).toEqual({ ok: false, reason: 'correction_required' })
     expect(await correction(' \n\t ')).toEqual({ ok: false, reason: 'correction_required' })
     expect(await correction('x'.repeat(4001))).toEqual({ ok: false, reason: 'correction_too_long' })
-    expect(listRequestSummaries()).toHaveLength(0)
+    expect(listRequestSummaries(vault)).toHaveLength(0)
   })
 
   it('prepares a web-form request with no letter, and records what was chosen for the form', async () => {
@@ -495,7 +495,7 @@ describe('prepareRequest', () => {
     expect(await correction(undefined)).toEqual({ ok: false, reason: 'correction_required' })
     expect(await correction(' \n\t ')).toEqual({ ok: false, reason: 'correction_required' })
     expect(await correction('x'.repeat(4001))).toEqual({ ok: false, reason: 'correction_too_long' })
-    expect(listRequestSummaries()).toHaveLength(0)
+    expect(listRequestSummaries(vault)).toHaveLength(0)
   })
 
   it('keeps no correction text with a request that is not a correction', async () => {
@@ -520,14 +520,14 @@ describe('prepareRequest', () => {
       input({ kind: 'access', channel: 'post', identifierIds: [details.addresses[0].id], today: '2026-12-02' })
     )
     expect(again).toEqual({ ok: true, id: first.result.id, reopened: true })
-    expect(listRequestSummaries()).toHaveLength(1)
+    expect(listRequestSummaries(vault)).toHaveLength(1)
     expect(await getRequest(vault, first.result.id)).toEqual(first.request)
 
     // Another kind, or another broker, is another request.
     const marketing = await prepared()
     const elsewhere = await prepared({ brokerSlug: FIXTURE_BROKER.slug, kind: 'access' })
     expect(new Set([first.result.id, marketing.result.id, elsewhere.result.id]).size).toBe(3)
-    expect(new Set(listRequestSummaries().map((summary) => summary.refToken)).size).toBe(3)
+    expect(new Set(listRequestSummaries(vault).map((summary) => summary.refToken)).size).toBe(3)
   })
 
   it('makes a new draft once the earlier one has been sent', async () => {
@@ -555,7 +555,7 @@ describe('prepareRequest', () => {
       ok: false,
       reason: 'channel_not_offered',
     })
-    expect(listRequestSummaries()).toEqual([])
+    expect(listRequestSummaries(vault)).toEqual([])
   })
 
   it('takes each kind to the form that is for it, when an entry has more than one form', async () => {
@@ -596,7 +596,7 @@ describe('prepareRequest', () => {
         ).toEqual({ ok: false, reason: 'unverified' })
       }
     }
-    expect(listRequestSummaries()).toHaveLength(0)
+    expect(listRequestSummaries(vault)).toHaveLength(0)
   })
 
   it('refuses a profile outside the places the broker covers', async () => {
@@ -881,7 +881,7 @@ describe('markSent', () => {
       await markSent(vault, result.id, { sentDate: TODAY, ...older, version: asTabTwoReadIt.updatedAt }, clock)
     ).toEqual({ ok: false, reason: 'changed_elsewhere' })
     expect(await getRequest(vault, result.id)).toEqual(rewritten)
-    expect(listRequestSummaries()[0].events.map((event) => event.type)).toEqual(['created'])
+    expect(listRequestSummaries(vault)[0].events.map((event) => event.type)).toEqual(['created'])
 
     // A page that has read the request as it is now can send it.
     expect(

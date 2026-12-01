@@ -8,7 +8,6 @@ import { formatPhone } from '@/lib/profile/phone'
 import { getBroker, getRulePack, isVerified, regimeOf } from '@/lib/registry'
 import { IDENTIFIER_NEED_LABELS, listInWords } from '@/lib/requests/labels'
 import { requestName, requestOptions } from '@/lib/requests/prepare'
-import { requireUnlocked } from '@/lib/vault'
 import { PrepareForm, type DetailChoice } from './prepare-form'
 
 export const metadata = { title: 'Prepare request | remove-me' }
@@ -22,8 +21,7 @@ export const metadata = { title: 'Prepare request | remove-me' }
  * site and that covers where the person lives. Anything else is "not found".
  */
 export default async function PrepareRequestPage({ params }: { params: Promise<{ slug: string }> }) {
-  const vault = await requireUnlocked()
-  const profile = await requireProfile(vault)
+  const { vault, profile } = await requireProfile()
   const { slug } = await params
 
   const broker = getBroker(slug)
@@ -49,7 +47,7 @@ export default async function PrepareRequestPage({ params }: { params: Promise<{
 
   const openDrafts: Record<string, string> = {}
   for (const option of options) {
-    const draft = findOpenDraft(profile.id, broker.slug, option.kind)
+    const draft = findOpenDraft(vault, broker.slug, option.kind)
     if (draft) openDrafts[option.kind] = draft
   }
 

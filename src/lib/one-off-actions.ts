@@ -11,7 +11,7 @@ import { getDoneActions, setActionDone } from '@/lib/db/repositories/one-off-act
 import type { Profile } from '@/lib/db/repositories/profiles'
 import { getRulePack, regimeOf } from '@/lib/registry'
 import type { OneOffAction } from '@/lib/registry/schema'
-import type { UnlockedVault } from '@/lib/vault'
+import type { ProfileVault } from '@/lib/profile/scope'
 
 export interface ListedAction {
   action: OneOffAction
@@ -19,17 +19,21 @@ export interface ListedAction {
   doneOn: string | null
 }
 
-type Person = Pick<Profile, 'id' | 'jurisdiction'>
+/**
+ * Where the person lives. Whose marks are read and written comes from the
+ * handle (`ProfileVault`), never from this.
+ */
+type Person = Pick<Profile, 'jurisdiction'>
 
 function actionsFor(profile: Person): OneOffAction[] {
   return getRulePack(regimeOf(profile.jurisdiction))?.one_off_actions ?? []
 }
 
 /** The one-off actions for the profile's country, each with the day it was marked done, if it was. */
-export async function listOneOffActions(vault: UnlockedVault, profile: Person): Promise<ListedAction[]> {
+export async function listOneOffActions(vault: ProfileVault, profile: Person): Promise<ListedAction[]> {
   const actions = actionsFor(profile)
   if (actions.length === 0) return []
-  const done = await getDoneActions(vault, profile.id)
+  const done = await getDoneActions(vault)
   return actions.map((action) => ({ action, doneOn: done[action.id]?.doneOn ?? null }))
 }
 
@@ -41,7 +45,7 @@ export type MarkDoneFailure = 'unknown_action' | 'invalid_date' | 'future_date'
  * because the person may be a day ahead of it.
  */
 export async function markActionDone(
-  vault: UnlockedVault,
+  vault: ProfileVault,
   profile: Person,
   actionId: string,
   date: string,
@@ -50,17 +54,17 @@ export async function markActionDone(
   if (!actionsFor(profile).some((action) => action.id === actionId)) return { ok: false, reason: 'unknown_action' }
   if (!isIsoDate(date)) return { ok: false, reason: 'invalid_date' }
   if (date > addDays(serverToday, 1)) return { ok: false, reason: 'future_date' }
-  await setActionDone(vault, profile.id, actionId, date)
+  await setActionDone(vault, actionId, date)
   return { ok: true }
 }
 
 /** Takes the "done" mark off an action again. */
 export async function clearActionDone(
-  vault: UnlockedVault,
+  vault: ProfileVault,
   profile: Person,
   actionId: string
 ): Promise<{ ok: true } | { ok: false; reason: 'unknown_action' }> {
   if (!actionsFor(profile).some((action) => action.id === actionId)) return { ok: false, reason: 'unknown_action' }
-  await setActionDone(vault, profile.id, actionId, null)
+  await setActionDone(vault, actionId, null)
   return { ok: true }
 }

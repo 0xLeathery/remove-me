@@ -36,7 +36,6 @@ const LETTER = {
 
 function newRequest(overrides: Partial<NewRequest> = {}): NewRequest {
   return {
-    profileId,
     brokerSlug: 'equifax-marketing-au',
     kind: 'stop_marketing',
     legalBasis: 'APP 7',
@@ -103,7 +102,7 @@ describe('a new draft', () => {
     expect(refTokenExists('RM-AAAAAA')).toBe(false)
     // Another kind, so it is not the open draft given back: only the code clashes.
     await expect(createDraftOnce(vault, newRequest({ kind: 'access' }))).rejects.toThrow(/UNIQUE/i)
-    expect(listRequestSummaries()).toHaveLength(1)
+    expect(listRequestSummaries(vault)).toHaveLength(1)
   })
 
   it('refuses a broker that is not in the table', async () => {
@@ -119,11 +118,11 @@ describe('createDraftOnce', () => {
   it('creates the draft the first time and gives the same one back after that', async () => {
     const first = await createDraftOnce(vault, newRequest())
     expect(first.created).toBe(true)
-    expect(findOpenDraft(profileId, 'equifax-marketing-au', 'stop_marketing')).toBe(first.id)
+    expect(findOpenDraft(vault, 'equifax-marketing-au', 'stop_marketing')).toBe(first.id)
 
     const again = await createDraftOnce(vault, newRequest({ refToken: 'RM-222222' }))
     expect(again).toEqual({ id: first.id, created: false })
-    expect(listRequestSummaries()).toHaveLength(1)
+    expect(listRequestSummaries(vault)).toHaveLength(1)
     expect(refTokenExists('RM-222222')).toBe(false)
   })
 
@@ -134,7 +133,7 @@ describe('createDraftOnce', () => {
     ])
     expect(a.id).toBe(b.id)
     expect([a.created, b.created].sort()).toEqual([false, true])
-    expect(listRequestSummaries()).toHaveLength(1)
+    expect(listRequestSummaries(vault)).toHaveLength(1)
   })
 
   it('makes a separate draft for another kind or another broker', async () => {
@@ -148,7 +147,7 @@ describe('createDraftOnce', () => {
   it('makes a new draft once the earlier one has been sent', async () => {
     const first = await createDraftOnce(vault, newRequest())
     await markRequestSent(vault, (await getRequest(vault, first.id))!, { sentAt: '2026-12-01', dueAt: '2026-12-31' })
-    expect(findOpenDraft(profileId, 'equifax-marketing-au', 'stop_marketing')).toBeNull()
+    expect(findOpenDraft(vault, 'equifax-marketing-au', 'stop_marketing')).toBeNull()
 
     const second = await createDraftOnce(vault, newRequest({ refToken: 'RM-222222' }))
     expect(second.created).toBe(true)
@@ -162,7 +161,7 @@ describe('discardDraft', () => {
     await appendRequestEvent(vault, { requestId: created.id, type: 'note', occurredAt: '2026-12-02', note: 'A note' })
     expect(getDb().all('SELECT id FROM request_events')).toHaveLength(2)
 
-    expect(discardDraft(created.id)).toBe(true)
+    expect(discardDraft(vault, created.id)).toBe(true)
 
     expect(await getRequest(vault, created.id)).toBeNull()
     expect(getDb().all('SELECT id FROM requests')).toHaveLength(0)
@@ -173,7 +172,7 @@ describe('discardDraft', () => {
   it('leaves other requests and their history alone', async () => {
     const keep = await createRequest(vault, newRequest())
     const drop = await createRequest(vault, newRequest({ kind: 'access', refToken: 'RM-222222' }))
-    expect(discardDraft(drop.id)).toBe(true)
+    expect(discardDraft(vault, drop.id)).toBe(true)
     expect((await getRequest(vault, keep.id))?.status).toBe('draft')
     expect(await listRequestEvents(vault, keep.id)).toHaveLength(1)
   })
@@ -181,10 +180,10 @@ describe('discardDraft', () => {
   it('never removes a request that has been sent, or one that does not exist', async () => {
     const created = await createRequest(vault, newRequest())
     await markRequestSent(vault, created, { sentAt: '2026-12-01', dueAt: '2026-12-31' })
-    expect(discardDraft(created.id)).toBe(false)
+    expect(discardDraft(vault, created.id)).toBe(false)
     expect((await getRequest(vault, created.id))?.status).toBe('sent')
     expect(await listRequestEvents(vault, created.id)).toHaveLength(2)
-    expect(discardDraft('missing')).toBe(false)
+    expect(discardDraft(vault, 'missing')).toBe(false)
   })
 })
 
@@ -448,7 +447,7 @@ describe('listRequestSummaries', () => {
     })
     const other = await createRequest(vault, newRequest({ refToken: 'RM-222222' }))
 
-    const summaries = listRequestSummaries()
+    const summaries = listRequestSummaries(vault)
     expect(summaries.find((summary) => summary.id === created.id)).toMatchObject({
       status: 'refused',
       complaintSentAt: '2026-11-02',
@@ -473,7 +472,7 @@ describe('listRequestSummaries', () => {
     const second = await createRequest(vault, newRequest({ kind: 'access', refToken: 'RM-222222' }))
     getDb().run("UPDATE requests SET created_at = '2026-11-01T00:00:00.000Z' WHERE id = ?", first.id)
 
-    const summaries = listRequestSummaries()
+    const summaries = listRequestSummaries(vault)
     expect(summaries.map((summary) => summary.id)).toEqual([second.id, first.id])
     expect(summaries[0]).toMatchObject({
       brokerSlug: 'equifax-marketing-au',
@@ -526,18 +525,18 @@ describe('a request whose sealed part cannot be opened', () => {
     const other = await createRequest(vault, newRequest({ kind: 'access', refToken: 'RM-222222' }))
     damage(damaged.id)
 
-    expect(getRequestSummary(damaged.id)).toMatchObject({
+    expect(getRequestSummary(vault, damaged.id)).toMatchObject({
       id: damaged.id,
       refToken: 'RM-7F3K2Q',
       brokerName: 'Equifax Australia Marketing Services',
       kind: 'stop_marketing',
       status: 'draft',
     })
-    expect(getRequestSummary('missing')).toBeNull()
-    expect(listRequestSummaries()).toHaveLength(2)
+    expect(getRequestSummary(vault, 'missing')).toBeNull()
+    expect(listRequestSummaries(vault)).toHaveLength(2)
     expect((await getRequest(vault, other.id))?.letter).toEqual(LETTER)
     // A draft that cannot be read can still be thrown away.
-    expect(discardDraft(damaged.id)).toBe(true)
+    expect(discardDraft(vault, damaged.id)).toBe(true)
   })
 })
 

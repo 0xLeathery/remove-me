@@ -20,7 +20,6 @@ import {
   listInWords,
 } from '@/lib/requests/labels'
 import { requestOptions } from '@/lib/requests/prepare'
-import { requireUnlocked } from '@/lib/vault'
 
 export const metadata = { title: 'Brokers | remove-me' }
 
@@ -237,13 +236,12 @@ function UnverifiedEntries({ entries }: { entries: BrokerEntry[] }) {
 }
 
 export default async function BrokersPage() {
-  const vault = await requireUnlocked()
-
   // First run: no profile yet, so start with the onboarding wizard.
-  const profile = await requireProfile(vault)
+  const { profile } = await requireProfile()
 
   // Only entries checked against the company's own site, for the law that
-  // applies where the person lives.
+  // applies where the active person lives: two people of one household may
+  // live under different laws, and each sees their own list.
   const regime = regimeOf(profile.jurisdiction)
   const brokers = listVerifiedBrokers(regime)
   const rules = getRulePack(regime)

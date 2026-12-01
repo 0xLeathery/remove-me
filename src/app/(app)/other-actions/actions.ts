@@ -2,10 +2,9 @@
 
 import { revalidatePath } from 'next/cache'
 import { clientToday, todayIso } from '@/lib/dates'
-import { getFirstProfile } from '@/lib/db/repositories/profiles'
 import { clearActionDone, markActionDone, type MarkDoneFailure } from '@/lib/one-off-actions'
 import { DEVICE_DATE_MESSAGE } from '@/lib/requests/messages'
-import { requireUnlockedForAction } from '@/lib/vault'
+import { requireProfileForAction } from '@/lib/profile/guard'
 
 export interface OneOffState {
   saved?: boolean
@@ -24,18 +23,16 @@ function text(value: FormDataEntryValue | null): string {
 }
 
 /**
- * Notes the day the person did a one-off action (stored encrypted). The
- * app does nothing on the action's own site.
+ * Notes the day the active person did a one-off action (stored encrypted,
+ * in a row of their own). The app does nothing on the action's own site.
  *
  * Form fields: `action` (its ID in the rule pack), `date`, and `today`,
  * the browser's own date.
  */
 export async function markOneOffDoneAction(_previous: OneOffState, formData: FormData): Promise<OneOffState> {
-  const guard = await requireUnlockedForAction()
-  if (!guard.ok) return { error: guard.error }
-
-  const profile = await getFirstProfile(guard.vault)
-  if (!profile) return { error: MESSAGES.no_profile }
+  const guard = await requireProfileForAction()
+  if (!guard.ok) return { error: guard.reason === 'no_profile' ? MESSAGES.no_profile : guard.error }
+  const { profile } = guard
 
   const serverToday = todayIso()
   if (!clientToday(formData.get('today'), serverToday)) return { error: DEVICE_DATE_MESSAGE }
@@ -53,11 +50,9 @@ export async function markOneOffDoneAction(_previous: OneOffState, formData: For
  * Form fields: `action`.
  */
 export async function clearOneOffDoneAction(_previous: OneOffState, formData: FormData): Promise<OneOffState> {
-  const guard = await requireUnlockedForAction()
-  if (!guard.ok) return { error: guard.error }
-
-  const profile = await getFirstProfile(guard.vault)
-  if (!profile) return { error: MESSAGES.no_profile }
+  const guard = await requireProfileForAction()
+  if (!guard.ok) return { error: guard.reason === 'no_profile' ? MESSAGES.no_profile : guard.error }
+  const { profile } = guard
 
   const result = await clearActionDone(guard.vault, profile, text(formData.get('action')))
   if (!result.ok) return { error: MESSAGES[result.reason] }

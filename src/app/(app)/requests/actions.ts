@@ -36,7 +36,7 @@ import {
   type ReplyFailure,
 } from '@/lib/requests/replies'
 import { CHANGED_ELSEWHERE, readVersion } from '@/lib/requests/version'
-import { requireUnlockedForAction } from '@/lib/vault'
+import { requireProfileForAction } from '@/lib/profile/guard'
 
 export interface LetterState {
   saved?: boolean
@@ -51,6 +51,13 @@ export interface LetterState {
   /** With `saved`: the request's new version, which the page's next write must carry. */
   version?: string
 }
+
+/*
+ * Every action here works on a request of the active person
+ * (`requireProfileForAction`): the handle it passes on reads and writes
+ * that person's rows only, so a request ID of anyone else in the vault is
+ * answered like one that does not exist, and nothing is changed.
+ */
 
 /** What a write is answered with when the page that sent it had read an older request. */
 const CHANGED: LetterState = { error: CHANGED_ELSEWHERE, stale: true }
@@ -238,7 +245,7 @@ const REWRITE_MESSAGES: Record<RewriteLetterFailure, string> = {
  * else (another tab wrote the letter again, or saved it) saves nothing.
  */
 export async function saveDraftAction(_previous: LetterState, formData: FormData): Promise<LetterState> {
-  const guard = await requireUnlockedForAction()
+  const guard = await requireProfileForAction()
   if (!guard.ok) return { error: guard.error }
 
   const parsed = readWording(formData)
@@ -262,7 +269,7 @@ export async function saveDraftAction(_previous: LetterState, formData: FormData
  * showing a letter that has since been replaced records nothing.
  */
 export async function markSentAction(_previous: LetterState, formData: FormData): Promise<LetterState> {
-  const guard = await requireUnlockedForAction()
+  const guard = await requireProfileForAction()
   if (!guard.ok) return { error: guard.error }
 
   const parsed = readWording(formData)
@@ -299,7 +306,7 @@ export async function markSentAction(_previous: LetterState, formData: FormData)
  * `version`, the draft as the page read it.
  */
 export async function markSubmittedAction(_previous: LetterState, formData: FormData): Promise<LetterState> {
-  const guard = await requireUnlockedForAction()
+  const guard = await requireProfileForAction()
   if (!guard.ok) return { error: guard.error }
 
   const id = idSchema.safeParse(formData.get('id'))
@@ -327,11 +334,11 @@ export async function markSubmittedAction(_previous: LetterState, formData: Form
  * that has been sent is a record and cannot be removed this way.
  */
 export async function discardDraftAction(_previous: LetterState, formData: FormData): Promise<LetterState> {
-  const guard = await requireUnlockedForAction()
+  const guard = await requireProfileForAction()
   if (!guard.ok) return { error: guard.error }
 
   const id = idSchema.safeParse(formData.get('id'))
-  if (!id.success || !discardDraft(id.data)) {
+  if (!id.success || !discardDraft(guard.vault, id.data)) {
     return { error: 'Only a draft can be discarded, and this is not one (or it is already gone).' }
   }
 
@@ -347,7 +354,7 @@ export async function discardDraftAction(_previous: LetterState, formData: FormD
  * Form fields: `id`.
  */
 export async function updateRecipientAction(_previous: LetterState, formData: FormData): Promise<LetterState> {
-  const guard = await requireUnlockedForAction()
+  const guard = await requireProfileForAction()
   if (!guard.ok) return { error: guard.error }
 
   const id = idSchema.safeParse(formData.get('id'))
@@ -375,7 +382,7 @@ export async function updateRecipientAction(_previous: LetterState, formData: Fo
  * letter carries.
  */
 export async function rewriteLetterAction(_previous: LetterState, formData: FormData): Promise<LetterState> {
-  const guard = await requireUnlockedForAction()
+  const guard = await requireProfileForAction()
   if (!guard.ok) return { error: guard.error }
 
   const id = idSchema.safeParse(formData.get('id'))
@@ -400,7 +407,7 @@ export async function rewriteLetterAction(_previous: LetterState, formData: Form
  * `today`, the browser's own date.
  */
 export async function recordReplyAction(_previous: LetterState, formData: FormData): Promise<LetterState> {
-  const guard = await requireUnlockedForAction()
+  const guard = await requireProfileForAction()
   if (!guard.ok) return { error: guard.error }
 
   const id = idSchema.safeParse(formData.get('id'))
@@ -432,7 +439,7 @@ export async function recordReplyAction(_previous: LetterState, formData: FormDa
  * Form fields: `id`, `sentDate`, and `today`, the browser's own date.
  */
 export async function correctSentDateAction(_previous: LetterState, formData: FormData): Promise<LetterState> {
-  const guard = await requireUnlockedForAction()
+  const guard = await requireProfileForAction()
   if (!guard.ok) return { error: guard.error }
 
   const id = idSchema.safeParse(formData.get('id'))
@@ -458,7 +465,7 @@ export async function correctSentDateAction(_previous: LetterState, formData: Fo
  * browser's own date, which decides what is overdue.
  */
 export async function prepareComplaintAction(_previous: LetterState, formData: FormData): Promise<LetterState> {
-  const guard = await requireUnlockedForAction()
+  const guard = await requireProfileForAction()
   if (!guard.ok) return { error: guard.error }
 
   const id = idSchema.safeParse(formData.get('id'))
@@ -481,7 +488,7 @@ export async function prepareComplaintAction(_previous: LetterState, formData: F
  * Form fields: `id`.
  */
 export async function updateComplaintRecipientAction(_previous: LetterState, formData: FormData): Promise<LetterState> {
-  const guard = await requireUnlockedForAction()
+  const guard = await requireProfileForAction()
   if (!guard.ok) return { error: guard.error }
 
   const id = idSchema.safeParse(formData.get('id'))
@@ -506,7 +513,7 @@ export async function updateComplaintRecipientAction(_previous: LetterState, for
  * page read it.
  */
 export async function saveComplaintAction(_previous: LetterState, formData: FormData): Promise<LetterState> {
-  const guard = await requireUnlockedForAction()
+  const guard = await requireProfileForAction()
   if (!guard.ok) return { error: guard.error }
 
   const parsed = readWording(formData)
@@ -530,7 +537,7 @@ export async function saveComplaintAction(_previous: LetterState, formData: Form
  * own date, and `version`, the request as the page read it.
  */
 export async function markComplaintSentAction(_previous: LetterState, formData: FormData): Promise<LetterState> {
-  const guard = await requireUnlockedForAction()
+  const guard = await requireProfileForAction()
   if (!guard.ok) return { error: guard.error }
 
   const parsed = readWording(formData)
@@ -564,7 +571,7 @@ export async function markComplaintSentAction(_previous: LetterState, formData: 
  * again. The request itself and its history stay.
  */
 export async function discardComplaintAction(_previous: LetterState, formData: FormData): Promise<LetterState> {
-  const guard = await requireUnlockedForAction()
+  const guard = await requireProfileForAction()
   if (!guard.ok) return { error: guard.error }
 
   const id = idSchema.safeParse(formData.get('id'))
@@ -583,7 +590,7 @@ export async function discardComplaintAction(_previous: LetterState, formData: F
  * Form fields: `id`, `outcome`, and `today`, the browser's own date.
  */
 export async function saveOutcomeAction(_previous: LetterState, formData: FormData): Promise<LetterState> {
-  const guard = await requireUnlockedForAction()
+  const guard = await requireProfileForAction()
   if (!guard.ok) return { error: guard.error }
 
   const id = idSchema.safeParse(formData.get('id'))
@@ -614,7 +621,7 @@ export async function saveOutcomeAction(_previous: LetterState, formData: FormDa
  * Form fields: `id`, `date`, and `today`, the browser's own date.
  */
 export async function markLodgedAction(_previous: LetterState, formData: FormData): Promise<LetterState> {
-  const guard = await requireUnlockedForAction()
+  const guard = await requireProfileForAction()
   if (!guard.ok) return { error: guard.error }
 
   const id = idSchema.safeParse(formData.get('id'))
