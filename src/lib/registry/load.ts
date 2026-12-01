@@ -23,15 +23,25 @@ export interface Registry {
 
 /** A registry file or folder that cannot be used. The message names it. */
 export class RegistryError extends Error {
+  /** The problem without the file name. */
+  readonly problem: string
+
   constructor(file: string, problem: string) {
     super(`Registry ${file}: ${problem}`)
     this.name = 'RegistryError'
+    this.problem = problem
   }
 }
 
 /** Where the registry lives: `registry/` in the directory the server runs from. */
 export function registryDir(): string {
   return join(process.cwd(), 'registry')
+}
+
+/** Something wrong with one registry file or folder. */
+export interface RegistryProblem {
+  file: string
+  problem: string
 }
 
 function yamlFiles(dir: string): string[] {
@@ -57,32 +67,95 @@ function readEntry<T>(dir: string, name: string, schema: z.ZodType<T>): T {
 }
 
 /**
+ * Reads every file. Each problem goes to `report`; a file with a problem is
+ * left out of the result.
+ *
+ * Checked: the schema, that a file is named after its slug (or regime), and
+ * that no slug and no domain belongs to two brokers.
+ */
+function readRegistry(dir: string, report: (problem: RegistryProblem) => void): Registry {
+  const attempt = (file: string, step: () => void): void => {
+    try {
+      step()
+    } catch (error) {
+      if (!(error instanceof RegistryError)) throw error
+      report({ file, problem: error.problem })
+    }
+  }
+  const fail = (file: string, problem: string): never => {
+    throw new RegistryError(file, problem)
+  }
+
+  const brokers: BrokerEntry[] = []
+  const hashes: Record<string, string> = {}
+  /** Which file first used a slug or a domain. */
+  const slugs = new Map<string, string>()
+  const domains = new Map<string, string>()
+  const brokersDir = join(dir, 'brokers')
+
+  let names: string[] = []
+  attempt(brokersDir, () => {
+    names = yamlFiles(brokersDir)
+  })
+  for (const name of names) {
+    const file = join(brokersDir, name)
+    attempt(file, () => {
+      const entry = readEntry(brokersDir, name, brokerSchema)
+      const usedBy = slugs.get(entry.slug)
+      if (usedBy) fail(file, `the slug ${entry.slug} is already used by ${usedBy}`)
+      if (name !== `${entry.slug}.yaml`) fail(file, `the file name must be ${entry.slug}.yaml`)
+      for (const domain of entry.domains) {
+        const claimedBy = domains.get(domain.toLowerCase())
+        if (claimedBy) fail(file, `the domain ${domain.toLowerCase()} already belongs to ${claimedBy}`)
+      }
+      slugs.set(entry.slug, name)
+      for (const domain of entry.domains) domains.set(domain.toLowerCase(), name)
+      brokers.push(entry)
+      hashes[entry.slug] = createHash('sha256').update(JSON.stringify(entry), 'utf8').digest('hex')
+    })
+  }
+
+  const rules: RulePack[] = []
+  const rulesDir = join(dir, 'rules')
+  names = []
+  attempt(rulesDir, () => {
+    names = yamlFiles(rulesDir)
+  })
+  for (const name of names) {
+    const file = join(rulesDir, name)
+    attempt(file, () => {
+      const pack = readEntry(rulesDir, name, rulePackSchema)
+      if (name !== `${pack.regime.toLowerCase()}.yaml`) {
+        fail(file, `the file name must be ${pack.regime.toLowerCase()}.yaml`)
+      }
+      rules.push(pack)
+    })
+  }
+
+  return { brokers, rules, hashes }
+}
+
+/**
  * Loads every broker and rule pack. Throws `RegistryError` on the first
  * file that fails, so a bad entry is never half-used.
  */
 export function loadRegistry(dir: string = registryDir()): Registry {
-  const brokers: BrokerEntry[] = []
-  const hashes: Record<string, string> = {}
-  for (const name of yamlFiles(join(dir, 'brokers'))) {
-    const entry = readEntry(join(dir, 'brokers'), name, brokerSchema)
-    if (name !== `${entry.slug}.yaml`) {
-      throw new RegistryError(join(dir, 'brokers', name), `the file name must be ${entry.slug}.yaml`)
-    }
-    brokers.push(entry)
-    hashes[entry.slug] = createHash('sha256').update(JSON.stringify(entry), 'utf8').digest('hex')
-  }
+  return readRegistry(dir, ({ file, problem }) => {
+    throw new RegistryError(file, problem)
+  })
+}
 
-  const rules: RulePack[] = []
-  for (const name of yamlFiles(join(dir, 'rules'))) {
-    const pack = readEntry(join(dir, 'rules'), name, rulePackSchema)
-    if (name !== `${pack.regime.toLowerCase()}.yaml`) {
-      throw new RegistryError(
-        join(dir, 'rules', name),
-        `the file name must be ${pack.regime.toLowerCase()}.yaml`
-      )
-    }
-    rules.push(pack)
-  }
-
-  return { brokers, rules, hashes }
+/**
+ * Validates the whole registry and lists every problem, for
+ * `npm run registry:check`. An empty list means the app would load it.
+ */
+export function checkRegistry(dir: string = registryDir()): {
+  problems: RegistryProblem[]
+  /** How many broker files and rule packs are sound. */
+  brokers: number
+  rules: number
+} {
+  const problems: RegistryProblem[] = []
+  const registry = readRegistry(dir, (problem) => problems.push(problem))
+  return { problems, brokers: registry.brokers.length, rules: registry.rules.length }
 }

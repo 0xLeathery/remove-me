@@ -24,6 +24,8 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run lint
+      # Every registry file against its schema; no slug or domain used twice.
+      - run: npm run registry:check
       - run: npm test
       - run: npm run build
 
