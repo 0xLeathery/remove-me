@@ -6,16 +6,6 @@ domains:
 category: people_search
 jurisdictions:
   - US
-channels:
-  - type: web_form
-    url: https://www.mylife.com/ccpa/index.pubview
-identifiers_needed:
-  - name
-  - email
-  - address
-  - date_of_birth
-expected_days: 14
-notes: "Known for aggressive retention. May need multiple requests. Also in the seed list: confirms by email; difficulty hard."
 verification:
   status: unverified
   origin: Imported from the project's original seed list (January 2026). Never checked against the company's site.

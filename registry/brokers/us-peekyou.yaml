@@ -6,14 +6,6 @@ domains:
 category: people_search
 jurisdictions:
   - US
-channels:
-  - type: web_form
-    url: https://www.peekyou.com/about/contact/optout/
-identifiers_needed:
-  - name
-  - email
-expected_days: 7
-notes: "Social media aggregator. Find your profile URL first. Also in the seed list: also asks for the link to your listing; confirms by email; difficulty medium."
 verification:
   status: unverified
   origin: Imported from the project's original seed list (January 2026). Never checked against the company's site.

@@ -6,13 +6,6 @@ domains:
 category: people_search
 jurisdictions:
   - US
-channels:
-  - type: web_form
-    url: https://www.anywho.com/help/privacy
-identifiers_needed:
-  - name
-expected_days: 3
-notes: "Part of Whitepages network. Simple removal process. Also in the seed list: difficulty easy."
 verification:
   status: unverified
   origin: Imported from the project's original seed list (January 2026). Never checked against the company's site.

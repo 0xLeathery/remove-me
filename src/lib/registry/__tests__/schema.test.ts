@@ -144,25 +144,69 @@ describe('what a broker needs and how long it takes', () => {
 })
 
 describe('verification', () => {
+  /** All an entry nobody has checked may hold: which company, and where the entry came from. */
   const unverified = {
-    ...broker,
+    slug: broker.slug,
+    name: broker.name,
+    domains: broker.domains,
+    category: broker.category,
+    jurisdictions: ['US'],
     verification: { status: 'unverified', origin: 'Imported from an old list. Never checked.' },
   }
 
-  it('lets an unverified entry say only where it came from', () => {
-    expect(brokerSchema.safeParse(unverified).success).toBe(true)
+  it('lets an unverified entry say only which company it is and where the entry came from', () => {
+    const parsed = brokerSchema.parse(unverified)
+    expect(parsed).toMatchObject(unverified)
+    expect(parsed.channels).toEqual([])
+    expect(parsed.honours).toEqual([])
+    expect(parsed.limits).toEqual([])
+  })
+
+  // Nobody has read any of this from the company's own site, so none of it
+  // may be in the file: not a way to reach the company, and not a claim
+  // about what it does.
+  it('refuses every unchecked detail on an unverified entry', () => {
+    const details: Record<string, unknown> = {
+      channels: [{ type: 'email', address: 'privacy@example.test' }],
+      honours: ['stop_marketing'],
+      identifiers_needed: ['name', 'email'],
+      expected_days: 3,
+      limits: ['Only by post.'],
+      notes: 'Email privacy@example.test with your details.',
+      legal_name: 'Example Broker Pty Ltd',
+    }
+    for (const [key, value] of Object.entries(details)) {
+      const result = brokerSchema.safeParse({ ...unverified, [key]: value })
+      expect(result.success, key).toBe(false)
+      expect(result.error?.issues.map((issue) => issue.path.join('.')), key).toEqual([key])
+      expect(result.error?.issues[0].message, key).toMatch(/unverified entry/)
+    }
+    // Empty is still carrying the field.
+    for (const key of ['channels', 'honours', 'limits']) {
+      expect(brokerSchema.safeParse({ ...unverified, [key]: [] }).success, key).toBe(false)
+    }
+    for (const channel of [
+      { type: 'web_form', url: 'https://example.test/opt-out' },
+      { type: 'post', address: 'PO Box 1' },
+    ]) {
+      expect(brokerSchema.safeParse({ ...unverified, channels: [channel] }).success, channel.type).toBe(false)
+    }
+  })
+
+  it('still refuses an unknown field on an unverified entry', () => {
+    expect(brokerSchema.safeParse({ ...unverified, phone: '1-800-555-0100' }).success).toBe(false)
   })
 
   it('requires the origin of an unverified entry', () => {
-    expect(brokerSchema.safeParse({ ...broker, verification: { status: 'unverified' } }).success).toBe(false)
+    expect(brokerSchema.safeParse({ ...unverified, verification: { status: 'unverified' } }).success).toBe(false)
     expect(
-      brokerSchema.safeParse({ ...broker, verification: { status: 'unverified', origin: '  ' } }).success
+      brokerSchema.safeParse({ ...unverified, verification: { status: 'unverified', origin: '  ' } }).success
     ).toBe(false)
   })
 
   it('does not let an unverified entry carry the marks of a checked one', () => {
     const verification = { ...broker.verification, status: 'unverified', origin: 'An old list.' }
-    expect(brokerSchema.safeParse({ ...broker, verification }).success).toBe(false)
+    expect(brokerSchema.safeParse({ ...unverified, verification }).success).toBe(false)
   })
 
   it('requires the date, the source and the method of a verified entry, and no origin', () => {
@@ -180,10 +224,36 @@ describe('verification', () => {
     expect(brokerSchema.safeParse({ ...broker, verification }).success).toBe(false)
   })
 
-  it('lets an unverified entry leave out what it honours, but not a verified one', () => {
-    expect(brokerSchema.parse({ ...unverified, honours: undefined }).honours).toEqual([])
+  it('requires a verified entry to give a channel and a kind of request it honours', () => {
     expect(brokerSchema.safeParse({ ...broker, honours: undefined }).success).toBe(false)
     expect(brokerSchema.safeParse({ ...broker, honours: [] }).success).toBe(false)
+    expect(brokerSchema.safeParse({ ...broker, channels: undefined }).success).toBe(false)
+    expect(brokerSchema.safeParse({ ...broker, channels: [] }).success).toBe(false)
+  })
+
+  it('reads a verified entry exactly as before', () => {
+    const full = {
+      ...broker,
+      channels: [{ type: 'post', address: 'PO Box 1\nSOMEWHERE QLD 4000' }],
+      legal_name: 'Example Broker Pty Ltd',
+      identifiers_needed: ['name', 'email'],
+      expected_days: 14,
+      limits: ['Only by post.'],
+      notes: 'Read from the privacy page.',
+    }
+    expect(brokerSchema.parse(full)).toEqual(full)
+    // The order of the fields is part of an entry's content hash.
+    expect(Object.keys(brokerSchema.parse(broker))).toEqual([
+      'slug',
+      'name',
+      'domains',
+      'category',
+      'jurisdictions',
+      'channels',
+      'honours',
+      'limits',
+      'verification',
+    ])
   })
 })
 
@@ -200,13 +270,17 @@ describe('isVerified and the channels that may be offered', () => {
     expect(offeredChannels(entry).map((channel) => channel.type)).toEqual(['email', 'web_form', 'post'])
   })
 
-  it('offers no channel of an unverified entry, least of all its email address', () => {
+  it('has no channel to offer for an unverified entry', () => {
     const entry = brokerSchema.parse({
-      ...broker,
-      channels,
+      slug: broker.slug,
+      name: broker.name,
+      domains: broker.domains,
+      category: broker.category,
+      jurisdictions: broker.jurisdictions,
       verification: { status: 'unverified', origin: 'An old list.' },
     })
     expect(isVerified(entry)).toBe(false)
+    expect(entry.channels).toEqual([])
     expect(offeredChannels(entry)).toEqual([])
   })
 })

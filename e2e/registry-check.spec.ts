@@ -9,7 +9,7 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
-import { REPO_ROOT, evidence } from './support/app'
+import { REPO_ROOT, evidence, fixEvidence } from './support/app'
 
 function check(...args: string[]) {
   const command = ['run', 'registry:check', ...(args.length > 0 ? ['--', ...args] : [])]
@@ -29,7 +29,7 @@ test('B-R8: registry:check passes on the shipped registry and fails on a deliber
     lines.push(`$ ${run.line}`, run.output, `exit code: ${run.status}`, '')
   }
 
-  // As shipped: 2 verified entries, 59 unverified, 1 rule pack.
+  // As shipped: 13 verified entries, 59 unverified, 1 rule pack.
   const shipped = check()
   record(shipped)
   expect(shipped.status).toBe(0)
@@ -79,6 +79,24 @@ test('B-R8: registry:check passes on the shipped registry and fails on a deliber
     record(misnamed)
     expect(misnamed.status).toBe(1)
     expect(misnamed.stderr).toContain('pipl-copy.yaml')
+
+    // 4. An entry nobody has checked that carries a way to reach the company.
+    rmSync(join(brokers, 'pipl-copy.yaml'))
+    const pipl = join(brokers, 'us-pipl.yaml')
+    writeFileSync(
+      pipl,
+      `${readFileSync(pipl, 'utf8')}channels:\n  - type: email\n    address: someone@example.test\n`
+    )
+    const unchecked = check(copy)
+    record(unchecked)
+    expect(unchecked.status).toBe(1)
+    expect(unchecked.stderr).toContain(pipl)
+    expect(unchecked.stderr).toContain('An unverified entry may not carry `channels`')
+    expect(unchecked.stderr).toMatch(/Registry check failed: 1 problem/)
+    writeFileSync(
+      fixEvidence('I2-registry-check-rejects-unverified-channel.log'),
+      [`$ ${unchecked.line}`, unchecked.output, `exit code: ${unchecked.status}`, ''].join('\n')
+    )
   } finally {
     rmSync(copy, { recursive: true, force: true })
   }

@@ -58,6 +58,16 @@ describe('syncRegistry', () => {
     expect(syncRegistry(registry)).toEqual({ inserted: 0, updated: 0, unchanged: TOTAL, removed: 0 })
   })
 
+  it('copies no contact detail of an unverified entry into the database, because the entry has none', () => {
+    syncRegistry(loadRegistry())
+    const unchecked = rows().filter((row) => row.verify_status === 'unverified')
+    expect(unchecked).toHaveLength(TOTAL - VERIFIED.length)
+    for (const row of unchecked) {
+      expect(row.data, row.slug).not.toMatch(/@|:\/\/|\d(?:[\s().-]*\d){6,}/)
+      expect(JSON.parse(row.data), row.slug).toMatchObject({ channels: [], honours: [], limits: [] })
+    }
+  })
+
   it('updates a row whose content changed, by slug', () => {
     const registry = loadRegistry()
     syncRegistry(registry)

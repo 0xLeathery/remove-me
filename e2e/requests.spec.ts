@@ -26,6 +26,7 @@ import {
   PERSONA,
   VERIFIED_BROKERS,
   evidence,
+  fixEvidence,
   startApp,
   type AppServer,
 } from './support/app'
@@ -44,6 +45,16 @@ const MOBILE_INTERNATIONAL = '+61 491 570 156'
 const REF_PATTERN = /^RM-[2-9A-HJKMNP-Z]{6}$/
 const CHECKED_NOTICE = "The wording was checked against the regulator's published text on 1 December 2026"
 const CHANGED_NOTICE = 'You have changed the wording.'
+/** The categories as the Brokers page words them. */
+const CATEGORIES = [
+  'People search',
+  'Marketing data',
+  'Financial data',
+  'Recruitment',
+  'Risk and identity checks',
+  'Business contact data',
+  'Property data',
+]
 
 /** A local calendar date `offset` days from today. */
 function day(offset: number): Date {
@@ -246,20 +257,47 @@ test.describe('with the registry as shipped', () => {
     for (const name of ['Spokeo', 'Epsilon', 'WhitePages']) {
       await expect(entries.filter({ hasText: name }).first()).toContainText('(US)')
     }
-    for (const entry of await entries.all()) await expect(entry).toContainText('(US)')
+    // Each entry is a name, a country, a site and a category, and nothing else.
+    const lines = (await entries.allInnerTexts()).map((text) => text.split('\n').map((line) => line.trim()).filter(Boolean))
+    for (const entry of lines) {
+      expect(entry, entry[0]).toHaveLength(3)
+      expect(entry[0]).toMatch(/ \(US\)$/)
+      expect(entry[1]).toMatch(/^[a-z0-9-]+(\.[a-z0-9-]+)+$/)
+      expect(CATEGORIES, entry[0]).toContain(entry[2])
+    }
+    expect(lines).toContainEqual(['Spokeo (US)', 'spokeo.com', 'People search'])
+    expect(lines).toContainEqual(['Epsilon (US)', 'epsilon.com', 'Marketing data'])
 
     // Read-only: nothing to press, nothing to follow, and no contact detail at all.
     await expect(unverified.getByRole('link')).toHaveCount(0)
     await expect(unverified.getByRole('button')).toHaveCount(0)
     await expect(unverified.locator('input, textarea, select')).toHaveCount(0)
     const listed = await unverified.innerText()
-    expect(listed).not.toMatch(/[\w.+-]+@[\w-]+\.[\w.-]+/)
-    expect(listed).not.toMatch(/https?:\/\//)
-    expect(listed).not.toContain('1-855')
+    expect(listed).not.toMatch(/@/)
+    expect(listed).not.toMatch(/[a-z][a-z0-9+.-]*:\/\/|\bwww\./i)
+    expect(listed).not.toMatch(/\+?\d(?:[\s().-]*\d){6,}/)
+    expect(listed).not.toMatch(/said to|requests by|web form|email|post\b/i)
+    // The unchecked details are not in the page at all, shown or not.
+    const html = await page.content()
+    for (const gone of ['optout@epsilon', 'privacy@corelogic', 'support@pipl', '1-855-723-0243', 'spokeo.com/optout']) {
+      expect(html, gone).not.toContain(gone)
+    }
     // Still only the verified brokers can have a request prepared.
     await expect(page.getByRole('link', { name: /^Prepare request for / })).toHaveCount(VERIFIED_BROKERS)
     expect(await page.getByRole('main').innerText()).not.toMatch(/delet|eras/i)
     await page.screenshot({ path: evidence('B-R1b-unverified-entries-shown.png'), fullPage: true })
+    await page.screenshot({ path: fixEvidence('I2-a-unverified-entries-name-country-site-category.png'), fullPage: true })
+    writeFileSync(
+      fixEvidence('I2-unverified-list.log'),
+      [
+        `The unverified list on /brokers, as shown (${lines.length} entries): name (country) | site | category.`,
+        ...lines.map((entry) => entry.join(' | ')),
+        '',
+        'In the list: no "@", no web address, no run of seven or more digits, no channel named, 0 links, 0 buttons, 0 inputs.',
+        'In the page source: none of the three seed email addresses, the seed phone number or a seed form link.',
+        '',
+      ].join('\n')
+    )
 
     // An unverified entry can never be prepared, even by typing its address.
     for (const slug of ['us-spokeo', 'us-epsilon']) {
@@ -273,8 +311,8 @@ test.describe('with the registry as shipped', () => {
       evidence('B-R1-brokers.log'),
       [
         `Verified entries listed: ${EQUIFAX}; ${EXPERIAN}.`,
-        'Control "Show unverified entries (59)": closed at first; opened, it lists 59 entries, each marked (US).',
-        'Inside the unverified list: 0 links, 0 buttons, 0 inputs, no email address, no web address, no phone number.',
+        'Control "Show unverified entries (59)": closed at first; opened, it lists 59 entries, each with a name, (US), a site and a category and nothing else.',
+        'Inside the unverified list: 0 links, 0 buttons, 0 inputs, no email address, no web address, no phone number, no channel named.',
         '/brokers/us-spokeo/prepare and /brokers/us-epsilon/prepare answer 404; no request row exists.',
         '',
       ].join('\n')

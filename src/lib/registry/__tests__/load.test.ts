@@ -1,9 +1,9 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { getTemplate } from '@/lib/requests/templates'
-import { RegistryError, loadRegistry } from '../load'
+import { RegistryError, loadRegistry, registryDir } from '../load'
 import { offeredChannels } from '../schema'
 
 describe('the registry shipped with the app', () => {
@@ -50,16 +50,28 @@ describe('the registry shipped with the app', () => {
     expect(registry.brokers).toHaveLength(72)
     for (const entry of unverified) {
       expect(entry.slug, entry.slug).toMatch(/^us-/)
+      // A name to check and nothing more: which company, what kind, which country.
+      expect(Object.keys(entry).sort(), entry.slug).toEqual([
+        'category',
+        'channels',
+        'domains',
+        'honours',
+        'jurisdictions',
+        'limits',
+        'name',
+        'slug',
+        'verification',
+      ])
       expect(entry.jurisdictions, entry.slug).toEqual(['US'])
+      expect(entry.domains, entry.slug).toHaveLength(1)
+      expect(entry.channels, entry.slug).toEqual([])
       expect(entry.honours, entry.slug).toEqual([])
+      expect(entry.limits, entry.slug).toEqual([])
       expect(entry.verification, entry.slug).toEqual({
         status: 'unverified',
         origin:
           "Imported from the project's original seed list (January 2026). Never checked against the company's site.",
       })
-      for (const channel of entry.channels) {
-        if (channel.type === 'web_form') expect(channel.form_fields, entry.slug).toBeUndefined()
-      }
     }
   })
 
@@ -165,13 +177,26 @@ describe('the registry shipped with the app', () => {
     ])
   })
 
-  // The seed list named three email addresses. Nobody has checked them; they
-  // are data only and are never offered (`offeredChannels`). Pinned here so
-  // that no other unchecked address can arrive unnoticed.
-  it('carries no unchecked email address beyond the three of the seed list', () => {
-    const channels = unverified.flatMap((entry) => entry.channels)
-    const emails = channels.flatMap((channel) => (channel.type === 'email' ? [channel.address] : []))
-    expect(emails.sort()).toEqual(['optout@epsilon.com', 'privacy@corelogic.com', 'support@pipl.com'])
+  // Read as text, so a comment or a field the loader drops cannot hide one.
+  // A contact detail belongs in the registry only once it has been read from
+  // the company's own site, which makes the entry a verified one.
+  it('carries no email address, web address or phone number in any unverified file', () => {
+    const dir = join(registryDir(), 'brokers')
+    const files = readdirSync(dir).filter((name) => name.endsWith('.yaml'))
+    const unchecked = files.filter((name) => /^\s*status:\s*unverified\s*$/m.test(readFileSync(join(dir, name), 'utf8')))
+    expect(unchecked).toHaveLength(59)
+
+    for (const name of unchecked) {
+      const text = readFileSync(join(dir, name), 'utf8')
+      expect(text, `${name}: an email address`).not.toMatch(/@/)
+      expect(text, `${name}: a web address`).not.toMatch(/[a-z][a-z0-9+.-]*:\/\/|\bwww\./i)
+      // Seven or more digits, however they are spaced or grouped.
+      expect(text, `${name}: a phone number`).not.toMatch(/\+?\d(?:[\s().-]*\d){6,}/)
+      expect(text, `${name}: a path on a site`).not.toMatch(/\.[a-z]{2,}\//i)
+      for (const key of ['channels', 'honours', 'identifiers_needed', 'expected_days', 'limits', 'notes', 'legal_name']) {
+        expect(text, `${name}: ${key}`).not.toMatch(new RegExp(`^\\s*${key}\\s*:`, 'm'))
+      }
+    }
     expect(unverified.flatMap((entry) => offeredChannels(entry))).toEqual([])
   })
 

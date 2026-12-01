@@ -6,14 +6,6 @@ domains:
 category: people_search
 jurisdictions:
   - US
-channels:
-  - type: email
-    address: support@pipl.com
-identifiers_needed:
-  - name
-  - email
-expected_days: 30
-notes: "Professional data aggregator. Requires identity verification. Also in the seed list: also asks for photo ID; confirms by document; difficulty hard."
 verification:
   status: unverified
   origin: Imported from the project's original seed list (January 2026). Never checked against the company's site.

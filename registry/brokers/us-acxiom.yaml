@@ -6,15 +6,6 @@ domains:
 category: marketing
 jurisdictions:
   - US
-channels:
-  - type: web_form
-    url: https://www.acxiom.com/about-us/privacy/consumer-opt-out/
-identifiers_needed:
-  - name
-  - email
-  - address
-expected_days: 10
-notes: "Major marketing data broker. Use their consumer opt-out form. Also in the seed list: confirms by email; difficulty medium; registered as a data broker in California."
 verification:
   status: unverified
   origin: Imported from the project's original seed list (January 2026). Never checked against the company's site.

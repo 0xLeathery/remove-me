@@ -178,9 +178,8 @@ function BrokerItem({ broker, rules }: { broker: VerifiedBrokerEntry; rules: Rul
 /**
  * Entries nobody has checked against the company's own site, whatever
  * country they are for. Closed until asked for, and read-only: a name, a
- * site and what the entry claims, with no link, no contact detail and no
- * way to prepare anything. An unchecked address is not something to send
- * personal details to.
+ * country, a site and a category, which is all such an entry holds. No
+ * link, no contact detail and no way to prepare anything.
  */
 function UnverifiedEntries({ entries }: { entries: BrokerEntry[] }) {
   const origins = [
@@ -197,10 +196,10 @@ function UnverifiedEntries({ entries }: { entries: BrokerEntry[] }) {
         className="mt-4 max-w-2xl rounded-lg border border-yellow-300 bg-yellow-50 p-4 text-sm text-yellow-900 dark:border-yellow-800 dark:bg-yellow-950 dark:text-yellow-100"
       >
         <p>
-          <strong>Nobody has checked these entries.</strong> Their contact details were never
-          compared with the companies’ own sites and may be wrong or out of date, so they are not
-          shown, and this app will not prepare a request for any of them. They are listed so you
-          know which companies the registry has heard of.
+          <strong>Nobody has checked these entries.</strong> The registry holds only each
+          company’s name, site and kind of business: no way to reach it has been read from the
+          company’s own site, so this app will not prepare a request for any of them. They are
+          listed so you know which companies the registry has heard of.
         </p>
         {origins.map((origin) => (
           <p key={origin} className="mt-2">
@@ -215,10 +214,7 @@ function UnverifiedEntries({ entries }: { entries: BrokerEntry[] }) {
             <span className="font-medium">{entry.name}</span>{' '}
             <span className="text-muted-foreground">({entry.jurisdictions.join(', ')})</span>
             <span className="text-muted-foreground block break-all">{entry.domains.join(', ')}</span>
-            <span className="text-muted-foreground block">
-              {categoryLabel(entry.category)}. Said to take requests by{' '}
-              {listInWords([...new Set(entry.channels.map((channel) => CHANNEL_LABELS[channel.type].toLowerCase()))])}.
-            </span>
+            <span className="text-muted-foreground block">{categoryLabel(entry.category)}</span>
           </li>
         ))}
       </ul>

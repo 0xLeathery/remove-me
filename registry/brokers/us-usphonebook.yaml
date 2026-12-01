@@ -6,14 +6,6 @@ domains:
 category: people_search
 jurisdictions:
   - US
-channels:
-  - type: web_form
-    url: https://www.usphonebook.com/opt-out
-identifiers_needed:
-  - name
-  - phone
-expected_days: 3
-notes: "Phone directory. Find listing then opt out. Also in the seed list: difficulty easy."
 verification:
   status: unverified
   origin: Imported from the project's original seed list (January 2026). Never checked against the company's site.

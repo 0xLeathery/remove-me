@@ -4,9 +4,11 @@
  *
  * The schemas are strict on purpose. A verified broker entry must name where
  * its contact details were read (`source_url`), when (`last_verified`) and
- * how (`method`); an entry nobody has checked must say so (`unverified`,
- * with its `origin`) and is then never offered for a request. An unknown
- * field is an error, so a guessed detail cannot slip in under a new key.
+ * how (`method`). An entry nobody has checked must say so (`unverified`,
+ * with its `origin`) and is then a name to check and nothing more: it may
+ * not carry a channel, or any other detail or claim about the company
+ * (`UNCHECKED_DETAILS`). An unknown field is an error, so a guessed detail
+ * cannot slip in under a new key.
  */
 import { z } from 'zod'
 import { isIsoDate } from '@/lib/dates'
@@ -86,7 +88,28 @@ export const verificationSchema = z.discriminatedUnion('status', [
 ])
 export type Verification = z.infer<typeof verificationSchema>
 
-export const brokerSchema = z
+/**
+ * What only a verified entry may hold: the ways to reach the company, and
+ * everything the entry says the company does, needs or is called in law.
+ * Each is something read from the company's own site. On an entry nobody
+ * has checked, any of them would be an unchecked contact detail or claim
+ * sitting in the repository, so its presence is an error, even when empty.
+ */
+export const UNCHECKED_DETAILS = [
+  'channels',
+  'honours',
+  'identifiers_needed',
+  'expected_days',
+  'limits',
+  'notes',
+  'legal_name',
+] as const
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+const brokerFields = z
   .strictObject({
     slug: z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, 'Use lower-case words joined by hyphens'),
     name: text,
@@ -102,7 +125,8 @@ export const brokerSchema = z
       'property',
     ]),
     jurisdictions: z.array(text).min(1),
-    channels: z.array(channelSchema).min(1),
+    /** How the company takes requests. A verified entry lists at least one; an unverified entry has none. */
+    channels: z.array(channelSchema).default([]),
     /** The kinds of request the broker acts on. A verified entry lists at least one. */
     honours: z.array(requestKindSchema).default([]),
     /** The details the broker says it needs to find someone. Shown as a hint. */
@@ -113,10 +137,34 @@ export const brokerSchema = z
     notes: text.optional(),
     verification: verificationSchema,
   })
+  .refine((entry) => entry.verification.status !== 'verified' || entry.channels.length > 0, {
+    path: ['channels'],
+    message: 'A verified entry must list at least one way to reach the broker',
+  })
   .refine((entry) => entry.verification.status !== 'verified' || entry.honours.length > 0, {
     path: ['honours'],
     message: 'A verified entry must list at least one kind of request the broker honours',
   })
+
+/**
+ * One broker file. The file as written is looked at first, before any
+ * default is filled in, so that an unverified entry cannot carry one of
+ * `UNCHECKED_DETAILS` at all.
+ */
+export const brokerSchema = z
+  .unknown()
+  .superRefine((raw, context) => {
+    if (!isRecord(raw) || !isRecord(raw.verification) || raw.verification.status !== 'unverified') return
+    for (const key of UNCHECKED_DETAILS) {
+      if (!Object.hasOwn(raw, key)) continue
+      context.addIssue({
+        code: 'custom',
+        path: [key],
+        message: `An unverified entry may not carry \`${key}\`: nobody has checked it against the company's own site`,
+      })
+    }
+  })
+  .pipe(brokerFields)
 export type BrokerEntry = z.infer<typeof brokerSchema>
 export type VerifiedBrokerEntry = BrokerEntry & { verification: Extract<Verification, { status: 'verified' }> }
 
@@ -127,8 +175,8 @@ export function isVerified(entry: BrokerEntry): entry is VerifiedBrokerEntry {
 
 /**
  * The channels a request may be prepared for. An unverified entry offers
- * none: its email address, postal address and form link were never checked,
- * so nothing may be addressed to them.
+ * none, and its file holds none: no way to reach the company has been read
+ * from the company's own site.
  */
 export function offeredChannels(entry: BrokerEntry): Channel[] {
   return isVerified(entry) ? entry.channels : []

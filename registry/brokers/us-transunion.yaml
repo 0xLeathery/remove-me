@@ -6,15 +6,6 @@ domains:
 category: marketing
 jurisdictions:
   - US
-channels:
-  - type: web_form
-    url: https://www.transunion.com/consumer-privacy
-identifiers_needed:
-  - name
-  - email
-  - address
-expected_days: 14
-notes: "Marketing data opt-out through consumer privacy portal. Also in the seed list: confirms by email; difficulty hard; registered as a data broker in California."
 verification:
   status: unverified
   origin: Imported from the project's original seed list (January 2026). Never checked against the company's site.

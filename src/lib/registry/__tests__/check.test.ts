@@ -29,6 +29,21 @@ function entry(slug: string, domain: string, jurisdictions = 'AU'): string {
   ].join('\n')
 }
 
+/** An entry nobody has checked: which company it is, and nothing else. */
+function unverifiedEntry(slug: string, domain: string): string {
+  return [
+    `slug: ${slug}`,
+    'name: Unchecked Broker',
+    `domains: [${domain}]`,
+    'category: people_search',
+    'jurisdictions: [US]',
+    'verification:',
+    '  status: unverified',
+    '  origin: Imported from an old list. Never checked.',
+    '',
+  ].join('\n')
+}
+
 let dir: string
 
 beforeEach(() => {
@@ -103,6 +118,33 @@ describe('checkRegistry', () => {
     expect(problems).toContain('the slug a-broker is already used by a-broker.yaml')
   })
 
+  it('accepts an unverified entry that is a name to check and nothing more', () => {
+    write('us-unchecked.yaml', unverifiedEntry('us-unchecked', 'unchecked.example.test'))
+    expect(checkRegistry(dir)).toEqual({ problems: [], brokers: 1, rules: 1 })
+  })
+
+  it('reports an unverified entry that carries a contact detail or a claim nobody checked', () => {
+    const base = unverifiedEntry('us-unchecked', 'unchecked.example.test')
+    const additions: Record<string, string> = {
+      channels: 'channels:\n  - type: email\n    address: privacy@example.test\n',
+      honours: 'honours: [stop_marketing]\n',
+      identifiers_needed: 'identifiers_needed: [name, email]\n',
+      expected_days: 'expected_days: 3\n',
+      limits: 'limits:\n  - Only by post.\n',
+      notes: 'notes: Call 1-800-555-0100 during business hours.\n',
+      legal_name: 'legal_name: Unchecked Broker LLC\n',
+    }
+    for (const [key, addition] of Object.entries(additions)) {
+      write('us-unchecked.yaml', `${base}${addition}`)
+      const { problems, brokers } = checkRegistry(dir)
+      expect(brokers, key).toBe(0)
+      expect(problems, key).toHaveLength(1)
+      expect(problems[0].file, key).toBe(join(dir, 'brokers', 'us-unchecked.yaml'))
+      expect(problems[0].problem, key).toContain(key)
+      expect(problems[0].problem, key).toMatch(/unverified entry/)
+    }
+  })
+
   it('reports a missing folder', () => {
     rmSync(join(dir, 'rules'), { recursive: true })
     expect(checkRegistry(dir).problems).toEqual([{ file: join(dir, 'rules'), problem: 'the folder is missing' }])
@@ -128,5 +170,17 @@ describe('scripts/registry-check.mjs', () => {
     expect(result.status).toBe(1)
     expect(result.stderr).toContain(join(dir, 'brokers', 'b-broker.yaml'))
     expect(result.stderr).toMatch(/1 problem/)
+  })
+
+  it('fails on an unverified file that carries a channel', () => {
+    write(
+      'us-unchecked.yaml',
+      `${unverifiedEntry('us-unchecked', 'unchecked.example.test')}channels:\n  - type: web_form\n    url: https://unchecked.example.test/opt-out\n`
+    )
+    const result = run(dir)
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain(join(dir, 'brokers', 'us-unchecked.yaml'))
+    expect(result.stderr).toContain('channels')
+    expect(result.stderr).toMatch(/Registry check failed: 1 problem/)
   })
 })

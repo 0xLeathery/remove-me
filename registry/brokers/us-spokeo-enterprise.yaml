@@ -6,14 +6,6 @@ domains:
 category: people_search
 jurisdictions:
   - US
-channels:
-  - type: web_form
-    url: https://www.spokeo.com/optout
-identifiers_needed:
-  - name
-  - email
-expected_days: 5
-notes: "Business version of Spokeo. Same opt-out process. Also in the seed list: also asks for the link to your listing; confirms by email; difficulty easy."
 verification:
   status: unverified
   origin: Imported from the project's original seed list (January 2026). Never checked against the company's site.

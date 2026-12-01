@@ -6,15 +6,6 @@ domains:
 category: financial
 jurisdictions:
   - US
-channels:
-  - type: email
-    address: privacy@corelogic.com
-identifiers_needed:
-  - name
-  - email
-  - address
-expected_days: 14
-notes: "Property and financial data. Email with opt-out request. Also in the seed list: difficulty hard; registered as a data broker in California."
 verification:
   status: unverified
   origin: Imported from the project's original seed list (January 2026). Never checked against the company's site.
