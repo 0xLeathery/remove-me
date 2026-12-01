@@ -14,7 +14,7 @@ What held:
 
 | ID | Source | Where | Problem | Resolution |
 |---|---|---|---|---|
-| I1 | Reviewer D1, verifier V1 | `README.md:30-31`, `SECURITY.md:144-145` | The documents listed the Docker foreign-Host check and the Node.js 24.15.0 job as checked in CI; both jobs were new in M4 and had never run | The branch is pushed and the pull request's CI is the check. If either job fails, it is fixed or the sentence comes out before merging |
+| I1 | Reviewer D1, verifier V1 | `README.md:30-31`, `SECURITY.md:144-145` | The documents listed the Docker foreign-Host check and the Node.js 24.15.0 job as checked in CI; both jobs were new in M4 and had never run | **Resolved**: both jobs passed on their first run on pull request 7 (2026-12-02), so the sentences are now true |
 
 ## Minor, fixed directly by the owner (copy and a few lines)
 
@@ -29,6 +29,10 @@ What held:
 | Reviewer D8 | `README.md` | "There is no way to reset a passphrase" read against setting a new one with the recovery key | Reworded |
 | Verifier V4 | `SECURITY.md` | Node.js's own 400 and the framework's redirect for an address ending in `/.` carry no security headers | Stated; neither has content |
 | Verifier V8 | `README.md` | The quick start did not mention npm's warnings about development tools, or a busy port | Added to "If it does not start" |
+
+## Found by CI on pull request 7
+
+The first CI run failed one browser test on Ubuntu (`e2e/unreadable-name.spec.ts`): the server logged "database is locked" while the test changed the file from another process. The app opened the file with no busy timeout, so any other program that briefly locked it (a backup tool, a sync client) would make a request fail. Fixed directly: the app's connection waits up to five seconds (`PRAGMA busy_timeout = 5000`), and the test's own connection does the same. The second run passed all four jobs.
 
 ## Minor (batch later)
 
