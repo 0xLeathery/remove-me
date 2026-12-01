@@ -92,9 +92,10 @@ describe('saveDraftAction', () => {
     })
   })
 
-  it('refuses a body that is empty or only white space', async () => {
+  it('refuses a body that is empty, only white space, or only characters that cannot be seen', async () => {
     const before = (await getRequest(vault, letterId))?.letter.body
-    for (const body of ['', '   ', ' \r\n\t\n ']) {
+    // A zero-width space, a byte-order mark, a no-break space, and a mix.
+    for (const body of ['', '   ', ' \r\n\t\n ', '\u200B', '\uFEFF', '\u00A0', ' \u200B\n\uFEFF\u00A0\u2060\u200D ']) {
       expect(await saveDraftAction({}, wording({ body })), JSON.stringify(body)).toEqual({ error: 'The letter is empty.' })
     }
     expect((await getRequest(vault, letterId))?.letter.body).toBe(before)
@@ -116,8 +117,18 @@ describe('markSentAction', () => {
     })
   })
 
-  it('refuses a body that is only white space', async () => {
-    expect(await markSentAction({}, wording({ body: ' \n ' }))).toEqual({ error: 'The letter is empty.' })
+  it('refuses a body that is only white space or only characters that cannot be seen', async () => {
+    for (const body of [' \n ', '\u200B', '\uFEFF', '\u00A0', ' \u200B\n\uFEFF\u00A0\u2060\u200D ']) {
+      expect(await markSentAction({}, wording({ body })), JSON.stringify(body)).toEqual({ error: 'The letter is empty.' })
+    }
+    expect((await getRequest(vault, letterId))?.status).toBe('draft')
+  })
+
+  it('refuses a subject that is only characters that cannot be seen', async () => {
+    for (const subject of ['\u200B', '\uFEFF\u200B']) {
+      expect(await saveDraftAction({}, wording({ subject }))).toEqual({ error: 'The subject is empty.' })
+      expect(await markSentAction({}, wording({ subject }))).toEqual({ error: 'The subject is empty.' })
+    }
     expect((await getRequest(vault, letterId))?.status).toBe('draft')
   })
 
@@ -423,6 +434,10 @@ describe('the complaint to the organisation', () => {
       markComplaintSentAction({}, form({ id: letterId, subject: 'S', body: 'B', today: TODAY, sentDate: TODAY, ...fields }))
 
     expect((await sent({ body: ' \n ' })).error).toMatch(/empty/i)
+    expect((await sent({ body: '\u200B\uFEFF\u00A0' })).error).toMatch(/empty/i)
+    expect(
+      (await saveComplaintAction({}, form({ id: letterId, subject: 'S', body: '\u200B\uFEFF\u00A0' }))).error
+    ).toMatch(/empty/i)
     expect((await sent({ sentDate: addDays(TODAY, 3) })).error).toMatch(/future/i)
     expect((await sent({ sentDate: addDays(SENT, -1) })).error).toMatch(/before the request was/i)
     expect((await sent({ sentDate: '' })).error).toMatch(/enter the date/i)

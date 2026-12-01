@@ -574,9 +574,9 @@ describe('markSent', () => {
     expect(await markSent(vault, id, { sentDate: '2026-12-02' }, ahead)).toEqual({ ok: true })
   })
 
-  it('snapshots the wording given, and refuses a letter that is empty or only white space', async () => {
+  it('snapshots the wording given, and refuses a letter that is empty, only white space or only invisible characters', async () => {
     const id = await draft()
-    for (const body of ['', '   ', '\n\t \n']) {
+    for (const body of ['', '   ', '\n\t \n', '\u200B', '\uFEFF', '\u00A0', ' \u200B\n\uFEFF\u00A0\u2060\u200D ']) {
       expect(await markSent(vault, id, { sentDate: TODAY, subject: 'A subject', body }, clock)).toEqual({
         ok: false,
         reason: 'empty_body',

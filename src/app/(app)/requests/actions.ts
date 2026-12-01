@@ -14,6 +14,7 @@ import {
   type ComplaintSentFailure,
   type PrepareComplaintFailure,
 } from '@/lib/requests/complaint'
+import { hasVisibleText } from '@/lib/requests/letter-text'
 import { DEVICE_DATE_MESSAGE } from '@/lib/requests/messages'
 import { markSent, type Clock, type MarkSentFailure } from '@/lib/requests/prepare'
 import { updateRecipient, type UpdateRecipientResult } from '@/lib/requests/recipient'
@@ -43,7 +44,8 @@ const wordingSchema = z.object({
     .trim()
     .min(1, 'The subject is empty.')
     .max(300, 'The subject is too long.')
-    .regex(/^[^\r\n]*$/, 'The subject must be a single line.'),
+    .regex(/^[^\r\n]*$/, 'The subject must be a single line.')
+    .refine(hasVisibleText, 'The subject is empty.'),
   body: z
     .string()
     .transform((value) => value.replace(/\r\n?/g, '\n'))
@@ -51,8 +53,10 @@ const wordingSchema = z.object({
       z
         .string()
         .max(20_000, 'The letter is too long.')
-        // A letter of spaces and empty lines is as empty as one with nothing in it.
-        .refine((value) => value.trim().length > 0, 'The letter is empty.')
+        // A letter of spaces, empty lines or characters that cannot be seen
+        // (a zero-width space, a byte-order mark, a no-break space) is as
+        // empty as one with nothing in it.
+        .refine(hasVisibleText, 'The letter is empty.')
     ),
 })
 

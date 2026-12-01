@@ -34,6 +34,7 @@ import {
 import type { UnlockedVault } from '@/lib/vault'
 import { disclosedDetails } from './disclosed'
 import { dueDate } from './due'
+import { hasVisibleText } from './letter-text'
 import { requestName } from './name'
 import { checkRecipient } from './recipient'
 import { generateRef } from './ref'
@@ -319,7 +320,8 @@ export interface Clock {
  * the person, and may not be more than a year in the past.
  *
  * A letter's wording, when given, is stored as it was sent and may not be
- * empty. A web-form request has no letter: any wording given is ignored.
+ * empty (white space and invisible characters do not count as wording).
+ * A web-form request has no letter: any wording given is ignored.
  *
  * What the request discloses is sealed with it as it stands now, labels
  * and values, so the record does not follow later changes to the profile.
@@ -349,7 +351,7 @@ export async function markSent(
   }
 
   const hasLetter = request.channel !== 'web_form'
-  if (hasLetter && input.body !== undefined && input.body.trim().length === 0) {
+  if (hasLetter && input.body !== undefined && !hasVisibleText(input.body)) {
     return { ok: false, reason: 'empty_body' }
   }
 

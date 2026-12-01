@@ -379,7 +379,7 @@ describe('markComplaintSent', () => {
 
   it('stores the wording as it was sent, and refuses an empty one', async () => {
     const id = await drafted()
-    for (const body of ['', '  \n ']) {
+    for (const body of ['', '  \n ', '\u200B', '\uFEFF', '\u00A0', ' \u200B\n\uFEFF\u00A0\u2060\u200D ']) {
       expect(await markComplaintSent(vault, id, { sentDate: TODAY, subject: 'Mine', body }, clock)).toEqual({
         ok: false,
         reason: 'empty_body',

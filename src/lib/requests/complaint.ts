@@ -27,6 +27,7 @@ import {
 } from '@/lib/registry'
 import type { UnlockedVault } from '@/lib/vault'
 import { disclosedDetails } from './disclosed'
+import { hasVisibleText } from './letter-text'
 import { EVENT_TYPES, complaintOffered } from './lifecycle'
 import type { Clock } from './prepare'
 import { NOTE_MAX_LENGTH, laterDateProblem, tidyText, trackable } from './replies'
@@ -258,7 +259,7 @@ export async function markComplaintSent(
 
   const problem = laterDateProblem(input.sentDate, request.sentAt, clock)
   if (problem) return { ok: false, reason: problem === 'too_early' ? 'before_request' : problem }
-  if (input.body !== undefined && input.body.trim().length === 0) return { ok: false, reason: 'empty_body' }
+  if (input.body !== undefined && !hasVisibleText(input.body)) return { ok: false, reason: 'empty_body' }
 
   const done = await changeRequest(vault, request, {
     letter: {
