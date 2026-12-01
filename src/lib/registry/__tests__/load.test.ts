@@ -1,0 +1,148 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { RegistryError, loadRegistry } from '../load'
+
+describe('the registry shipped with the app', () => {
+  const registry = loadRegistry()
+
+  it('holds exactly the two Australian brokers', () => {
+    expect(registry.brokers.map((entry) => entry.slug)).toEqual([
+      'equifax-marketing-au',
+      'experian-au',
+    ])
+  })
+
+  // These pin the contact details to what was read from each company's own
+  // site. A change here must come with a new source check, not a guess.
+  it('gives Equifax Australia Marketing Services a postal channel only', () => {
+    const equifax = registry.brokers.find((entry) => entry.slug === 'equifax-marketing-au')
+    expect(equifax).toMatchObject({
+      name: 'Equifax Australia Marketing Services',
+      legal_name: 'Equifax Australia Marketing Services Pty Limited',
+      domains: ['equifax.com.au'],
+      jurisdictions: ['AU'],
+      honours: ['stop_marketing', 'source'],
+      verification: {
+        status: 'verified',
+        last_verified: '2026-12-01',
+        source_url: 'https://www.equifax.com.au/privacy',
+      },
+    })
+    expect(equifax?.channels).toEqual([
+      {
+        type: 'post',
+        address:
+          'Equifax Australia Marketing Services Pty Limited\nGPO Box 13294\nBRISBANE QLD 4001',
+      },
+    ])
+  })
+
+  it('gives Experian Australia its web form only', () => {
+    const experian = registry.brokers.find((entry) => entry.slug === 'experian-au')
+    expect(experian).toMatchObject({
+      name: 'Experian Australia',
+      domains: ['experian.com.au'],
+      honours: ['stop_marketing'],
+      verification: {
+        status: 'verified',
+        last_verified: '2026-12-01',
+        source_url: 'https://www.experian.com.au/data-and-marketing/consumer-opt-out',
+      },
+    })
+    expect(experian?.channels).toEqual([
+      {
+        type: 'web_form',
+        url: 'https://www.experian.com.au/data-and-marketing/consumer-opt-out',
+        form_fields: [
+          'Email (required)',
+          'Secondary Email Address',
+          'First Name',
+          'Last Name',
+          'Mobile Phone',
+          'Address',
+          'Comments',
+        ],
+      },
+    ])
+  })
+
+  it('publishes no email address for either broker', () => {
+    expect(JSON.stringify(registry.brokers)).not.toMatch(/[\w.+-]+@[\w-]+\.[\w.-]+/)
+  })
+
+  it('holds the Australian rule pack', () => {
+    expect(registry.rules).toEqual([
+      {
+        regime: 'AU',
+        request_kinds: ['stop_marketing', 'source', 'access', 'correction'],
+        response_days: 30,
+        regulator: 'Office of the Australian Information Commissioner (OAIC)',
+        templates: { stop_marketing: 'au-app7' },
+        wording_verified: false,
+        notice: 'This is not legal advice.',
+      },
+    ])
+  })
+
+  it('gives every broker a content hash that changes with its content', () => {
+    for (const entry of registry.brokers) {
+      expect(registry.hashes[entry.slug]).toMatch(/^[0-9a-f]{64}$/)
+    }
+    expect(registry.hashes['experian-au']).not.toBe(registry.hashes['equifax-marketing-au'])
+  })
+})
+
+describe('loadRegistry on a broken registry', () => {
+  let dir: string
+
+  const valid = [
+    'slug: example-broker',
+    'name: Example Broker',
+    'domains: [example.test]',
+    'category: marketing',
+    'jurisdictions: [AU]',
+    'channels:',
+    '  - type: post',
+    '    address: PO Box 1',
+    'honours: [stop_marketing]',
+    'verification:',
+    '  status: verified',
+    '  last_verified: 2026-12-01',
+    '  source_url: https://example.test/privacy',
+    '  method: Read by a person.',
+    '',
+  ].join('\n')
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'remove-me-registry-'))
+    mkdirSync(join(dir, 'brokers'))
+    mkdirSync(join(dir, 'rules'))
+  })
+
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('loads a valid entry', () => {
+    writeFileSync(join(dir, 'brokers', 'example-broker.yaml'), valid)
+    expect(loadRegistry(dir).brokers).toHaveLength(1)
+  })
+
+  it('names the file when an entry is invalid', () => {
+    writeFileSync(join(dir, 'brokers', 'example-broker.yaml'), valid.replace('https://', 'http://'))
+    expect(() => loadRegistry(dir)).toThrow(RegistryError)
+    expect(() => loadRegistry(dir)).toThrow(/example-broker\.yaml/)
+  })
+
+  it('refuses a file whose name does not match its slug', () => {
+    writeFileSync(join(dir, 'brokers', 'other-name.yaml'), valid)
+    expect(() => loadRegistry(dir)).toThrow(/other-name\.yaml/)
+  })
+
+  it('names the file when the YAML cannot be parsed', () => {
+    writeFileSync(join(dir, 'brokers', 'example-broker.yaml'), 'slug: [unclosed')
+    expect(() => loadRegistry(dir)).toThrow(/example-broker\.yaml/)
+  })
+})

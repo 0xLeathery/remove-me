@@ -1,0 +1,19 @@
+# registry/brokers/experian-au.yaml
+slug: experian-au
+name: Experian Australia
+domains: [experian.com.au]
+category: marketing
+jurisdictions: [AU]
+channels:
+  - type: web_form
+    url: https://www.experian.com.au/data-and-marketing/consumer-opt-out
+    form_fields: [Email (required), Secondary Email Address, First Name, Last Name, Mobile Phone, Address, Comments]
+honours: [stop_marketing]
+limits:
+  - This opt-out covers marketing data only. Credit reporting information cannot be removed this way.
+notes: The company's privacy policy directs opt-out requests to this online form. No privacy email address is published on its site.
+verification:
+  status: verified
+  last_verified: 2026-12-01
+  source_url: https://www.experian.com.au/data-and-marketing/consumer-opt-out
+  method: Read from the company's own site by automated fetch; awaiting a human check.

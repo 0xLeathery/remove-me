@@ -1,0 +1,22 @@
+# registry/brokers/equifax-marketing-au.yaml
+slug: equifax-marketing-au
+name: Equifax Australia Marketing Services
+legal_name: Equifax Australia Marketing Services Pty Limited
+domains: [equifax.com.au]
+category: marketing
+jurisdictions: [AU]
+channels:
+  - type: post
+    address: |
+      Equifax Australia Marketing Services Pty Limited
+      GPO Box 13294
+      BRISBANE QLD 4001
+honours: [stop_marketing, source]
+limits:
+  - This covers marketing data only. Credit reporting information cannot be removed this way.
+notes: The privacy page also lists email addresses, but they could not be read by automated fetch and are deliberately left out until a person confirms them.
+verification:
+  status: verified
+  last_verified: 2026-12-01
+  source_url: https://www.equifax.com.au/privacy
+  method: Read from the company's own site by automated fetch; awaiting a human check.

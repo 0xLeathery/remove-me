@@ -1,0 +1,9 @@
+# registry/rules/au.yaml
+regime: AU
+request_kinds: [stop_marketing, source, access, correction]
+response_days: 30
+regulator: Office of the Australian Information Commissioner (OAIC)
+templates:
+  stop_marketing: au-app7
+wording_verified: false
+notice: This is not legal advice.
