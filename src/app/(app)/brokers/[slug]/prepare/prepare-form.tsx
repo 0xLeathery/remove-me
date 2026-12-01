@@ -136,6 +136,8 @@ export function PrepareForm({
               </div>
             ) : (
               <>
+                {/* One channel in the list means the broker's entry gives one way only:
+                    every channel of an entry is offered for every kind it honours. */}
                 <input type="hidden" name="channel" value={channel} />
                 <p className="text-sm">{CHANNEL_CHOICES[channel]}. This broker takes this request no other way.</p>
               </>
@@ -207,9 +209,11 @@ export function PrepareForm({
           {asksForCorrection && (
             <div className="space-y-2">
               <Label htmlFor="correction">What is wrong, and what it should say</Label>
-              <p id="correction-hint" className="text-muted-foreground text-sm">
-                This goes into the letter as you write it. Give only what the broker needs to make
-                the correction.
+              <p id="correction-hint" data-testid="correction-hint" className="text-muted-foreground text-sm">
+                {channel === 'web_form'
+                  ? 'The next screen shows this for you to copy into the broker’s form.'
+                  : 'This goes into the letter as you write it.'}{' '}
+                Give only what the broker needs to make the correction.
               </p>
               <textarea
                 id="correction"

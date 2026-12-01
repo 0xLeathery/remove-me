@@ -11,7 +11,8 @@ import {
 import { getContactMailbox, listProfileDetails, type ProfileDetails } from '@/lib/db/repositories/identifiers'
 import { createProfile, type Profile } from '@/lib/db/repositories/profiles'
 import { getRequest, listRequestSummaries } from '@/lib/db/repositories/requests'
-import { getBroker, getRulePack } from '@/lib/registry'
+import { getBroker, getRulePack, isVerified } from '@/lib/registry'
+import { loadRegistry } from '@/lib/registry/load'
 import { FIXTURE_BROKER, useFixtureRegistry, type FixtureRegistry } from '@/test-support/registry'
 import { markSent, prepareRequest, requestOptions, type PrepareInput } from '../prepare'
 import { REF_PATTERN } from '../ref'
@@ -72,16 +73,73 @@ describe('requestOptions', () => {
     ])
   })
 
-  it('offers a web form only for stopping marketing, beside the letter channels', () => {
+  it('offers a broker\'s web form for every kind it honours, beside the letter channels', () => {
     expect(requestOptions(getBroker(FIXTURE_BROKER.slug)!, rules())).toEqual([
       { kind: 'stop_marketing', legalBasis: 'APP 7', channels: ['email', 'post', 'web_form'] },
-      { kind: 'access', legalBasis: 'APP 12', channels: ['email', 'post'] },
-      { kind: 'correction', legalBasis: 'APP 13', channels: ['email', 'post'] },
+      { kind: 'access', legalBasis: 'APP 12', channels: ['email', 'post', 'web_form'] },
+      { kind: 'correction', legalBasis: 'APP 13', channels: ['email', 'post', 'web_form'] },
+    ])
+  })
+
+  it('offers LiveRamp, whose only channel is a form, all three kinds it honours through that form', () => {
+    expect(requestOptions(getBroker('liveramp-au')!, rules())).toEqual([
+      { kind: 'stop_marketing', legalBasis: 'APP 7', channels: ['web_form'] },
+      { kind: 'access', legalBasis: 'APP 12', channels: ['web_form'] },
+      { kind: 'correction', legalBasis: 'APP 13', channels: ['web_form'] },
+    ])
+  })
+
+  it('offers Acxiom access through its form as well as by post', () => {
+    expect(requestOptions(getBroker('acxiom-au')!, rules())).toEqual([
+      { kind: 'stop_marketing', legalBasis: 'APP 7', channels: ['post', 'web_form'] },
+      { kind: 'access', legalBasis: 'APP 12', channels: ['post', 'web_form'] },
+    ])
+  })
+
+  it('offers a web form only for a kind the broker honours and the rule pack has a letter for', () => {
+    const broker = getBroker(FIXTURE_BROKER.slug)!
+    const withoutAccessLetter = { ...rules(), templates: { stop_marketing: 'au-app7', correction: 'au-app13' } }
+    expect(requestOptions(broker, withoutAccessLetter).map((option) => option.kind)).toEqual([
+      'stop_marketing',
+      'correction',
+    ])
+    const honoursOne = { ...broker, honours: ['access' as const] }
+    expect(requestOptions(honoursOne, rules())).toEqual([
+      { kind: 'access', legalBasis: 'APP 12', channels: ['email', 'post', 'web_form'] },
     ])
   })
 
   it('offers nothing for an entry nobody has checked', () => {
     expect(requestOptions(getBroker('us-epsilon')!, rules())).toEqual([])
+  })
+})
+
+// The Brokers page lists every kind in an entry's `honours` under "What you
+// can ask for". Each of them must be something the app can then prepare.
+describe('every kind a shipped entry is listed as honouring', () => {
+  const shipped = loadRegistry()
+  const rules = shipped.rules.find((pack) => pack.regime === 'AU')!
+  const verified = shipped.brokers.filter(isVerified)
+
+  it('covers the thirteen verified entries', () => {
+    expect(verified).toHaveLength(13)
+  })
+
+  it.each(verified.map((entry) => [entry.slug, entry] as const))('%s: can be prepared by at least one channel', (_slug, entry) => {
+    const options = requestOptions(entry, rules)
+    const channelTypes = [...new Set(entry.channels.map((channel) => channel.type))].sort()
+    expect(entry.honours.length).toBeGreaterThan(0)
+
+    for (const kind of entry.honours) {
+      // `source` has no request of its own: the stop-marketing request asks for the source too.
+      const option = options.find((candidate) => candidate.kind === (kind === 'source' ? 'stop_marketing' : kind))
+      expect(option, `${entry.slug} ${kind}`).toBeDefined()
+      expect(option!.channels.length, `${entry.slug} ${kind}`).toBeGreaterThan(0)
+      // Every channel the entry gives takes every kind it honours.
+      expect([...option!.channels].sort(), `${entry.slug} ${kind}`).toEqual(channelTypes)
+    }
+    // And nothing is offered that the entry does not list.
+    for (const option of options) expect(entry.honours, `${entry.slug} ${option.kind}`).toContain(option.kind)
   })
 })
 
@@ -305,13 +363,82 @@ describe('prepareRequest', () => {
     })
   })
 
-  it('offers a web form only for stopping marketing', async () => {
+  it('prepares an access request through a broker\'s web form, with no letter', async () => {
+    const { details } = await fullProfile()
+    const { request } = await prepared({ brokerSlug: 'liveramp-au', kind: 'access', channel: undefined })
+    expect(request).toMatchObject({
+      brokerSlug: 'liveramp-au',
+      kind: 'access',
+      legalBasis: 'APP 12',
+      channel: 'web_form',
+      status: 'draft',
+      templateId: 'web-form',
+      templateVersion: 1,
+    })
+    expect(request.letter).toEqual({
+      recipient: {
+        name: 'LiveRamp Australia',
+        formUrl: 'https://submit-irm.trustarc.com/services/validation/5cd95301-1855-4698-8929-3b7e5e14750b',
+      },
+      subject: '',
+      body: '',
+      identifierIds: [details.emails[0].id],
+      responseDays: 30,
+    })
+  })
+
+  it('offers the web form beside the letter channels for every kind, and asks which', async () => {
     await createProfile(vault, MINIMAL_PROFILE)
-    expect(
-      await prepareRequest(vault, input({ brokerSlug: FIXTURE_BROKER.slug, kind: 'access', channel: 'web_form' }))
-    ).toEqual({ ok: false, reason: 'channel_not_offered' })
-    const { request } = await prepared({ brokerSlug: FIXTURE_BROKER.slug, channel: 'web_form' })
+    for (const kind of ['stop_marketing', 'access'] as const) {
+      expect(
+        await prepareRequest(vault, input({ brokerSlug: 'acxiom-au', kind, channel: undefined })),
+        kind
+      ).toEqual({ ok: false, reason: 'channel_required' })
+    }
+    const { request } = await prepared({ brokerSlug: 'acxiom-au', kind: 'access', channel: 'web_form' })
+    expect(request).toMatchObject({ kind: 'access', legalBasis: 'APP 12', channel: 'web_form' })
+    expect(request.letter.recipient.formUrl).toMatch(/^https:\/\/enterpriseot-privacy\.my\.onetrust\.com\/webform\//)
+    const byPost = await prepared({ brokerSlug: 'acxiom-au', kind: 'stop_marketing', channel: 'post' })
+    expect(byPost.request).toMatchObject({ kind: 'stop_marketing', channel: 'post', templateId: 'au-app7' })
+  })
+
+  it('keeps the correction text with a web-form correction, sealed, for the person to copy into the form', async () => {
+    await createProfile(vault, MINIMAL_PROFILE)
+    const { request } = await prepared({
+      brokerSlug: 'liveramp-au',
+      kind: 'correction',
+      channel: 'web_form',
+      correction: `  ${CORRECTION}\r\n`,
+    })
+    expect(request).toMatchObject({ kind: 'correction', legalBasis: 'APP 13', channel: 'web_form', templateId: 'web-form' })
+    expect(request.letter).toMatchObject({ subject: '', body: '', correction: CORRECTION })
+    expect(request.letter.templateBody).toBeUndefined()
+
+    // Only inside the sealed column.
+    const row = getDb().get<Record<string, unknown>>('SELECT * FROM requests WHERE id = ?', request.id)
+    expect(JSON.stringify(row)).not.toContain('street number')
+  })
+
+  it('needs the correction text for a correction through a web form too', async () => {
+    await createProfile(vault, MINIMAL_PROFILE)
+    const correction = (text: string | undefined) =>
+      prepareRequest(vault, input({ brokerSlug: 'liveramp-au', kind: 'correction', channel: 'web_form', correction: text }))
+    expect(await correction(undefined)).toEqual({ ok: false, reason: 'correction_required' })
+    expect(await correction(' \n\t ')).toEqual({ ok: false, reason: 'correction_required' })
+    expect(await correction('x'.repeat(4001))).toEqual({ ok: false, reason: 'correction_too_long' })
+    expect(listRequestSummaries()).toHaveLength(0)
+  })
+
+  it('keeps no correction text with a request that is not a correction', async () => {
+    await createProfile(vault, MINIMAL_PROFILE)
+    const { request } = await prepared({
+      brokerSlug: FIXTURE_BROKER.slug,
+      kind: 'access',
+      channel: 'web_form',
+      correction: CORRECTION,
+    })
     expect(request.letter.recipient).toEqual({ name: FIXTURE_BROKER.name, formUrl: FIXTURE_BROKER.formUrl })
+    expect(request.letter).not.toHaveProperty('correction')
   })
 
   it('reopens the open draft for the same broker and kind instead of making another', async () => {

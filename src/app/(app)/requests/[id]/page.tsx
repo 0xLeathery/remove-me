@@ -11,10 +11,12 @@ import {
   regimeOf,
   webFormChannel,
   type FormFieldValue,
+  type RulePack,
 } from '@/lib/registry'
 import { disclosedDetails, formFieldValues, type Disclosed } from '@/lib/requests/disclosed'
 import { isOverdue } from '@/lib/requests/due'
-import { STATUS_LABELS, channelLabel, kindLabel } from '@/lib/requests/labels'
+import { STATUS_LABELS, channelLabel, kindAsks, kindLabel } from '@/lib/requests/labels'
+import { requestOptions } from '@/lib/requests/prepare'
 import { wordingChanged, wordingChecked } from '@/lib/requests/wording'
 import { requireUnlocked } from '@/lib/vault'
 import { DiscardDraft } from './discard-draft'
@@ -45,16 +47,24 @@ function WebFormSection({
   request,
   disclosed,
   country,
+  rules,
   today,
 }: {
   request: RequestRecord
   disclosed: Disclosed
   /** The country whose forms these are, for writing a phone number the local way. */
   country: string
+  /** The rule pack of the person's regime, to see how else this request could go. */
+  rules: RulePack | null
   today: string
 }) {
   const broker = getBroker(request.brokerSlug)
   const form = broker ? webFormChannel(broker) : null
+  // Whether the form is the broker's only channel for this kind of request.
+  const channels =
+    broker && rules ? requestOptions(broker, rules).find((option) => option.kind === request.kind)?.channels : undefined
+  const onlyChannel = channels?.length === 1 && channels[0] === 'web_form'
+  const correction = request.kind === 'correction' ? request.letter.correction : undefined
   const recorded = request.letter.recipient.formUrl
   const formUrl = form?.url ?? (recorded?.startsWith('https://') ? recorded : null)
   const name = broker?.name ?? brokerName(request.brokerSlug) ?? request.brokerSlug
@@ -74,6 +84,14 @@ function WebFormSection({
               {formUrl}
             </a>
           </p>
+        )}
+        {correction && (
+          <div>
+            <p>The correction you prepared to copy into it:</p>
+            <p data-testid="correction-text" className="mt-1 rounded-lg border p-3 break-words whitespace-pre-wrap">
+              {correction}
+            </p>
+          </div>
         )}
       </div>
     )
@@ -111,6 +129,9 @@ function WebFormSection({
     <WebFormGuide
       id={request.id}
       brokerName={name}
+      onlyChannel={onlyChannel}
+      asks={kindAsks(request.kind)}
+      correction={correction}
       formUrl={formUrl}
       fields={fields}
       details={details}
@@ -213,7 +234,7 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
       </div>
 
       {request.channel === 'web_form' ? (
-        <WebFormSection request={request} disclosed={disclosed} country={regime ?? ''} today={today} />
+        <WebFormSection request={request} disclosed={disclosed} country={regime ?? ''} rules={rules} today={today} />
       ) : (
         <>
           {request.letter.recipient.email && (

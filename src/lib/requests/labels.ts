@@ -57,6 +57,22 @@ export const KIND_CHOICES: Record<'stop_marketing' | 'access' | 'correction', { 
   },
 }
 
+/**
+ * What each kind of request asks for, in the words a person would use on a
+ * broker's own web form, which words its options its own way: "This
+ * request is for: access to my information".
+ */
+export const KIND_ASKS: Record<'stop_marketing' | 'access' | 'correction', string> = {
+  stop_marketing: 'stop using my details for marketing',
+  access: 'access to my information',
+  correction: 'a correction',
+}
+
+/** `KIND_ASKS` for a stored kind, or `null` for a kind the app has no such words for. */
+export function kindAsks(kind: string): string | null {
+  return Object.hasOwn(KIND_ASKS, kind) ? KIND_ASKS[kind as keyof typeof KIND_ASKS] : null
+}
+
 /** A channel as a choice of how a request will go. */
 export const CHANNEL_CHOICES: Record<Channel['type'], string> = {
   email: 'By email, from your own mailbox',
@@ -84,6 +100,11 @@ export const CATEGORY_LABELS: Record<string, string> = {
 
 export function categoryLabel(category: string): string {
   return Object.hasOwn(CATEGORY_LABELS, category) ? CATEGORY_LABELS[category] : category
+}
+
+/** `a phone number`, `an address`. For the lower-case English nouns used on these pages. */
+export function withArticle(thing: string): string {
+  return `${/^[aeiou]/i.test(thing) ? 'an' : 'a'} ${thing}`
 }
 
 /** `a`, `a and b`, `a, b and c`. */

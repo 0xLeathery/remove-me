@@ -4,6 +4,7 @@ import { useActionState, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { withArticle } from '@/lib/requests/labels'
 import { useHydrated } from '@/lib/use-hydrated'
 import { useToday } from '@/lib/use-today'
 import { markSubmittedAction, type LetterState } from '../actions'
@@ -31,6 +32,16 @@ export interface GuideDetail {
 interface WebFormGuideProps {
   id: string
   brokerName: string
+  /**
+   * True when the web form is the only way the broker's entry gives for
+   * this kind of request. False when the person chose it over a letter, or
+   * when the registry no longer says.
+   */
+  onlyChannel: boolean
+  /** What the request asks for, in plain words: "access to my information". `null` for a kind with no such words. */
+  asks: string | null
+  /** For a correction: what the person said is wrong and what it should say. */
+  correction?: string
   /** The broker's form. `null` when the registry no longer has it. */
   formUrl: string | null
   /** The form's fields in the form's order, or `null` when they have not been recorded. */
@@ -43,11 +54,22 @@ interface WebFormGuideProps {
 const initialState: LetterState = {}
 
 /**
- * A broker's own web form, done by the person: the link, their details
- * beside each field to copy across, and a place to record the day they
- * submitted it. This app opens nothing and submits nothing.
+ * A broker's own web form, done by the person: the link, what the request
+ * asks for (with their correction text to copy, for a correction), their
+ * details beside each field to copy across, and a place to record the day
+ * they submitted it. This app opens nothing and submits nothing.
  */
-export function WebFormGuide({ id, brokerName, formUrl, fields, details, serverToday }: WebFormGuideProps) {
+export function WebFormGuide({
+  id,
+  brokerName,
+  onlyChannel,
+  asks,
+  correction,
+  formUrl,
+  fields,
+  details,
+  serverToday,
+}: WebFormGuideProps) {
   const [state, formAction, pending] = useActionState(markSubmittedAction, initialState)
   const today = useToday(serverToday)
   const [pickedDate, setPickedDate] = useState<string | null>(null)
@@ -56,9 +78,12 @@ export function WebFormGuide({ id, brokerName, formUrl, fields, details, serverT
   return (
     <div className="mt-6 max-w-2xl space-y-6">
       <p role="note" data-testid="no-submit-notice" className="rounded-lg border p-4 text-sm">
-        <strong>This app does not submit anything.</strong> {brokerName} takes this request only
-        through its own web form. Open the form yourself, copy your details across, and submit it
-        there. Then record the date below so the reply can be tracked.
+        <strong>This app does not submit anything.</strong>{' '}
+        {onlyChannel
+          ? `${brokerName} takes this request only through its own web form.`
+          : `This request goes through ${brokerName}’s own web form.`}{' '}
+        Open the form yourself, copy your details across, and submit it there. Then record the
+        date below so the reply can be tracked.
       </p>
 
       <div className="text-sm">
@@ -81,8 +106,35 @@ export function WebFormGuide({ id, brokerName, formUrl, fields, details, serverT
         )}
       </div>
 
+      {asks && (
+        <div className="text-sm">
+          <h2 className="text-muted-foreground text-xs tracking-wide uppercase">2. Say what you are asking for</h2>
+          <p className="mt-1">
+            This request is for: <strong data-testid="form-asks">{asks}</strong>. Where the form
+            asks what your request is about, choose or write that. The form may word it differently.
+          </p>
+          {correction && (
+            <div data-testid="form-correction" className="mt-3 rounded-lg border p-3">
+              <p className="font-medium">Your correction</p>
+              <p className="text-muted-foreground mt-1">
+                What you said is wrong and what it should say. Copy it into the form where it asks
+                for the details of your request.
+              </p>
+              <p data-testid="correction-text" className="mt-2 break-words whitespace-pre-wrap">
+                {correction}
+              </p>
+              <p className="mt-2">
+                <CopyValueButton value={correction} what="your correction" />
+              </p>
+            </div>
+          )}
+        </div>
+      )}
+
       <div className="text-sm">
-        <h2 className="text-muted-foreground text-xs tracking-wide uppercase">2. Copy your details into it</h2>
+        <h2 className="text-muted-foreground text-xs tracking-wide uppercase">
+          {asks ? '3' : '2'}. Copy your details into it
+        </h2>
         {fields ? (
           <ol data-testid="form-fields" className="mt-2 space-y-3">
             {fields.map((field, index) => (
@@ -97,7 +149,7 @@ export function WebFormGuide({ id, brokerName, formUrl, fields, details, serverT
                   </p>
                 ) : field.values.length === 0 ? (
                   <p className="text-muted-foreground mt-1">
-                    You did not choose a {field.takes} for this request.
+                    You did not choose {withArticle(field.takes)} for this request.
                     {field.required
                       ? ' Type it into the form yourself, or discard this draft and prepare the request again with one ticked.'
                       : ' Leave it empty unless you want the broker to have it.'}
@@ -152,7 +204,7 @@ export function WebFormGuide({ id, brokerName, formUrl, fields, details, serverT
         <input type="hidden" name="id" value={id} />
         <input type="hidden" name="today" value={today} />
         <fieldset className="rounded-xl border p-6">
-          <legend className="px-2 text-sm font-semibold">3. After you have submitted it</legend>
+          <legend className="px-2 text-sm font-semibold">{asks ? '4' : '3'}. After you have submitted it</legend>
           <p className="text-muted-foreground text-sm">
             Record the date you submitted the form. The reply is then due after the usual time,
             and the dashboard shows when it is late.

@@ -47,9 +47,6 @@ export type OfferedKind = (typeof OFFERED_KINDS)[number]
 export const REQUEST_CHANNELS = ['email', 'post', 'web_form'] as const
 export type RequestChannel = (typeof REQUEST_CHANNELS)[number]
 
-/** The kind a broker's own web form is used for. */
-const WEB_FORM_KIND: OfferedKind = 'stop_marketing'
-
 /** Stored as the template of a request that has no letter. */
 export const WEB_FORM_TEMPLATE = { id: 'web-form', version: 1 } as const
 
@@ -72,6 +69,10 @@ function isOfferedKind(kind: string): kind is OfferedKind {
  * What can be prepared for a broker under a rule pack: each kind the broker
  * honours that the app has a letter for, with the channels it can go by.
  * Empty for an entry nobody has checked.
+ *
+ * Every channel of the entry takes every kind the entry honours: a letter
+ * by email or post, and the broker's own web form where it has one. So each
+ * kind the Brokers page lists can be prepared by at least one channel.
  */
 export function requestOptions(broker: BrokerEntry, rules: RulePack): KindOption[] {
   if (!isVerified(broker)) return []
@@ -87,7 +88,7 @@ export function requestOptions(broker: BrokerEntry, rules: RulePack): KindOption
     if (!template) continue
 
     const channels: RequestChannel[] = [...letters]
-    if (hasForm && kind === WEB_FORM_KIND) channels.push('web_form')
+    if (hasForm) channels.push('web_form')
     if (channels.length > 0) options.push({ kind, legalBasis: template.legalBasis, channels })
   }
   return options
@@ -105,7 +106,10 @@ export interface PrepareInput {
    * ignored.
    */
   identifierIds?: readonly string[]
-  /** For a correction: what is wrong and what it should say. */
+  /**
+   * For a correction: what is wrong and what it should say. It goes into
+   * the letter, or, for a web form, is kept for the person to copy across.
+   */
   correction?: string
   /** The date to put on the letter, as `YYYY-MM-DD`: the person's own "today". */
   today: string
@@ -217,7 +221,7 @@ export async function prepareRequest(vault: UnlockedVault, input: PrepareInput):
   }
 
   const correction = (input.correction ?? '').replace(/\r\n?/g, '\n').trim()
-  if (kind === 'correction' && channelType !== 'web_form') {
+  if (kind === 'correction') {
     if (correction.length === 0) return { ok: false, reason: 'correction_required' }
     if (correction.length > CORRECTION_MAX_LENGTH) return { ok: false, reason: 'correction_too_long' }
   }
@@ -233,6 +237,7 @@ export async function prepareRequest(vault: UnlockedVault, input: PrepareInput):
       recipient: { name: broker.name, formUrl: form.url },
       subject: '',
       body: '',
+      ...(kind === 'correction' ? { correction } : {}),
       identifierIds,
       responseDays: rules.response_days,
     }

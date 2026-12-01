@@ -32,7 +32,8 @@ export type RequestStatus = (typeof REQUEST_STATUSES)[number]
  * The sealed part of a request: a snapshot of what was (or will be) sent.
  *
  * A web-form request has no letter: `subject` and `body` are empty, and
- * `recipient.formUrl` is the form the person fills in themselves.
+ * `recipient.formUrl` is the form the person fills in themselves. For a
+ * correction it keeps `correction`, the text the person copies into the form.
  */
 export interface RequestLetter {
   recipient: {
@@ -52,6 +53,11 @@ export interface RequestLetter {
    * recorded, and on web-form requests.
    */
   templateBody?: string
+  /**
+   * A correction made through a web form: what is wrong and what it should
+   * say, in the person's words. Absent on a letter, whose body holds it.
+   */
+  correction?: string
   /**
    * IDs of the `identifiers` rows whose values the request discloses. The
    * name is always disclosed too; it is on the profile row and has no ID.

@@ -39,6 +39,9 @@ const EQUIFAX_LEGAL = 'Equifax Australia Marketing Services Pty Limited'
 const EQUIFAX_EMAIL = 'customercomplaintsAU@equifax.com'
 const EXPERIAN = 'Experian Australia'
 const EXPERIAN_FORM = 'https://www.experian.com.au/data-and-marketing/consumer-opt-out'
+const LIVERAMP = 'LiveRamp Australia'
+const LIVERAMP_FORM = 'https://submit-irm.trustarc.com/services/validation/5cd95301-1855-4698-8929-3b7e5e14750b'
+const ACXIOM = 'Acxiom Australia'
 const FULL_NAME = `${PERSONA.firstName} ${PERSONA.lastName}`
 const ADDRESS_LINE = '12 Banksia Street, Paddington QLD 4064, Australia'
 const MOBILE_INTERNATIONAL = '+61 491 570 156'
@@ -55,6 +58,24 @@ const CATEGORIES = [
   'Business contact data',
   'Property data',
 ]
+
+/** A kind as the Brokers page lists it, and the choice on the prepare form that asks for it. */
+const KIND_CHOICE: Record<string, RegExp> = {
+  'Stop direct marketing': /^Stop direct marketing and name the source \(APP 7\)/,
+  // No request of its own: the stop-marketing request asks for the source too.
+  'Name the source of your information': /^Stop direct marketing and name the source \(APP 7\)/,
+  'Give access to your information': /^Give access to your information \(APP 12\)/,
+  'Correct your information': /^Correct your information \(APP 13\)/,
+}
+
+/** A channel as the Brokers page names it, and as the prepare form offers it. */
+const CHANNEL_CHOICE: Record<string, string> = {
+  Email: 'By email, from your own mailbox',
+  Post: 'By post',
+  'Web form': 'Through the broker’s own web form',
+}
+
+const ONLY_WAY = 'This broker takes this request no other way.'
 
 /** A local calendar date `offset` days from today. */
 function day(offset: number): Date {
@@ -314,6 +335,67 @@ test.describe('with the registry as shipped', () => {
         'Control "Show unverified entries (59)": closed at first; opened, it lists 59 entries, each with a name, (US), a site and a category and nothing else.',
         'Inside the unverified list: 0 links, 0 buttons, 0 inputs, no email address, no web address, no phone number, no channel named.',
         '/brokers/us-spokeo/prepare and /brokers/us-epsilon/prepare answer 404; no request row exists.',
+        '',
+      ].join('\n')
+    )
+  })
+
+  test('I3: every kind the Brokers page lists for a broker can be prepared, by every channel the page gives for it', async () => {
+    await page.goto('/brokers')
+    const section = (article: import('@playwright/test').Locator, title: string) =>
+      article.locator('dt', { hasText: title }).locator('xpath=following-sibling::dd[1]')
+
+    const listed: Array<{ name: string; kinds: string[]; channels: string[]; href: string }> = []
+    for (const article of await page.getByRole('article').all()) {
+      const name = (await article.getByRole('heading').innerText()).trim()
+      listed.push({
+        name,
+        kinds: await section(article, 'What you can ask for').getByRole('listitem').allInnerTexts(),
+        channels: await section(article, 'How to reach it').locator('p.font-medium').allInnerTexts(),
+        href: (await article.getByRole('link', { name: `Prepare request for ${name}` }).getAttribute('href')) ?? '',
+      })
+    }
+    expect(listed).toHaveLength(VERIFIED_BROKERS)
+
+    const lines: string[] = []
+    for (const broker of listed) {
+      expect(broker.kinds.length, broker.name).toBeGreaterThan(0)
+      expect(broker.channels.length, broker.name).toBeGreaterThan(0)
+      const expected = [...new Set(broker.channels.map((channel) => CHANNEL_CHOICE[channel.trim()]))].sort()
+
+      await page.goto(broker.href)
+      await expect(page.getByRole('button', { name: 'Prepare request' })).toBeEnabled()
+      const how = page.getByRole('group', { name: 'How it will go' })
+
+      for (const kind of broker.kinds.map((text) => text.trim())) {
+        const choice = page.getByRole('radio', { name: KIND_CHOICE[kind] })
+        await expect(choice, `${broker.name}: ${kind}`).toHaveCount(1)
+        await choice.check()
+
+        // One channel is stated; several are a choice. Either way: exactly the channels the Brokers page gives.
+        const offered =
+          (await how.getByRole('radio').count()) > 0
+            ? (await how.locator('label').allInnerTexts()).map((text) => text.trim())
+            : [(await how.locator('p').first().innerText()).replace(` ${ONLY_WAY}`, '').replace(/\.$/, '').trim()]
+        expect([...offered].sort(), `${broker.name}: ${kind}`).toEqual(expected)
+        // "No other way" is said only when there is no other way.
+        await expect(how.getByText(ONLY_WAY), `${broker.name}: ${kind}`).toHaveCount(expected.length === 1 ? 1 : 0)
+        lines.push(`${broker.name} | ${kind} | ${offered.join('; ')}${expected.length === 1 ? ' (stated as the only way)' : ''}`)
+      }
+      // Nothing is offered that the page does not list.
+      const choices = await page.getByRole('group', { name: 'What to ask for' }).getByRole('radio').count()
+      expect(choices, broker.name).toBe(new Set(broker.kinds.map((kind) => String(KIND_CHOICE[kind.trim()]))).size)
+    }
+
+    expect(query(session.dbFile(), 'SELECT id FROM requests')).toHaveLength(0)
+    writeFileSync(
+      fixEvidence('I3-every-listed-kind-can-be-prepared.log'),
+      [
+        `Read from /brokers and from each broker's prepare form (${listed.length} verified brokers).`,
+        'Broker | kind listed under "What you can ask for" | channels the prepare form offers for it',
+        ...lines,
+        '',
+        'For every broker the channels offered for each kind equal the channels under "How to reach it".',
         '',
       ].join('\n')
     )
@@ -584,6 +666,13 @@ test.describe('with the registry as shipped', () => {
     await expect(page.getByRole('button', { name: 'Copy letter' })).toHaveCount(0)
     await expect(page.getByTestId('wording-notice')).toHaveCount(0)
 
+    // Experian's entry gives the form and nothing else, and the page says what the request is for.
+    await expect(page.getByTestId('no-submit-notice')).toContainText(
+      `${EXPERIAN} takes this request only through its own web form.`
+    )
+    await expect(page.getByTestId('form-asks')).toHaveText('stop using my details for marketing')
+    await expect(page.getByTestId('form-correction')).toHaveCount(0)
+
     // The broker's form: a link for the person to open, never opened here.
     const link = page.getByTestId('form-link')
     await expect(link).toHaveAttribute('href', EXPERIAN_FORM)
@@ -673,6 +762,145 @@ test.describe('with the registry as shipped', () => {
     )
   })
 
+  test('I3: a form-only broker takes a correction and an access request through its form, with the correction text to copy', async () => {
+    const correction = 'You list my year of arrival as 2011.\nIt should say 2012.'
+
+    await openPrepareForm(page, LIVERAMP)
+    // All three kinds its entry lists, each through the form, its only channel.
+    await expect(page.getByRole('group', { name: 'What to ask for' }).getByRole('radio')).toHaveCount(3)
+    await page.getByRole('radio', { name: KIND_CHOICE['Correct your information'] }).check()
+    await expect(page.getByText(`${CHANNEL_CHOICE['Web form']}. ${ONLY_WAY}`)).toBeVisible()
+    await expect(page.getByText('No letter is written for a web form.')).toBeVisible()
+    await expect(page.getByTestId('correction-hint')).toContainText('for you to copy into the broker’s form')
+
+    // A correction needs its text, whichever way it goes.
+    await page.getByRole('button', { name: 'Prepare request' }).click()
+    await expect(page.getByRole('alert').filter({ hasText: 'Say what is wrong and what it should say.' })).toBeVisible()
+    await page.getByLabel('What is wrong, and what it should say').fill(correction)
+    await page.screenshot({ path: fixEvidence('I3-a-liveramp-correction-prepare-form.png'), fullPage: true })
+    await page.getByRole('button', { name: 'Prepare request' }).click()
+
+    await expect(page).toHaveURL(REQUEST_URL)
+    await expect(page.getByRole('heading', { name: `Request to ${LIVERAMP}`, exact: true })).toBeVisible()
+    const url = page.url()
+    const ref = (await page.getByTestId('request-ref').innerText()).trim()
+    await draftReady(page)
+
+    // Nothing is submitted and no letter is written; the form is the broker's only channel.
+    await expect(page.getByTestId('no-submit-notice')).toContainText('This app does not submit anything.')
+    await expect(page.getByTestId('no-submit-notice')).toContainText(
+      `${LIVERAMP} takes this request only through its own web form.`
+    )
+    await expect(page.getByLabel('Letter')).toHaveCount(0)
+    await expect(page.getByTestId('form-link')).toHaveAttribute('href', LIVERAMP_FORM)
+    await expect(page.getByTestId('form-link')).toHaveAttribute('rel', 'noreferrer noopener')
+    await expect(page.getByTestId('fields-not-recorded')).toBeVisible()
+
+    // What is being asked, in plain words, and the correction text with a Copy button.
+    await expect(page.getByTestId('form-asks')).toHaveText('a correction')
+    expect(await page.getByTestId('correction-text').innerText()).toBe(correction)
+    await page.evaluate(() => navigator.clipboard.writeText('not the correction'))
+    await page.getByTestId('form-correction').getByRole('button', { name: 'Copy your correction' }).click()
+    await expect(page.getByTestId('form-correction').getByRole('status')).toHaveText('Copied.')
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(correction)
+    expect(await page.getByRole('main').innerText()).not.toMatch(/delet|eras/i)
+    await page.screenshot({ path: fixEvidence('I3-b-liveramp-correction-guided-form.png'), fullPage: true })
+
+    expect(
+      query(session.dbFile(), `SELECT kind, legal_basis, channel, status, template_id FROM requests WHERE ref_token = '${ref}'`)
+    ).toEqual([{ kind: 'correction', legal_basis: 'APP 13', channel: 'web_form', status: 'draft', template_id: 'web-form' }])
+    // The correction text is sealed with the request: not readable in the file.
+    const bytes = readFileSync(session.dbFile())
+    for (const secret of ['year of arrival', 'It should say 2012']) expect(bytes.includes(secret), secret).toBe(false)
+
+    // Recorded as submitted, the request keeps the text that was prepared.
+    await page.getByRole('button', { name: 'I’ve submitted it' }).click()
+    await expect(page).toHaveURL(/\/dashboard$/)
+    await expect(row(page, ref).getByTestId('request-state')).toHaveText('Sent')
+    await page.goto(url)
+    await expect(page.getByTestId('submitted-note')).toContainText('This app did not submit it')
+    expect(await page.getByTestId('correction-text').innerText()).toBe(correction)
+    await expect(page.getByRole('button', { name: 'I’ve submitted it' })).toHaveCount(0)
+
+    // An access request through the same form: named as such, with no correction box.
+    await prepareRequest(page, LIVERAMP, { kind: KIND_CHOICE['Give access to your information'] })
+    await draftReady(page)
+    const accessRef = (await page.getByTestId('request-ref').innerText()).trim()
+    await expect(page.getByTestId('form-asks')).toHaveText('access to my information')
+    await expect(page.getByTestId('form-correction')).toHaveCount(0)
+    await expect(page.getByTestId('form-link')).toHaveAttribute('href', LIVERAMP_FORM)
+    expect(await page.getByRole('main').innerText()).not.toMatch(/delet|eras/i)
+    await page.screenshot({ path: fixEvidence('I3-c-liveramp-access-guided-form.png'), fullPage: true })
+    expect(
+      query(session.dbFile(), `SELECT kind, legal_basis, channel FROM requests WHERE ref_token = '${accessRef}'`)
+    ).toEqual([{ kind: 'access', legal_basis: 'APP 12', channel: 'web_form' }])
+
+    writeFileSync(
+      fixEvidence('I3-liveramp-web-form.log'),
+      [
+        `${LIVERAMP} (its entry gives a web form only, and honours stop-marketing, access and correction).`,
+        `Prepare form: 3 kinds offered; for a correction: "${CHANNEL_CHOICE['Web form']}. ${ONLY_WAY}"; without the correction text nothing is prepared.`,
+        `Request ${ref}: kind correction, APP 13, channel web_form. The page says "This request is for: a correction", shows the correction text, and its Copy button put exactly that text on the clipboard.`,
+        `Form link: href ${LIVERAMP_FORM}, rel "noreferrer noopener". Read, never opened; nothing was submitted.`,
+        'The database file does not hold the correction text in readable form. After "I\'ve submitted it" the record still shows the text.',
+        `Request ${accessRef}: kind access, APP 12, channel web_form. The page says "This request is for: access to my information" and has no correction box.`,
+        'Neither page uses the words deletion or erasure.',
+        '',
+      ].join('\n')
+    )
+  })
+
+  test('I3: a broker with a form and a postal address offers both for access, and neither page claims the form is the only way', async () => {
+    await openPrepareForm(page, ACXIOM)
+    await page.getByRole('radio', { name: KIND_CHOICE['Give access to your information'] }).check()
+    const how = page.getByRole('group', { name: 'How it will go' })
+    await expect(how.getByRole('radio')).toHaveCount(2)
+    await expect(how.getByRole('radio', { name: 'By post' })).toBeChecked()
+    await expect(how.getByRole('radio', { name: CHANNEL_CHOICE['Web form'] })).not.toBeChecked()
+    await expect(page.getByText(ONLY_WAY)).toHaveCount(0)
+    await how.getByRole('radio', { name: CHANNEL_CHOICE['Web form'] }).check()
+    await expect(page.getByText('No letter is written for a web form.')).toBeVisible()
+    await page.screenshot({ path: fixEvidence('I3-d-acxiom-access-post-or-form.png'), fullPage: true })
+    await page.getByRole('button', { name: 'Prepare request' }).click()
+
+    await expect(page).toHaveURL(REQUEST_URL)
+    await draftReady(page)
+    const ref = (await page.getByTestId('request-ref').innerText()).trim()
+    const notice = page.getByTestId('no-submit-notice')
+    await expect(notice).toContainText('This app does not submit anything.')
+    await expect(notice).toContainText(`This request goes through ${ACXIOM}’s own web form.`)
+    await expect(notice).not.toContainText('only through')
+    await expect(page.getByTestId('form-asks')).toHaveText('access to my information')
+    const href = (await page.getByTestId('form-link').getAttribute('href')) ?? ''
+    expect(href).toMatch(/^https:\/\/enterpriseot-privacy\.my\.onetrust\.com\/webform\//)
+    expect(await page.getByRole('main').innerText()).not.toMatch(/delet|eras/i)
+    await page.screenshot({ path: fixEvidence('I3-e-acxiom-access-guided-form.png'), fullPage: true })
+    expect(
+      query(session.dbFile(), `SELECT kind, legal_basis, channel FROM requests WHERE ref_token = '${ref}'`)
+    ).toEqual([{ kind: 'access', legal_basis: 'APP 12', channel: 'web_form' }])
+
+    writeFileSync(
+      fixEvidence('I3-acxiom-post-or-form.log'),
+      [
+        `${ACXIOM}, access: the prepare form offers "By post" (first) and "${CHANNEL_CHOICE['Web form']}", and does not say "${ONLY_WAY}"`,
+        `Chosen: the web form. Request ${ref}: kind access, APP 12, channel web_form.`,
+        `Its page says "This request goes through ${ACXIOM}’s own web form." and not that the form is the only way. Form link read, never opened: ${href}`,
+        '',
+      ].join('\n')
+    )
+  })
+
+  test('I3: a form field whose detail was not chosen says so in good English', async () => {
+    // Experian's earlier request was recorded as submitted, so this is a new draft. Nothing extra is ticked.
+    await prepareRequest(page, EXPERIAN)
+    await draftReady(page)
+    const fields = page.getByTestId('form-field')
+    await expect(fields.nth(4)).toContainText('You did not choose a phone number for this request.')
+    await expect(fields.nth(5)).toContainText('You did not choose an address for this request.')
+    expect(await page.getByRole('main').innerText()).not.toMatch(/\ba (address|email)/)
+    await page.screenshot({ path: fixEvidence('I3-f-experian-detail-not-chosen.png'), fullPage: true })
+  })
+
   test('nothing in these checks left the app', async () => {
     expect(session.outside).toEqual([])
     const log = readFileSync(session.app.logPath, 'utf8')
@@ -708,10 +936,12 @@ test.describe('with the made-up broker of test-fixtures/registry', () => {
       `${FIXTURE_BROKER.name} says it needs your name, email address and address.`
     )
     await page.getByRole('radio', { name: /^Correct your information \(APP 13\)/ }).check()
-    // Email or post: a choice, email first. A web form is not offered for a correction.
+    // Email, post or the broker's own form: a choice, email first.
     await expect(page.getByRole('radio', { name: /^By email/ })).toBeChecked()
     await expect(page.getByRole('radio', { name: /^By post/ })).not.toBeChecked()
-    await expect(page.getByRole('radio', { name: /^Through the broker/ })).toHaveCount(0)
+    await expect(page.getByRole('radio', { name: /^Through the broker/ })).not.toBeChecked()
+    await expect(page.getByText(ONLY_WAY)).toHaveCount(0)
+    await expect(page.getByTestId('correction-hint')).toContainText('This goes into the letter as you write it.')
 
     // Without saying what is wrong, nothing is prepared.
     await page.getByRole('button', { name: 'Prepare request' }).click()
