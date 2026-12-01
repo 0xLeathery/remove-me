@@ -2,8 +2,8 @@
 
 A self-hosted tool for getting your personal information out of data brokers' hands: it prepares the right written request for each broker, you send it from your own mailbox, and it tracks who has answered.
 
-> **Status: pre-alpha. It does not do anything useful yet.**
-> The project is being rebuilt as a local-first app. Today you can start it, choose a passphrase, save a recovery key, and lock and unlock an encrypted local vault. The screens behind the vault are still empty: no profile can be saved and nothing can be sent.
+> **Status: pre-alpha. One thin path works end to end; it is not ready to rely on.**
+> Today you can start it, choose a passphrase, save a minimal profile, prepare one letter to one Australian data broker, copy it, record that you sent it, and see when a reply is due. The letter's wording is a draft that has not been checked against the legislation, and the app says so on the letter. There are two brokers in the registry.
 
 ## Where it is going
 
@@ -24,11 +24,15 @@ Milestones are in [.planning/ROADMAP.md](.planning/ROADMAP.md).
 | Local storage | Working and tested: one SQLite file in the data directory, created when you set a passphrase |
 | Passphrase vault | Working and tested: passphrase and one-time recovery key, lock, auto-lock after 15 idle minutes, encrypted rows bound to their place in the database |
 | Local-only access | The server listens on 127.0.0.1, refuses requests addressed to any other host name, and refuses state-changing requests that come from another site |
-| Profile, brokers, requests, dashboard, settings | Empty placeholder screens behind the vault (milestone M1, in progress) |
+| Profile | Minimal form, working and tested: first name, last name, one contact email, Australia and a state or territory. The name and email are stored encrypted. Addresses, phone numbers and former names are not built (milestone M2) |
+| Broker registry | Two Australian entries (`registry/brokers/`), each with its source page and the date it was read. Both were read by automated fetch and still await a check by a person; the broker page says so |
+| Request letter | One letter: an Australian Privacy Principle 7 request to stop direct marketing and name the source, to Equifax Australia Marketing Services by post. **Draft wording, not checked against the legislation.** Experian Australia takes requests only through its own web form: the app links to it and prepares no letter |
+| Sending | You send it yourself. The app copies the letter to the clipboard and records the date you say you sent it. It never contacts a broker |
+| Tracking | The dashboard shows each request's state, sent date and due date (30 days), and marks it overdue after that. Replies, follow-ups and complaints are not built (milestone M3) |
+| Backup and removal | "Download backup" gives a copy of the (encrypted) database file; "Delete everything" removes it. Restoring a backup from inside the app is not built: stop the app and put the file back by hand |
+| Docker image | `Dockerfile` and `compose.yaml` are written, **but have never been built or run**: there is no Docker on the development machine and the CI job that checks them has not run yet |
 | Profile wizard and profile cards | Components kept for milestone M2; not shown anywhere |
-| Broker list | The original 59 unverified US entries are no longer shown; a verified registry replaces them (milestones M1 and M2) |
-| Request letters, tracking | Not built (milestones M1 to M3) |
-| Docker image | Not built (milestone M1) |
+| Old broker list | The original 59 unverified US entries are no longer shown; the registry replaced them |
 
 ## Run it
 
@@ -36,12 +40,21 @@ Requires Node.js 24.15 or later (the app uses Node's built-in SQLite). No enviro
 
 ```bash
 npm install
-npm run dev
+npm run dev                       # development server
+npm run build && npm start        # or: the production build
 ```
 
 Open http://localhost:3000. The server listens on this machine only (127.0.0.1).
 
-Data is kept in `./data` unless `REMOVE_ME_DATA_DIR` names another directory. There is no way to reset a passphrase: without it or the recovery key, the data cannot be read.
+With Docker (untested so far, see the table above):
+
+```bash
+docker compose up --build
+```
+
+The container is published on `127.0.0.1:3000` and keeps its data in the volume `remove-me-data`.
+
+Data is kept in `./data` unless `REMOVE_ME_DATA_DIR` names another directory. Start the production build with `npm start`, not with `node .next/standalone/server.js`: the script keeps the data directory outside the build folder. There is no way to reset a passphrase: without it or the recovery key, the data cannot be read.
 
 | Variable | Purpose | Default |
 |---|---|---|
@@ -63,11 +76,16 @@ npm run e2e         # builds, then end-to-end tests in Chromium (first: npx play
 src/app/            pages (Next.js App Router)
 src/components/     UI components (shadcn/ui, wizard, profile, brokers)
 src/proxy.ts        Host and Origin check on every request
-src/lib/db/         SQLite adapter, schema migrations
+src/lib/db/         SQLite adapter, schema migrations, repositories, backup
 src/lib/vault/      passphrase vault: setup, unlock, lock, sessions, sealing
 src/lib/crypto/     AES-256-GCM encryption, with tests
 src/lib/security/   the Host and Origin rules used by the proxy
-src/lib/brokers/    broker types and the original seed list (unused for now)
+src/lib/registry/   loads and checks the registry files, syncs brokers into the database
+src/lib/requests/   letter templates, reference codes, preparing a request, due dates
+src/lib/brokers/    broker types and the original seed list (unused)
+registry/           one file per broker, one rule pack per legal regime
+scripts/            build and start helpers for the standalone server
+Dockerfile, compose.yaml   container packaging (not yet verified)
 e2e/                end-to-end tests (Playwright)
 extras/             parked modules, outside the build (see extras/README.md)
 .planning/          project brief, roadmap and current state
@@ -79,7 +97,7 @@ The first version was designed as a multi-user cloud app (Supabase, Inngest, Res
 
 ## Not legal advice
 
-Nothing in this project is legal advice. Request wording is drawn from regulators' published guidance and may not fit your situation.
+Nothing in this project is legal advice. The request wording is a draft that has not been checked against the legislation, and it may not fit your situation.
 
 ## Licence
 
