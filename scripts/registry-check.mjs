@@ -6,7 +6,8 @@
  *   npm run registry:check -- some/dir    # another registry folder
  *
  * Checked: each file against its schema, that a file is named after its
- * slug (or regime), and that no slug and no domain belongs to two brokers.
+ * slug (or regime), that no slug belongs to two brokers, and that no domain belongs to two
+ * brokers in the same jurisdiction.
  * Exit code 1 when anything is wrong.
  *
  * The checks themselves are the app's own (src/lib/registry/load.ts), read

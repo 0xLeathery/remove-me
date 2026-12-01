@@ -9,13 +9,13 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { checkRegistry, registryDir } from '../load'
 
-function entry(slug: string, domain: string): string {
+function entry(slug: string, domain: string, jurisdictions = 'AU'): string {
   return [
     `slug: ${slug}`,
     'name: Example Broker',
     `domains: [${domain}]`,
     'category: marketing',
-    'jurisdictions: [AU]',
+    `jurisdictions: [${jurisdictions}]`,
     'channels:',
     '  - type: post',
     '    address: PO Box 1',
@@ -79,6 +79,20 @@ describe('checkRegistry', () => {
     expect(problems).toHaveLength(1)
     expect(problems[0].file).toBe(join(dir, 'brokers', 'b-broker.yaml'))
     expect(problems[0].problem).toMatch(/example\.test.*a-broker\.yaml/)
+  })
+
+  it('accepts one domain in two entries for different countries', () => {
+    write('a-broker.yaml', entry('a-broker', 'example.test', 'AU'))
+    write('b-broker.yaml', entry('b-broker', 'example.test', 'US'))
+    expect(checkRegistry(dir).problems).toEqual([])
+  })
+
+  it('reports a domain shared by two entries that have a country in common', () => {
+    write('a-broker.yaml', entry('a-broker', 'example.test', 'AU, NZ'))
+    write('b-broker.yaml', entry('b-broker', 'example.test', 'US, NZ'))
+    expect(checkRegistry(dir).problems.map((problem) => problem.problem)).toEqual([
+      'the domain example.test already belongs to a-broker.yaml',
+    ])
   })
 
   it('reports a slug that two files give', () => {

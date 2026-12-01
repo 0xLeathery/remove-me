@@ -71,7 +71,9 @@ function readEntry<T>(dir: string, name: string, schema: z.ZodType<T>): T {
  * left out of the result.
  *
  * Checked: the schema, that a file is named after its slug (or regime), and
- * that no slug and no domain belongs to two brokers.
+ * that no slug belongs to two brokers, and that no domain belongs to two
+ * brokers in the same jurisdiction. One company may have an entry per country
+ * on the same domain, because its contact details differ by country.
  */
 function readRegistry(dir: string, report: (problem: RegistryProblem) => void): Registry {
   const attempt = (file: string, step: () => void): void => {
@@ -88,9 +90,9 @@ function readRegistry(dir: string, report: (problem: RegistryProblem) => void): 
 
   const brokers: BrokerEntry[] = []
   const hashes: Record<string, string> = {}
-  /** Which file first used a slug or a domain. */
+  /** Which file first used a slug, and which files use a domain and where. */
   const slugs = new Map<string, string>()
-  const domains = new Map<string, string>()
+  const domains = new Map<string, { file: string; jurisdictions: string[] }[]>()
   const brokersDir = join(dir, 'brokers')
 
   let names: string[] = []
@@ -105,11 +107,16 @@ function readRegistry(dir: string, report: (problem: RegistryProblem) => void): 
       if (usedBy) fail(file, `the slug ${entry.slug} is already used by ${usedBy}`)
       if (name !== `${entry.slug}.yaml`) fail(file, `the file name must be ${entry.slug}.yaml`)
       for (const domain of entry.domains) {
-        const claimedBy = domains.get(domain.toLowerCase())
-        if (claimedBy) fail(file, `the domain ${domain.toLowerCase()} already belongs to ${claimedBy}`)
+        const claimedBy = (domains.get(domain.toLowerCase()) ?? []).find((other) =>
+          other.jurisdictions.some((jurisdiction) => entry.jurisdictions.includes(jurisdiction))
+        )
+        if (claimedBy) fail(file, `the domain ${domain.toLowerCase()} already belongs to ${claimedBy.file}`)
       }
       slugs.set(entry.slug, name)
-      for (const domain of entry.domains) domains.set(domain.toLowerCase(), name)
+      for (const domain of entry.domains) {
+        const key = domain.toLowerCase()
+        domains.set(key, [...(domains.get(key) ?? []), { file: name, jurisdictions: entry.jurisdictions }])
+      }
       brokers.push(entry)
       hashes[entry.slug] = createHash('sha256').update(JSON.stringify(entry), 'utf8').digest('hex')
     })
