@@ -790,7 +790,8 @@ test.describe('with the registry as shipped', () => {
       ['Secondary Email Address', null],
       ['First Name', PERSONA.firstName],
       ['Last Name', PERSONA.lastName],
-      ['Mobile Phone', PERSONA.mobile],
+      // In international form, as a letter writes it.
+      ['Mobile Phone', MOBILE_INTERNATIONAL],
       ['Address', ADDRESS_LINE],
       ['Comments', null],
     ]
@@ -1195,7 +1196,7 @@ test.describe('with the made-up broker of test-fixtures/registry', () => {
       ['First name', PERSONA.firstName],
       ['Last name', PERSONA.lastName],
       ['Email', PERSONA.email],
-      ['Phone', PERSONA.mobile],
+      ['Phone', MOBILE_INTERNATIONAL],
     ]
     for (const [index, [label, value]] of expected.entries()) {
       await expect(details.nth(index)).toContainText(`${label}:`)

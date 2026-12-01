@@ -58,15 +58,12 @@ const FIELD_TAKES: Record<FormFieldValue, string> = {
 function WebFormSection({
   request,
   disclosed,
-  country,
   rules,
   today,
 }: {
   request: RequestRecord
   /** The chosen details as the profile has them now. Only a draft needs them. */
   disclosed: Disclosed | null
-  /** The country whose forms these are, for writing a phone number the local way. */
-  country: string
   /** The rule pack of the person's regime, to see how else this request could go. */
   rules: RulePack | null
   today: string
@@ -110,7 +107,7 @@ function WebFormSection({
     )
   }
 
-  const values = formFieldValues(disclosed, country)
+  const values = formFieldValues(disclosed)
   const fields: GuideField[] | null =
     form?.form_fields?.map((field) => ({
       label: field.label,
@@ -237,7 +234,6 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
         <WebFormSection
           request={request}
           disclosed={isDraft ? await disclosedDetails(vault, request) : null}
-          country={regime ?? ''}
           rules={rules}
           today={today}
         />
