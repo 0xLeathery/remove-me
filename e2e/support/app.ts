@@ -126,7 +126,7 @@ export function rawRequest(
   method: string,
   path: string,
   headers: Record<string, string>,
-  body?: string
+  body?: string | Buffer
 ): Promise<RawResponse> {
   return new Promise((resolveRequest, reject) => {
     const req = request({ host: HOST, port: PORT, path, method, headers, timeout: 10_000 }, (res) => {
