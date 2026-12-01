@@ -19,7 +19,6 @@ import {
 } from '@/lib/registry'
 import {
   REASON_MAX_LENGTH,
-  complaintDetails,
   complaintNeedsReason,
   complaintRecipient,
   staleComplaintReply,
@@ -451,8 +450,6 @@ async function requestPage(vault: ProfileVault, id: string) {
         needsReason={complaintNeedsReason(standing.events)}
         hasAddress={complaintRecipient(request, broker) !== null}
         viaForm={viaForm}
-        // The letter that was sent did not carry the name or the contact email a complaint needs.
-        detailsRemoved={request.letter.disclosed !== undefined && (await complaintDetails(vault, request)) === null}
         policyUrl={broker && isVerified(broker) ? broker.verification.source_url : null}
         regulator={rules.regulator}
         responseDays={complaintDays}

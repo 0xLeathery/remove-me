@@ -45,13 +45,30 @@ describe('stillDisclosed', () => {
     expect(labels(without(LETTER, `Former name: ${FORMER.value}\n`))).not.toContain('Former name')
   })
 
-  it('holds the name and the contact email to the same rule', () => {
-    // The name is also the sign-off: taking out its line alone leaves it in the letter.
+  it('always keeps the name and the contact email: they identify the sender, whatever the text says', () => {
+    // The letter is signed by this person and sent from this mailbox. However the name is
+    // written in it (initials, another order, a curly apostrophe, not at all), the broker has both.
     expect(labels(without(LETTER, `Name: ${NAME.value}\n`))).toContain('Name')
-    expect(labels(LETTER.replaceAll(NAME.value, 'Z. Q.'))).not.toContain('Name')
-    // The letter also asks for the answer at the contact email: its line alone is not all of it.
+    expect(labels(LETTER.replaceAll(NAME.value, 'Z. Q.'))).toEqual(ALL.map((detail) => detail.label))
+    expect(labels(LETTER.replaceAll(NAME.value, 'Quartermaine, Zebediah'))).toContain('Name')
+    expect(labels(LETTER.replaceAll(NAME.value, ''))).toContain('Name')
     expect(labels(without(LETTER, `Email: ${EMAIL.value}\n`))).toContain('Email')
-    expect(labels(LETTER.replaceAll(EMAIL.value, 'the address this comes from'))).not.toContain('Email')
+    expect(labels(LETTER.replaceAll(EMAIL.value, 'the address this comes from'))).toEqual(ALL.map((detail) => detail.label))
+    // Even of a letter replaced by other words, these two stay on the record.
+    expect(stillDisclosed('To whom it may concern,\n\nStop it.\n\nZ', ALL)).toEqual([NAME, EMAIL])
+  })
+
+  it('keeps the name of a person whose name has an apostrophe the mail program made curly', () => {
+    const name = { label: 'Name', value: 'Saoirse O\'Malley-Quartermaine' }
+    const letter = LETTER.replaceAll(NAME.value, 'Saoirse O’Malley‑Quartermaine')
+    expect(stillDisclosed(letter, [name, FORMER, EMAIL, OTHER_EMAIL, PHONE, ADDRESS])).toEqual([
+      name,
+      FORMER,
+      EMAIL,
+      OTHER_EMAIL,
+      PHONE,
+      ADDRESS,
+    ])
   })
 
   it('still finds a detail whose label was changed or removed: the value is what counts', () => {
@@ -75,12 +92,70 @@ describe('stillDisclosed', () => {
     expect(labels(sent)).toContain('Address')
   })
 
-  it('needs every line of an address: part of one is not the address', () => {
-    // The street is gone; the suburb and the country are still there.
-    expect(labels(LETTER.replace('12 Banksia Street, ', ''))).not.toContain('Address')
-    // The country alone appears in every letter about Australian law. It is not an address.
-    expect(labels(LETTER.replace(ADDRESS.value, 'Australia'))).not.toContain('Address')
-    expect(labels(LETTER.replace('12 Banksia Street', '112 Banksia Street'))).not.toContain('Address')
+  describe('an address is carried when its first line and its postcode are both in the text', () => {
+    const address = (written: string) => labels(LETTER.replace(ADDRESS.value, written))
+
+    it.each([
+      ['“, Australia” taken off the line', '12 Banksia Street, Paddington QLD 4064'],
+      ['a comma added', '12 Banksia Street, Paddington, QLD 4064, Australia'],
+      ['a comma added inside the street line', '12, Banksia Street, Paddington QLD 4064, Australia'],
+      ['its commas taken out', '12 Banksia Street Paddington QLD 4064 Australia'],
+      ['wrapped over three lines without commas', '12 Banksia Street\nPaddington QLD 4064\nAustralia'],
+      ['lower case with doubled spaces', '12  banksia  street,  paddington  qld  4064,  australia'],
+      ['the state written out', '12 Banksia Street, Paddington, Queensland 4064, Australia'],
+      ['the state and the country left out', '12 Banksia Street, Paddington 4064'],
+      ['the postcode before the suburb', '12 Banksia Street, 4064 Paddington'],
+      ['a full stop after it', 'I live at 12 Banksia Street, Paddington QLD 4064.'],
+    ])('still there with %s', (_how, written) => {
+      expect(address(written)).toEqual(ALL.map((detail) => detail.label))
+    })
+
+    it.each([
+      ['the street line taken out', 'Paddington QLD 4064, Australia'],
+      ['the whole address taken out', ''],
+      ['the country alone left (it is in every letter about Australian law)', 'Australia'],
+      ['another street number', '112 Banksia Street, Paddington QLD 4064, Australia'],
+      ['another street', '14 Wombat Road, Paddington QLD 4064, Australia'],
+      ['the postcode taken out', '12 Banksia Street, Paddington QLD, Australia'],
+      ['another postcode', '12 Banksia Street, Paddington QLD 4065, Australia'],
+      ['the postcode inside a longer number', '12 Banksia Street, Paddington QLD 40641, Australia'],
+    ])('not there with %s', (_how, written) => {
+      expect(address(written)).toEqual(['Name', 'Former name', 'Email', 'Other email', 'Phone'])
+    })
+
+    it('takes the first line and the suburb for an address that has no postcode', () => {
+      const noPostcode = { label: 'Address', value: '3 Harbour Row, Kinsale Cork, Ireland' }
+      const letter = (written: string) => labels(`Address: ${written}\n\nYours faithfully`, [noPostcode])
+      expect(letter('3 Harbour Row, Kinsale Cork, Ireland')).toEqual(['Address'])
+      // The county and the country do not decide it.
+      expect(letter('3 Harbour Row, Kinsale')).toEqual(['Address'])
+      expect(letter('3 Harbour Row\nKinsale, Co. Cork')).toEqual(['Address'])
+      expect(letter('Kinsale Cork, Ireland')).toEqual([])
+      expect(letter('3 Harbour Row, Ireland')).toEqual([])
+    })
+
+    it('reads a postcode of two parts, and a second address line, from the address as the profile writes it', () => {
+      const flat = { label: 'Address', value: 'Flat 2, 9 Quay Street, Bristol BS1 4DJ, United Kingdom' }
+      const letter = (written: string) => labels(`Address: ${written}`, [flat])
+      expect(letter('Flat 2, 9 Quay Street, Bristol BS1 4DJ')).toEqual(['Address'])
+      expect(letter('Flat 2, 9 Quay Street, Bristol, BS1 4DJ, UK')).toEqual(['Address'])
+      // Half of the postcode is not the postcode, and without the first line it is not this address.
+      expect(letter('Flat 2, 9 Quay Street, Bristol BS1')).toEqual([])
+      expect(letter('9 Quay Street, Bristol BS1 4DJ')).toEqual([])
+    })
+
+    it('counts a removed address as still there when its first line and postcode are inside a longer one that stayed', () => {
+      // Two addresses were on the list. The person takes the shorter one's line out; the other,
+      // still in the letter, holds the same street line and postcode. The text does still give
+      // "12 Banksia Street … 4064", so the rule keeps both on the record. Known and accepted:
+      // telling the two apart would mean deciding which words of the letter belong to which detail.
+      const longer = { label: 'Address', value: 'Unit 5, 12 Banksia Street, Paddington QLD 4064, Australia' }
+      const details = [NAME, EMAIL, ADDRESS, longer]
+      const letter = `Name: ${NAME.value}\nEmail: ${EMAIL.value}\nAddress: ${ADDRESS.value}\nAddress: ${longer.value}\n`
+      expect(stillDisclosed(without(letter, `Address: ${ADDRESS.value}\n`), details)).toEqual(details)
+      // The other way round, the longer one is dropped: its own first line is gone.
+      expect(stillDisclosed(without(letter, `Address: ${longer.value}\n`), details)).toEqual([NAME, EMAIL, ADDRESS])
+    })
   })
 
   it.each([
@@ -108,16 +183,37 @@ describe('stillDisclosed', () => {
     expect(labels(sent)).toContain('Phone')
   })
 
-  it('does not take one email address for another that ends or starts the same way', () => {
-    const details = [NAME, { label: 'Email', value: 'q@example.test' }]
-    const text = 'Name: Zebediah Quartermaine\nEmail: zq@example.test\n\nYours faithfully,\nZebediah Quartermaine'
+  it('matches another email on the address, whatever its capitals, and not on one that ends or starts the same way', () => {
+    const details = [NAME, { label: 'Other email', value: 'q@example.test' }]
+    const text = 'Name: Zebediah Quartermaine\nOther email: zq@example.test\n\nYours faithfully,\nZebediah Quartermaine'
     expect(labels(text, details)).toEqual(['Name'])
     expect(labels(text.replace('zq@example.test', 'q@example.test.au'), details)).toEqual(['Name'])
+    expect(labels(text.replace('zq@example.test', 'Q@Example.TEST'), details)).toEqual(['Name', 'Other email'])
     // At the end of a sentence it is still the address.
-    expect(labels(text.replace('Email: zq@example.test', 'Write to q@example.test.'), details)).toEqual(['Name', 'Email'])
+    expect(labels(text.replace('Other email: zq@example.test', 'Write to q@example.test.'), details)).toEqual([
+      'Name',
+      'Other email',
+    ])
   })
 
-  it('does not take a longer name for the name', () => {
+  it('matches a former name on its words in order, whatever the capitals and the kind of apostrophe or hyphen', () => {
+    const former = [{ label: 'Former name', value: 'Saoirse O\'Malley-Ashgrove' }]
+    for (const written of [
+      'Saoirse O\'Malley-Ashgrove',
+      'Saoirse O’Malley-Ashgrove',
+      'Saoirse OʼMalley‐Ashgrove',
+      'SAOIRSE O’MALLEY–ASHGROVE',
+      'saoirse\no’malley‑ashgrove',
+    ]) {
+      expect(labels(`Former name: ${written}`, former), written).toEqual(['Former name'])
+    }
+    // Other words, another order, or part of the name: not this name.
+    for (const written of ['Saoirse Ashgrove', 'O’Malley-Ashgrove, Saoirse', 'Saoirse O’Malley', 'Saoirse O’Malley-Ashgroves']) {
+      expect(labels(`Former name: ${written}`, former), written).toEqual([])
+    }
+  })
+
+  it('does not take a longer name for a former name', () => {
     const details = [{ label: 'Former name', value: 'Ann Lee' }]
     expect(labels('Formerly Joann Lee', details)).toEqual([])
     expect(labels('Formerly Ann Leeson', details)).toEqual([])
@@ -125,17 +221,19 @@ describe('stillDisclosed', () => {
   })
 
   it('reads the subject as part of what is sent', () => {
-    expect(labels(`Request from ${NAME.value}\n\nPlease stop.`, [NAME])).toEqual(['Name'])
+    expect(labels(`Request from ${FORMER.value}\n\nPlease stop.`, [FORMER])).toEqual(['Former name'])
   })
 
-  it('keeps nothing of a letter that was replaced by other words', () => {
-    expect(stillDisclosed('To whom it may concern,\n\nStop it.\n\nZ', ALL)).toEqual([])
+  it('keeps only the sender of a letter that was replaced by other words', () => {
+    expect(stillDisclosed('To whom it may concern,\n\nStop it.\n\nZ', ALL)).toEqual([NAME, EMAIL])
   })
 
   it('keeps a detail with no value out, and does not fail on odd ones', () => {
-    expect(stillDisclosed(LETTER, [{ label: 'Phone', value: '' }, { label: 'Address', value: ' , ' }, NAME])).toEqual([NAME])
+    expect(
+      stillDisclosed(LETTER, [{ label: 'Phone', value: '' }, { label: 'Address', value: ' , ' }, { label: 'Former name', value: ' ' }, NAME])
+    ).toEqual([NAME])
     expect(labels('Call 12345 anytime', [{ label: 'Phone', value: '12345' }])).toEqual(['Phone'])
-    expect(labels('Name: A (B) [C]', [{ label: 'Name', value: 'A (B) [C]' }])).toEqual(['Name'])
+    expect(labels('Formerly: A (B) [C]', [{ label: 'Former name', value: 'A (B) [C]' }])).toEqual(['Former name'])
   })
 
   it('applies to the details block of a complaint the same way', () => {

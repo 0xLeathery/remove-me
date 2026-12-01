@@ -32,12 +32,6 @@ interface ComplaintOfferProps {
   hasAddress: boolean
   /** The request went through the broker's web form, so a complaint needs another address from the entry. */
   viaForm: boolean
-  /**
-   * The letter that was sent did not carry both the person's name and
-   * their contact email (they took one out by hand). The complaint needs
-   * both and the app does not put back what was taken out, so it writes none.
-   */
-  detailsRemoved: boolean
   /** The page the entry's contact details were read from: the company's privacy policy. */
   policyUrl: string | null
   /** The regulator, as the rule pack names it, and the days the organisation is given to answer. */
@@ -65,7 +59,6 @@ export function ComplaintOffer({
   needsReason,
   hasAddress,
   viaForm,
-  detailsRemoved,
   policyUrl,
   regulator,
   responseDays,
@@ -124,17 +117,6 @@ export function ComplaintOffer({
   }
 
   if (!complaintOffered(standing, today)) return null
-
-  if (detailsRemoved) {
-    return (
-      <p role="note" data-testid="complaint-details-removed" className="mt-4 max-w-2xl rounded-lg border p-4 text-sm">
-        <strong>This app cannot write the complaint to {brokerName} for you.</strong> The letter you sent
-        did not carry both your name and your contact email. The complaint this app writes is signed
-        with your name and asks for the answer at your contact email, and the app does not put back a
-        detail you took out of your letter. You can still complain to {brokerName} in your own words.
-      </p>
-    )
-  }
 
   if (!hasAddress) {
     return (

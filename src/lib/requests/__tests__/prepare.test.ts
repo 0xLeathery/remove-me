@@ -859,10 +859,13 @@ describe('markSent', () => {
     ])
   })
 
-  it('holds the name and the contact email to the same rule', async () => {
+  it('always records the name and the contact email: the letter is the person’s, and sent from that mailbox', async () => {
     const id = await draft()
     await markSent(vault, id, { sentDate: TODAY, subject: 'A subject', body: 'My own words.' }, clock)
-    expect((await getRequest(vault, id))?.letter.disclosed).toEqual([])
+    expect((await getRequest(vault, id))?.letter.disclosed).toEqual([
+      { label: 'Name', value: 'Zebediah Quartermaine' },
+      { label: 'Email', value: PERSONA.email },
+    ])
   })
 
   it('refuses the wording of a page that read the draft before it was changed elsewhere, and writes nothing', async () => {

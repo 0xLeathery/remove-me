@@ -102,17 +102,25 @@ export async function rulesFor(vault: ProfileVault, request: Pick<RequestRecord,
  * out of the letter by hand. For a request sent before that was recorded,
  * only what every request gives: the name and the contact email.
  *
- * `null` when there is no name or no contact email among them: the
- * complaint is signed with one and asks for the answer at the other, and
- * the app does not put back what the person took out of their letter.
+ * The name and the contact email are always among them. They identify the
+ * sender, and the record of a letter always keeps them (`stillDisclosed`).
+ * A record written before that was the rule may lack one; it is then given
+ * as the profile has it now, ahead of what the record holds.
+ *
+ * `null` only when neither the record nor the profile gives a name and a
+ * contact email (the profile is gone).
  */
 export async function complaintDetails(
   vault: ProfileVault,
   request: Pick<RequestRecord, 'profileId' | 'letter'>
 ): Promise<{ details: DisclosedDetail[]; fullName: string; contactEmail: string } | null> {
-  const details =
-    request.letter.disclosed ??
-    (await disclosedDetails(vault, request)).list.filter((detail) => detail.label === 'Name' || detail.label === 'Email')
+  const isSender = (detail: DisclosedDetail) => detail.label === 'Name' || detail.label === 'Email'
+  const recorded = request.letter.disclosed
+  let details = recorded ?? []
+  if (!['Name', 'Email'].every((label) => details.some((detail) => detail.label === label))) {
+    const sender = (await disclosedDetails(vault, request)).list.filter(isSender)
+    details = [...sender, ...details.filter((detail) => !isSender(detail))]
+  }
   const fullName = details.find((detail) => detail.label === 'Name')?.value
   const contactEmail = details.find((detail) => detail.label === 'Email')?.value
   return fullName && contactEmail ? { details, fullName, contactEmail } : null
@@ -130,8 +138,6 @@ export type PrepareComplaintFailure =
   | 'recipient_unavailable'
   /** The details the request disclosed cannot be read back (the profile is gone). */
   | 'no_details'
-  /** The letter that was sent did not carry the person's name or contact email, and a complaint needs both. */
-  | 'details_removed'
   | 'reason_required'
   | 'reason_too_long'
 
@@ -187,7 +193,7 @@ export async function prepareComplaint(
   if (!to) return { ok: false, reason: request.channel === 'web_form' ? 'no_address' : 'recipient_unavailable' }
 
   const disclosed = await complaintDetails(vault, request)
-  if (!disclosed) return { ok: false, reason: request.letter.disclosed ? 'details_removed' : 'no_details' }
+  if (!disclosed) return { ok: false, reason: 'no_details' }
 
   const written = template.render({
     ref: request.refToken,

@@ -760,19 +760,42 @@ describe('what a complaint discloses', () => {
     expect(sent.letter.complaint?.disclosed).toHaveLength(3)
   })
 
-  it('will not put back a name or a contact email the person took out of the letter: it writes no complaint', async () => {
+  it('writes the complaint for a letter sent in the person’s own words: the name and the contact email are on its record', async () => {
     const prepared = await prepareRequest(vault, { brokerSlug: EQUIFAX, kind: 'access', channel: 'email', today: SENT })
     if (!prepared.ok) throw new Error(prepared.reason)
-    // Sent in the person's own words, without the contact email anywhere in it.
-    await saveDraft(vault, prepared.id, { subject: 'Access request', body: 'Please send me what you hold.\n\nZebediah Quartermaine' })
+    // Sent without the contact email anywhere in it, and with the name written another way.
+    await saveDraft(vault, prepared.id, { subject: 'Access request', body: 'Please send me what you hold.\n\nZ. Quartermaine' })
     expect(await markSent(vault, prepared.id, { sentDate: SENT }, sentClock)).toEqual({ ok: true })
-    expect((await stored(prepared.id)).letter.disclosed).toEqual([{ label: 'Name', value: 'Zebediah Quartermaine' }])
+    // They identify the sender: the letter was this person's, sent from this mailbox.
+    expect((await stored(prepared.id)).letter.disclosed).toEqual([
+      { label: 'Name', value: 'Zebediah Quartermaine' },
+      { label: 'Email', value: PERSONA.email },
+    ])
 
-    expect(await complaintDetails(vault, await stored(prepared.id))).toBeNull()
-    expect(await prepareComplaint(vault, prepared.id, {}, clock)).toEqual({ ok: false, reason: 'details_removed' })
-    const after = await stored(prepared.id)
-    expect(after.letter.complaint).toBeUndefined()
-    expect(after.letter.body).not.toContain(PERSONA.email)
+    expect(await prepareComplaint(vault, prepared.id, {}, clock)).toEqual({ ok: true, created: true })
+    const complaint = (await stored(prepared.id)).letter.complaint!
+    expect(complaint.body).toContain('Zebediah Quartermaine')
+    expect(complaint.body).toContain(PERSONA.email)
+  })
+
+  it('writes the complaint for a record that an earlier version kept without the name or the contact email', async () => {
+    const id = await sentRequest({ identifierIds: [details.phones[0].id] })
+    const request = await stored(id)
+    // As an earlier version could record a letter edited by hand: the phone number, and neither name nor contact email.
+    const phoneOnly = request.letter.disclosed!.filter((detail) => detail.label === 'Phone')
+    expect(phoneOnly).toHaveLength(1)
+    expect(await changeRequest(vault, request, { letter: { ...request.letter, disclosed: phoneOnly } })).toBe(true)
+
+    // The sender is given from the profile, before what the record holds; nothing else is added.
+    expect(await complaintDetails(vault, await stored(id))).toEqual({
+      fullName: 'Zebediah Quartermaine',
+      contactEmail: PERSONA.email,
+      details: [{ label: 'Name', value: 'Zebediah Quartermaine' }, { label: 'Email', value: PERSONA.email }, ...phoneOnly],
+    })
+    expect(await prepareComplaint(vault, id, {}, clock)).toEqual({ ok: true, created: true })
+    const complaint = (await stored(id)).letter.complaint!
+    expect(complaint.body).toContain('Name: Zebediah Quartermaine')
+    expect(complaint.body).not.toContain('Banksia')
   })
 })
 

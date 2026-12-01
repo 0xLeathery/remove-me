@@ -17,6 +17,7 @@ import { listProfileDetails, replacePhones } from '@/lib/db/repositories/identif
 import { createProfile, updateProfileJurisdiction } from '@/lib/db/repositories/profiles'
 import { listRequestEvents } from '@/lib/db/repositories/request-events'
 import {
+  changeRequest,
   discardDraft,
   getRequest,
   listFollowUps,
@@ -224,14 +225,28 @@ describe('prepareAgain ("Prepare a new request")', () => {
     expect(fresh.letter.body).not.toContain('491 570')
   })
 
-  it('writes no new request for an old one that did not carry the name or the contact email, and says so', async () => {
+  it('writes the new request for an old one whose letter spelled the name another way: the name is on its record', async () => {
     const old = await done(181, { body: (body) => body.replaceAll('Zebediah Quartermaine', 'Z. Q.') })
-    expect(old.letter.disclosed?.map((detail) => detail.label)).not.toContain('Name')
+    expect(old.letter.disclosed?.map((detail) => detail.label)).toEqual(['Name', 'Email', 'Phone', 'Address'])
 
-    expect(await prepareAgain(vault, old.id, clock)).toEqual({ ok: false, reason: 'details_removed', brokerSlug: EQUIFAX })
-    expect(listRequestSummaries(vault)).toHaveLength(1)
-    // The reminder stays: the person can still say it is not needed, or prepare one from the Brokers page.
-    expect(await eventTypes(old.id)).toEqual(['created', 'sent', 'completed'])
+    const result = await prepareAgain(vault, old.id, clock)
+    if (!result.ok) throw new Error(result.reason)
+    const fresh = (await getRequest(vault, result.id))!
+    expect(fresh.letter.disclosed?.map((detail) => detail.label)).toEqual(['Name', 'Email', 'Phone', 'Address'])
+    expect(await eventTypes(old.id)).toEqual(['created', 'sent', 'completed', 'recheck_prepared'])
+  })
+
+  it('writes the new request for a record that an earlier version kept without the name or the contact email', async () => {
+    // Before the name and the contact email were always kept, a letter edited by hand could be recorded without them.
+    const old = await done(181)
+    const withoutSender = old.letter.disclosed!.filter((detail) => detail.label !== 'Name' && detail.label !== 'Email')
+    expect(await changeRequest(vault, old, { letter: { ...old.letter, disclosed: withoutSender } })).toBe(true)
+
+    const result = await prepareAgain(vault, old.id, clock)
+    if (!result.ok) throw new Error(result.reason)
+    const fresh = (await getRequest(vault, result.id))!
+    // The new request gives both, as every request does, and the other details the old one carried.
+    expect(fresh.letter.disclosed?.map((detail) => detail.label)).toEqual(['Name', 'Email', 'Phone', 'Address'])
   })
 
   it('says so, and makes nothing, when the entry no longer offers that kind or that channel', async () => {

@@ -133,12 +133,10 @@ export type PrepareAgainResult =
        * - `not_offered`: the broker's entry no longer offers that kind of
        *   request by that channel (or the broker is no longer a checked
        *   entry, or does not cover where the person lives now).
-       * - `details_removed`: the old request did not carry both the name
-       *   and the contact email, which every letter this app writes gives.
        * - `no_correction`: a correction whose text was not kept.
        * - `no_profile`: the profile has no contact email.
        */
-      reason: 'not_offered' | 'details_removed' | 'no_correction' | 'no_profile'
+      reason: 'not_offered' | 'no_correction' | 'no_profile'
       /** The broker to offer the prepare form for, when it is still one a request can be prepared for. */
       brokerSlug: string | null
     }
@@ -167,14 +165,6 @@ export async function prepareAgain(vault: ProfileVault, id: string, clock: Pick<
 
   const broker = getBroker(request.brokerSlug)
   const brokerSlug = broker && isVerified(broker) ? broker.slug : null
-
-  // Every letter this app writes gives the name and the contact email. An
-  // old request the person sent without one of them is not written again
-  // with it put back.
-  const { disclosed } = request.letter
-  if (disclosed && !['Name', 'Email'].every((label) => disclosed.some((detail) => detail.label === label))) {
-    return { ok: false, reason: 'details_removed', brokerSlug }
-  }
 
   const follows = { request, event: { type: EVENT_TYPES.recheckPrepared, occurredAt: clock.today } }
   let prepared

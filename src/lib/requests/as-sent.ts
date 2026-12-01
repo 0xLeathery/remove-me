@@ -3,26 +3,43 @@
  *
  * A letter is sealed with the list of details the template was given. The
  * person can then change the text by hand. When they record it as sent, the
- * record of what it disclosed keeps only the details whose value is still
- * in the text: a detail they took out is not on the record, and so not in
- * any later complaint. The complaint's own list is held to the same rule
- * when the complaint is recorded as sent.
+ * record of what it disclosed keeps the details the letter still carried:
+ * a detail they took out is not on the record, and so not in any later
+ * complaint. The complaint's own list is held to the same rule when the
+ * complaint is recorded as sent.
  *
- * What counts as "still there":
+ * The rule, detail by detail:
  *
- * - White space (line breaks included), capitals and invisible characters
- *   never matter: a wrapped line is the same line.
- * - A value must stand on its own: it is not found inside a longer word,
- *   number or email address.
- * - An address is there when each of its parts (as the letter lists them,
- *   between commas) is there. The labels (`Address:`) do not matter.
- * - A phone number is there in any usual spelling of the same number: with
- *   or without spaces and brackets, with `+` or `00` and the country code,
- *   or the way it is dialled inside its country.
+ * - The **name** and the **contact email** always stay. They identify the
+ *   sender: the letter is signed by this person and sent from that
+ *   mailbox, however the text spells the name and whether or not it
+ *   repeats the address. The text is not searched for them.
+ * - An **address** is still carried when its first line and its postcode
+ *   are both in the text, or, for an address with no postcode, its first
+ *   line and the first word of its suburb, town or city. The country, the
+ *   state or region, the commas and the line breaks do not decide it:
+ *   taking ", Australia" off the line, adding a comma or wrapping the
+ *   address over three lines leaves it on the record; taking the street
+ *   line out removes it.
+ * - A **phone number** matches on its digits, in any usual spelling of
+ *   the same number: with or without spaces and brackets, with `+` or `00`
+ *   and the country code, or the way it is dialled inside its country.
+ * - **Another email** matches on the address, whatever its capitals.
+ * - A **former name** matches on its words in order, whatever the
+ *   capitals and the kind of apostrophe or hyphen.
  *
- * The app does not read new details out of an edited letter: something
- * the person typed in themselves is in the text (which is kept) and not on
- * the list.
+ * In all of them, white space (line breaks included), capitals and
+ * invisible characters never matter, and a value must stand on its own:
+ * it is not found inside a longer word, number or email address.
+ *
+ * What the rule does not do:
+ *
+ * - It does not tell two details apart by where they are in the letter.
+ *   When an address was taken out, and its first line and postcode are
+ *   also part of a longer address that stayed, both stay on the record.
+ * - It does not read new details out of an edited letter: something the
+ *   person typed in themselves is in the text (which is kept) and not on
+ *   the list.
  *
  * Pure: no server-only imports, nothing stored.
  */
@@ -50,14 +67,30 @@ function flat(text: string): string {
 const WORD_CHARACTER = /[\p{L}\p{N}]/u
 const EMAIL_CHARACTER = /[\p{L}\p{N}._%+@-]/u
 
-type Boundary = (text: string, start: number, end: number) => boolean
+/**
+ * The words of a text: its letters and digits in lower case, with one
+ * space wherever anything else stood. Commas, full stops, line breaks and
+ * every kind of apostrophe, hyphen and dash are all just the gaps between
+ * words, so `O'Malley-Ashgrove`, `O’Malley‑Ashgrove` and `o’malley –
+ * ashgrove` are the same three words.
+ */
+function words(text: string): string {
+  return plain(text)
+    .toLowerCase()
+    // Two apostrophes that Unicode files under letters (U+02BC, U+02BB) are gaps like the others.
+    .replace(/[^\p{L}\p{M}\p{N}]+|[\u02BC\u02BB]+/gu, ' ')
+    .replace(/ +/g, ' ')
+    .trim()
+}
 
-/** Not inside a longer word or number. */
-const standsAlone: Boundary = (text, start, end) =>
-  !(start > 0 && WORD_CHARACTER.test(text[start - 1])) && !(end < text.length && WORD_CHARACTER.test(text[end]))
+/** Whether the words of `value`, in that order and whole, are among `textWords` (from `words`). */
+function hasWords(textWords: string, value: string): boolean {
+  const wanted = words(value)
+  return wanted.length > 0 && ` ${textWords} `.includes(` ${wanted} `)
+}
 
 /** Not the tail or the head of a longer email address. A full stop that ends a sentence is allowed after it. */
-const standsAloneAsEmail: Boundary = (text, start, end) => {
+function standsAloneAsEmail(text: string, start: number, end: number): boolean {
   if (start > 0 && EMAIL_CHARACTER.test(text[start - 1])) return false
   const next = text[end]
   if (next === undefined) return true
@@ -69,13 +102,47 @@ const standsAloneAsEmail: Boundary = (text, start, end) => {
   return true
 }
 
-/** Whether `value` is in `text` (both already flattened) at a place where it stands on its own. */
-function appears(text: string, value: string, boundary: Boundary): boolean {
+/** Whether the email address `value` is in `text` (both already flattened), not as part of a longer one. */
+function emailAppears(text: string, value: string): boolean {
   if (value.length === 0) return false
   for (let at = text.indexOf(value); at !== -1; at = text.indexOf(value, at + 1)) {
-    if (boundary(text, at, at + value.length)) return true
+    if (standsAloneAsEmail(text, at, at + value.length)) return true
   }
   return false
+}
+
+/**
+ * What decides whether an address is still in a letter: its first line,
+ * and its postcode or (without one) the first word of its place.
+ *
+ * The address is read from the one-line form the profile writes and the
+ * list keeps (`addressOneLine`): `line 1[, line 2], suburb [state]
+ * [postcode], country`. The postcode is whatever ends the place part and
+ * has a digit in it (`4064`, `BS1 4DJ`).
+ *
+ * `null` when the value holds no first line.
+ */
+function addressKeys(value: string): { firstLine: string; place: string | null } | null {
+  const parts = value
+    .split(/[,\n]/)
+    .map((part) => part.trim())
+    .filter((part) => words(part).length > 0)
+  if (parts.length === 0) return null
+
+  // The last part is the country; the one before it is the place.
+  const placePart = parts.length >= 3 ? parts[parts.length - 2] : parts.length === 2 ? parts[1] : null
+  if (placePart === null) return { firstLine: parts[0], place: null }
+
+  const tokens = placePart.split(/\s+/)
+  const postcode: string[] = []
+  while (tokens.length > 0 && /\p{N}/u.test(tokens[tokens.length - 1])) postcode.unshift(tokens.pop() as string)
+  return { firstLine: parts[0], place: postcode.length > 0 ? postcode.join(' ') : (tokens[0] ?? null) }
+}
+
+function addressAppears(value: string, textWords: string): boolean {
+  const keys = addressKeys(value)
+  if (!keys) return false
+  return hasWords(textWords, keys.firstLine) && (keys.place === null || hasWords(textWords, keys.place))
 }
 
 /** Between the digits of a phone number: spaces, line breaks, brackets, dots, hyphens. */
@@ -112,33 +179,39 @@ function phonePatterns(value: string): RegExp[] {
   return sources.map((source) => new RegExp(`${NUMBER_STARTS}${source}${NUMBER_ENDS}`, 'u'))
 }
 
-function detailAppears(detail: Detail, text: { plain: string; flat: string }): boolean {
+/** The details that identify the sender. They stay on the record whatever the text says. */
+const SENDER = new Set(['Name', 'Email'])
+
+interface Searched {
+  plain: string
+  flat: string
+  words: string
+}
+
+function detailAppears(detail: Detail, text: Searched): boolean {
+  if (SENDER.has(detail.label)) return true
   switch (detail.label) {
     case 'Phone':
       return phonePatterns(plain(detail.value)).some((pattern) => pattern.test(text.plain))
-    case 'Address': {
-      const parts = detail.value
-        .split(/[,\n]/)
-        .map(flat)
-        .filter((part) => part.length > 0)
-      return parts.length > 0 && parts.every((part) => appears(text.flat, part, standsAlone))
-    }
-    case 'Email':
+    case 'Address':
+      return addressAppears(detail.value, text.words)
     case 'Other email':
-      return appears(text.flat, flat(detail.value), standsAloneAsEmail)
+      return emailAppears(text.flat, flat(detail.value))
     default:
-      return appears(text.flat, flat(detail.value), standsAlone)
+      // A former name.
+      return hasWords(text.words, detail.value)
   }
 }
 
 /**
- * The details of `details` whose value still appears in `text`, in the
- * same order.
+ * The details of `details` that the text being sent still carries, in the
+ * same order. The name and the contact email are always among them (see
+ * the rule at the top of this file).
  *
  * @param text everything that is sent: the subject and the body
  * @param details the list sealed with the letter when it was written
  */
 export function stillDisclosed<T extends Detail>(text: string, details: readonly T[]): T[] {
-  const searched = { plain: plain(text), flat: flat(text) }
+  const searched = { plain: plain(text), flat: flat(text), words: words(text) }
   return details.filter((detail) => detailAppears(detail, searched))
 }

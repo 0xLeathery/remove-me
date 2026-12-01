@@ -167,8 +167,6 @@ const COMPLAINT_MESSAGES: Record<PrepareComplaintFailure, string> = {
   recipient_unavailable:
     'The registry no longer gives a checked address for the way this request went, so this app cannot address a complaint. Look for an email or postal address for complaints in the company’s privacy policy.',
   no_details: 'The details this request disclosed can no longer be read, so the complaint cannot be written.',
-  details_removed:
-    'The letter you sent did not carry both your name and your contact email. This app’s complaint is signed with your name and asks for the answer at your contact email, and it does not put back a detail you took out of your letter. Write to the company in your own words.',
   reason_required: 'Say why their response does not resolve your request.',
   reason_too_long: `Keep your reason to ${REASON_MAX_LENGTH.toLocaleString('en-AU')} characters.`,
 }
@@ -650,8 +648,6 @@ const NO_REMINDER = `There is no reminder to answer on this request any more. ${
 const PREPARE_AGAIN_MESSAGES: Record<Exclude<Extract<PrepareAgainResult, { ok: false }>['reason'], 'not_found' | 'not_due'>, string> = {
   not_offered:
     'The registry no longer offers this kind of request to this broker the way the earlier one went, so this app has not written a new one.',
-  details_removed:
-    'The request you sent did not carry both your name and your contact email. A request this app writes always gives both, and it does not put back a detail you took out. No new request was written.',
   no_correction:
     'What this correction asked for was not kept apart from its letter, so it cannot be written again from here. No new request was written.',
   no_profile: 'Your profile has no contact email, so the request cannot be written. Add one on the Profile page.',
