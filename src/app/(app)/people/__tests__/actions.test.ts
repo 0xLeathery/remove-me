@@ -181,6 +181,11 @@ describe('switchProfileAction', () => {
       ['', '/dashboard'],
       ['nowhere', '/dashboard'],
       ['//example.test/', '/dashboard'],
+      // Names every object has are not sections.
+      ['constructor', '/dashboard'],
+      ['__proto__', '/dashboard'],
+      ['toString', '/dashboard'],
+      ['hasOwnProperty', '/dashboard'],
       [`requests/${marigold.id}`, '/dashboard'],
     ]) {
       expect(await redirectOf(switchProfileAction({}, form({ profile: zebediah.id, from }))), from).toBe(`REDIRECT:${to}`)

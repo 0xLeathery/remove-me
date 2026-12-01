@@ -44,15 +44,15 @@ function text(value: FormDataEntryValue | null): string {
  * Never a page of one request or one broker, which belongs to the person
  * (or the country) that was being shown.
  */
-const SECTIONS: Record<string, string> = {
-  dashboard: '/dashboard',
-  brokers: '/brokers',
-  requests: '/requests',
-  'other-actions': '/other-actions',
-  profile: '/profile',
-  settings: '/settings',
-  people: '/settings',
-}
+const SECTIONS: ReadonlyMap<string, string> = new Map([
+  ['dashboard', '/dashboard'],
+  ['brokers', '/brokers'],
+  ['requests', '/requests'],
+  ['other-actions', '/other-actions'],
+  ['profile', '/profile'],
+  ['settings', '/settings'],
+  ['people', '/settings'],
+])
 
 /**
  * Switches whose profile this session works on, then shows the same kind
@@ -90,7 +90,8 @@ export async function switchProfileAction(_previous: PeopleState, formData: Form
   }
   revalidatePath('/', 'layout')
 
-  let destination = SECTIONS[text(formData.get('from'))] ?? '/dashboard'
+  // A map, so that only these names are found: `constructor` and the like are not sections.
+  let destination = SECTIONS.get(text(formData.get('from'))) ?? '/dashboard'
   const requestId = text(formData.get('request'))
   if (requestId.length > 0) {
     // Looked up as the person now active, under the mark of the choice just made:
