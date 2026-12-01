@@ -53,8 +53,32 @@ Verifier and reviewer ran concurrently on `m1-proving-slice` at d0b55cb (2026-12
 
 ### Accepted as designed
 - Registry sync runs on the first broker read, not at server start, so no database exists before setup.
-- Region, brokers contacted, dates and reference codes are plaintext columns, as the data model says. The README states this.
+- Region, brokers contacted, dates and reference codes are plaintext columns, as the data model says. The README's Profile row states this.
 - Extras beyond the brief: sent date capped at today plus one day, a `/requests` list, "Save changes" on a draft, dashboard counters.
 
 ## Not verified by anyone
 Docker build and run; the CI workflow on this branch; browsers other than Chromium; `next dev` beyond a smoke run; Windows; the real 15-minute idle limit (only short limits).
+
+## Re-check after the fix round (HEAD 6190754)
+
+- **I1 telemetry: resolved** (reviewer). Every npm script path runs Next through `scripts/next.mjs`; a unit test fails if a script calls `next` directly.
+- **I2 Back after idle lock: fixed** (verifier). The original reproduction, Back alone, a tab left open and Lock in a second tab never put persona text on screen, sampled every 40 ms. Polling `/vault/status` does not extend the session and tells an outsider nothing.
+- Full suite once: typecheck and lint clean, 214 unit tests, build, 25 browser tests.
+- No new Critical or Important findings.
+
+### New Minor findings from the re-check (batch later)
+| Where | Problem | Suggested milestone |
+|---|---|---|
+| `src/components/vault/vault-watch.tsx:86` | One failed or slow status answer throws an unlocked user out and discards unsaved letter edits. Hide and retry before leaving | M2 |
+| `src/components/vault/vault-watch.tsx:75,86`, `letter-editor.tsx:25-26` | Typing is not activity: edits typed for longer than the idle limit without saving are discarded with no warning | M2 |
+| `src/components/vault/vault-watch.tsx:71-76` | If only `/vault/status` is blocked, the tab cycles between `/dashboard` and `/unlock` | M2 |
+| `src/components/vault/vault-watch.tsx:10,90` | A lock this browser cannot hear about (unlock from another browser) leaves the page up for up to 15 s | M2 |
+| `src/components/vault/vault-watch.tsx:99-103` | A frozen background tab coming forward shows content until the status answer returns | M2 |
+| `src/components/vault/vault-watch.tsx:67-69,130` | Only the page wrapper is hidden; toasts and portals rendered outside it would stay visible | M2, before profile cards return |
+| `e2e/idle-lock-history.spec.ts` | No test for the failed-status path, `visibilitychange` or the `pageshow` restore | M2 |
+| `scripts/next.mjs:14` | `npx next ...` run directly skips the telemetry wrapper | M2 (also set the variable in `next.config.ts` if that works) |
+| Next dev server | May still fetch version tags from registry.npmjs.org when a browser connects (read from Next's source, not observed) | M4 |
+| `.evidence/m1/FIX-I1-telemetry.log` | Its connection log cannot show telemetry either way: on Node 24.23 Next's telemetry POST throws before opening a socket | none; the fix stands |
+
+### Still not checked by anyone
+The browser's back/forward cache (never engaged in headless Chromium); the tab-hidden-then-visible path; browsers other than Chromium; the real 15-minute limit; network activity from native code; Docker and CI on this branch.

@@ -5,7 +5,7 @@ Updated: 2026-12-01
 ## Position
 
 - **Done:** M0 (cut, baseline, honesty), on branch `m0-cut-baseline`.
-- **In review:** M1, the proving slice, on branch `m1-proving-slice`. Both parts are built. Checklist R1 to R16 pass on this machine under Node 24. R17 (Docker) is implemented but **has never been run**: Docker is not installed here and the CI workflow has not run on GitHub.
+- **Built, verified and reviewed except Docker:** M1, the proving slice, on branch `m1-proving-slice`. Checklist R1 to R16 were confirmed at runtime by an independent verifier; a reviewer found no Critical issues; the two Important findings were fixed and re-checked (`.planning/reviews/M1-findings.md`). R17 (Docker) is implemented but **has never been run** on this machine: Docker is not installed here, so CI is its first run.
 
 ## What runs today
 
@@ -47,7 +47,7 @@ Updated: 2026-12-01
 | Four `console.error` calls log raw error objects when a profile save fails (components not mounted today) | `src/components/profile/{Name,Addresses,Phones,Emails}Card.tsx` | M2 |
 | Old broker types (`californiaRegistered`, DB row mappers), list components and `seed-data.ts` are unused; the registry replaced them | `src/lib/brokers/*`, `src/components/brokers/*`, `src/lib/validation/broker-schemas.ts` | M2 (remove) |
 | No rate limit on unlock attempts beyond the cost of scrypt | `src/lib/vault/core.ts` | M4 |
-| `npm run dev` and `npm run build` now run Next.js through `scripts/next.mjs`, which sets `NEXT_TELEMETRY_DISABLED=1`; running `npx next ...` directly skips it. Separately, `next dev` and `next build` (16.4) ask registry.npmjs.org for the newest Next.js version (the upgrade reminder), which that variable does not turn off; `experimental.agentUpgrade: false` in `next.config.ts` now disables the reminder. Because that also silences Next's security-advisory prompt, CI should gain an `npm audit` step. The running app itself makes no network calls | `scripts/next.mjs`, `next.config.ts` | M4 (add `npm audit` to CI) |
+| `npm run dev` and `npm run build` now run Next.js through `scripts/next.mjs`, which sets `NEXT_TELEMETRY_DISABLED=1`; running `npx next ...` directly skips it. Separately, `next dev` and `next build` (16.4) ask registry.npmjs.org for the newest Next.js version (the upgrade reminder), which that variable does not turn off; `experimental.agentUpgrade: false` in `next.config.ts` now disables the reminder. Because that also silences Next's security-advisory prompt, CI should gain an `npm audit` step. One call may remain in dev only: Next's source (`hot-reloader-shared-utils.js`) fetches its version tags from registry.npmjs.org when a browser connects to the dev server, ungated by either setting. The verifier saw no external attempt from `npm run build` or from `npm run dev` driven by plain HTTP requests, which do not open that connection, so this is read from source and not observed. The running app (`npm start`, Docker) makes no network calls | `scripts/next.mjs`, `next.config.ts` | M4 (add `npm audit` to CI) |
 
 ## Environment notes
 
