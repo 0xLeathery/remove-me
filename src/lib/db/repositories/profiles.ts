@@ -71,6 +71,15 @@ function firstRow(): ProfileRow | undefined {
   )
 }
 
+/**
+ * Whether any profile has been saved. Needs no key, so it can be asked
+ * before deciding where to send someone. Call only when a vault exists:
+ * it opens the database.
+ */
+export function profileExists(): boolean {
+  return getDb().get('SELECT 1 AS found FROM profiles LIMIT 1') !== undefined
+}
+
 /** The install's profile, or `null` when none has been saved yet. */
 export async function getProfile(vault: UnlockedVault): Promise<Profile | null> {
   const row = firstRow()

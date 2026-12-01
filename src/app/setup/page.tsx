@@ -1,6 +1,7 @@
 import { VaultShell } from '@/components/vault/vault-shell'
-import { PASSPHRASE_MIN_LENGTH, getVaultStatus } from '@/lib/vault'
-import { SetupFlow } from './setup-flow'
+import { profileExists } from '@/lib/db/repositories/profiles'
+import { PASSPHRASE_MIN_LENGTH, getVaultStatus, recoveryKeyPending } from '@/lib/vault'
+import { SetupFlow, type SetupView } from './setup-flow'
 
 export const metadata = { title: 'Set up | remove-me' }
 
@@ -9,9 +10,19 @@ export default async function SetupPage() {
   // setup action succeeds, while the recovery key is still on screen.
   const status = await getVaultStatus()
 
+  // A vault whose recovery key was shown but never confirmed as saved: the
+  // page was reloaded (or left and reopened) at that step. Only the browser
+  // that holds the session is told, and only it is offered a way out.
+  const keyNotSaved = status === 'unlocked' && recoveryKeyPending()
+  const view: SetupView = status === 'uninitialised' ? 'new' : keyNotSaved ? 'key-not-saved' : 'exists'
+
   return (
     <VaultShell>
-      <SetupFlow alreadySetUp={status !== 'uninitialised'} minLength={PASSPHRASE_MIN_LENGTH} />
+      <SetupFlow
+        view={view}
+        canStartAgain={keyNotSaved && !profileExists()}
+        minLength={PASSPHRASE_MIN_LENGTH}
+      />
     </VaultShell>
   )
 }

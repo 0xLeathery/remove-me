@@ -47,8 +47,10 @@ export {
   VaultExistsError,
   VaultLockedError,
   WeakPassphraseError,
+  confirmRecoveryKey,
   lockVault,
   passphraseProblem,
+  recoveryKeyPending,
   vaultExists,
 } from './core'
 export type { PassphraseProblem, SealedTable, VaultStatus } from './core'

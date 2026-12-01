@@ -46,6 +46,12 @@ export const IDLE_LOCK_DEFAULT_SECONDS = 15 * 60
 const KEY_VERSION = 1
 const DEK_BYTES = 32
 const SEALED_PREFIX = 's1'
+/**
+ * `settings` row present from the moment a vault is created until the user
+ * confirms that the recovery key has been saved. A vault made before this
+ * was recorded has no such row and counts as confirmed.
+ */
+const RECOVERY_PENDING_KEY = 'recovery_key_pending'
 
 export type VaultStatus = 'uninitialised' | 'locked' | 'unlocked'
 
@@ -232,24 +238,54 @@ export async function createVault(
     // The key derivation above yields to other requests. The single-row
     // rule on vault_meta makes sure only one setup can ever be stored.
     if (vaultExists()) throw new VaultExistsError()
-    getDb().run(
-      `INSERT INTO vault_meta
-         (id, kdf, kdf_params, salt, wrapped_dek, recovery_wrapped_dek, key_version, created_at)
-       VALUES (1, ?, ?, ?, ?, ?, ?, ?)`,
-      KDF_NAME,
-      JSON.stringify(params),
-      Buffer.from(salt).toString('base64'),
-      JSON.stringify(wrapped),
-      JSON.stringify(recoveryWrapped),
-      KEY_VERSION,
-      new Date().toISOString()
-    )
+    const db = getDb()
+    const now = new Date().toISOString()
+    db.transaction(() => {
+      db.run(
+        `INSERT INTO vault_meta
+           (id, kdf, kdf_params, salt, wrapped_dek, recovery_wrapped_dek, key_version, created_at)
+         VALUES (1, ?, ?, ?, ?, ?, ?, ?)`,
+        KDF_NAME,
+        JSON.stringify(params),
+        Buffer.from(salt).toString('base64'),
+        JSON.stringify(wrapped),
+        JSON.stringify(recoveryWrapped),
+        KEY_VERSION,
+        now
+      )
+      // The recovery key is about to be shown, once. Until the user says it
+      // is saved, the vault remembers that nobody has confirmed it.
+      db.run(
+        'INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)',
+        RECOVERY_PENDING_KEY,
+        '1',
+        now
+      )
+    })
 
     return { recoveryKey: recovery.text, sessionToken: startSession(dek, KEY_VERSION) }
   } finally {
     rawDek.fill(0)
     recovery.bytes.fill(0)
   }
+}
+
+/**
+ * Whether the vault's recovery key was shown but never confirmed as saved
+ * (the setup page was left or reloaded at that step). Does not create the
+ * database file, and is false when there is no vault.
+ */
+export function recoveryKeyPending(): boolean {
+  if (!vaultExists()) return false
+  return (
+    getDb().get('SELECT 1 AS pending FROM settings WHERE key = ?', RECOVERY_PENDING_KEY) !== undefined
+  )
+}
+
+/** Records that the user has saved the recovery key. Callers check the session first. */
+export function confirmRecoveryKey(): void {
+  if (!vaultExists()) return
+  getDb().run('DELETE FROM settings WHERE key = ?', RECOVERY_PENDING_KEY)
 }
 
 function parseWrapped(json: string): EncryptedData | null {
