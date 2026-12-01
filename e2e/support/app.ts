@@ -24,6 +24,8 @@ export const FIX_EVIDENCE_DIR = join(EVIDENCE_DIR, 'fix')
 export const M3_EVIDENCE_DIR = join(REPO_ROOT, '.evidence', 'm3')
 /** Evidence for the M3 fix round (findings I1 to I5). */
 export const M3_FIX_EVIDENCE_DIR = join(M3_EVIDENCE_DIR, 'fix')
+/** Evidence for milestone M3c. Earlier milestones' specs keep writing to their own folders. */
+export const M3C_EVIDENCE_DIR = join(REPO_ROOT, '.evidence', 'm3c')
 export const PORT = Number(process.env.E2E_PORT ?? 3917)
 export const HOST = '127.0.0.1'
 export const BASE_URL = `http://${HOST}:${PORT}`
@@ -156,6 +158,11 @@ export function m3Evidence(name: string): string {
 /** Path for a screenshot or log of the M3 fix round, for example `m3FixEvidence('I4-a.png')`. */
 export function m3FixEvidence(name: string): string {
   return join(M3_FIX_EVIDENCE_DIR, name)
+}
+
+/** Path for a screenshot or log of milestone M3c, for example `m3cEvidence('A-R1a-second-tab-refused.png')`. */
+export function m3cEvidence(name: string): string {
+  return join(M3C_EVIDENCE_DIR, name)
 }
 
 /** Path for a screenshot or log of the M2 fix round, for example `fixEvidence('I4-a.png')`. */

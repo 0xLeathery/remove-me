@@ -1,6 +1,13 @@
 import { existsSync, mkdirSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { EVIDENCE_DIR, FIX_EVIDENCE_DIR, M3_EVIDENCE_DIR, M3_FIX_EVIDENCE_DIR, REPO_ROOT } from './app'
+import {
+  EVIDENCE_DIR,
+  FIX_EVIDENCE_DIR,
+  M3C_EVIDENCE_DIR,
+  M3_EVIDENCE_DIR,
+  M3_FIX_EVIDENCE_DIR,
+  REPO_ROOT,
+} from './app'
 
 /**
  * Makes sure the evidence folders exist, and insists on a build.
@@ -14,6 +21,7 @@ export default function globalSetup() {
   mkdirSync(FIX_EVIDENCE_DIR, { recursive: true })
   mkdirSync(M3_EVIDENCE_DIR, { recursive: true })
   mkdirSync(M3_FIX_EVIDENCE_DIR, { recursive: true })
+  mkdirSync(M3C_EVIDENCE_DIR, { recursive: true })
 
   if (!existsSync(join(REPO_ROOT, '.next', 'standalone', 'server.js'))) {
     throw new Error('No production build found. Run `npm run e2e`, which builds first.')

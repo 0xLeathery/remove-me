@@ -55,7 +55,7 @@ export function ScriptFields({ label, labelledBy, className, children }: ScriptF
         <p
           role="note"
           data-testid="needs-javascript"
-          className="mb-4 rounded-lg border border-yellow-300 bg-yellow-50 p-4 text-sm text-yellow-900 dark:border-yellow-800 dark:bg-yellow-950 dark:text-yellow-100"
+          className="mb-4 max-w-2xl rounded-lg border border-yellow-300 bg-yellow-50 p-4 text-sm text-yellow-900 dark:border-yellow-800 dark:bg-yellow-950 dark:text-yellow-100"
         >
           <strong>This app needs JavaScript.</strong> The boxes and buttons here stay off without it:
           the page’s own scripts fill them in and send what you enter. Turn JavaScript on for this
