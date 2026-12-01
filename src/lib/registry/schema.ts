@@ -94,6 +94,9 @@ export type Verification = z.infer<typeof verificationSchema>
  * Each is something read from the company's own site. On an entry nobody
  * has checked, any of them would be an unchecked contact detail or claim
  * sitting in the repository, so its presence is an error, even when empty.
+ *
+ * Kept by hand, and held to the schema by a test: every field of a broker
+ * file is listed here or in `UNVERIFIED_FIELDS`.
  */
 export const UNCHECKED_DETAILS = [
   'channels',
@@ -104,6 +107,12 @@ export const UNCHECKED_DETAILS = [
   'notes',
   'legal_name',
 ] as const
+
+/**
+ * All an entry nobody has checked consists of: a name to check, where the
+ * company is, and where the entry came from.
+ */
+export const UNVERIFIED_FIELDS = ['slug', 'name', 'domains', 'category', 'jurisdictions', 'verification'] as const
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -145,6 +154,13 @@ const brokerFields = z
     path: ['honours'],
     message: 'A verified entry must list at least one kind of request the broker honours',
   })
+
+/**
+ * Every field a broker file may have. Each is either one of
+ * `UNVERIFIED_FIELDS` or one of `UNCHECKED_DETAILS`: a test fails when a
+ * field is added here and put in neither list.
+ */
+export const BROKER_FIELDS: readonly string[] = Object.keys(brokerFields.shape)
 
 /**
  * One broker file. The file as written is looked at first, before any

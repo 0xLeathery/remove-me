@@ -2,7 +2,15 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
-import { brokerSchema, isVerified, offeredChannels, rulePackSchema } from '../schema'
+import {
+  BROKER_FIELDS,
+  UNCHECKED_DETAILS,
+  UNVERIFIED_FIELDS,
+  brokerSchema,
+  isVerified,
+  offeredChannels,
+  rulePackSchema,
+} from '../schema'
 
 const broker = {
   slug: 'example-broker',
@@ -425,5 +433,43 @@ describe('the Australian rule pack as shipped', () => {
     expect(pack.one_off_actions[0].summary).toBe(
       'The Do Not Call Register is run by the ACMA. Registering an Australian number that you use for private or domestic purposes is free, and you do it once: a number stays registered until it is removed. It opts the number out of most unsolicited telemarketing calls. Telemarketers have 30 days to recognise a registration.'
     )
+  })
+})
+
+// `UNCHECKED_DETAILS` is a list kept by hand. A field added to the schema
+// later must not become something an unchecked entry can quietly carry.
+describe('what an unverified entry may hold, against the schema', () => {
+  const nameToCheck = {
+    slug: 'example-broker',
+    name: 'Example Broker',
+    domains: ['example.test'],
+    category: 'marketing',
+    jurisdictions: ['US'],
+    verification: { status: 'unverified', origin: 'From a list nobody has checked.' },
+  }
+
+  it('is exactly the six fields of a name to check', () => {
+    expect(Object.keys(nameToCheck).sort()).toEqual([...UNVERIFIED_FIELDS].sort())
+    expect(brokerSchema.safeParse(nameToCheck).success).toBe(true)
+  })
+
+  it('puts every field of a broker file in one list or the other, and none in both', () => {
+    expect(BROKER_FIELDS.length).toBeGreaterThan(UNVERIFIED_FIELDS.length)
+    expect([...UNVERIFIED_FIELDS, ...UNCHECKED_DETAILS].sort()).toEqual([...BROKER_FIELDS].sort())
+  })
+
+  it('refuses every other field of the schema on an unverified entry, by name, whatever it holds', () => {
+    const others = BROKER_FIELDS.filter((field) => !(UNVERIFIED_FIELDS as readonly string[]).includes(field))
+    expect(others.length).toBeGreaterThan(0)
+    for (const field of others) {
+      // A value the verified schema takes, where one is known, and an empty one.
+      const values: unknown[] = [(broker as Record<string, unknown>)[field], [], '', undefined]
+      for (const value of values) {
+        const result = brokerSchema.safeParse({ ...nameToCheck, [field]: value })
+        expect(result.success, `${field}: ${JSON.stringify(value)}`).toBe(false)
+        const issue = result.error?.issues.find((candidate) => candidate.path[0] === field)
+        expect(issue?.message, field).toMatch(/An unverified entry may not carry/)
+      }
+    }
   })
 })
