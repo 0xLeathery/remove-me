@@ -92,7 +92,10 @@ describe('encryption', () => {
     it('throws error when ciphertext is tampered', async () => {
       const key = await createTestKey()
       const encrypted = await encrypt('Secret message', key)
-      const tamperedCiphertext = 'A' + encrypted.ciphertext.slice(1)
+      // Swap the first character for a different one: writing a fixed 'A'
+      // changes nothing when the ciphertext already starts with it.
+      const first = encrypted.ciphertext[0] === 'A' ? 'B' : 'A'
+      const tamperedCiphertext = first + encrypted.ciphertext.slice(1)
       const tamperedEncrypted: EncryptedData = {
         ciphertext: tamperedCiphertext,
         iv: encrypted.iv,
