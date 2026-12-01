@@ -18,6 +18,8 @@ import { join, resolve } from 'node:path'
 
 export const REPO_ROOT = resolve(__dirname, '..', '..')
 export const EVIDENCE_DIR = join(REPO_ROOT, '.evidence', 'm2')
+/** Evidence for the M2 fix round (findings I2 to I4). */
+export const FIX_EVIDENCE_DIR = join(EVIDENCE_DIR, 'fix')
 export const PORT = Number(process.env.E2E_PORT ?? 3917)
 export const HOST = '127.0.0.1'
 export const BASE_URL = `http://${HOST}:${PORT}`
@@ -136,6 +138,11 @@ export function evidence(name: string): string {
   return join(EVIDENCE_DIR, name)
 }
 
+/** Path for a screenshot or log of the M2 fix round, for example `fixEvidence('I4-a.png')`. */
+export function fixEvidence(name: string): string {
+  return join(FIX_EVIDENCE_DIR, name)
+}
+
 export interface AppServer {
   baseURL: string
   /** The data directory this server uses. */
@@ -183,6 +190,9 @@ export async function startApp(options: StartOptions): Promise<AppServer> {
   const base = mkdtempSync(join(tmpdir(), 'remove-me-e2e-'))
   const dataDir = options.unconfiguredDataDir ? join(base, 'data') : base
   const logPath = evidence(`server-${options.label}.log`)
+  // This server's own log starts empty; a restart then adds to it. Nothing
+  // else in the evidence folder is touched.
+  rmSync(logPath, { force: true })
   let child: ChildProcess | null = null
 
   async function start(): Promise<void> {

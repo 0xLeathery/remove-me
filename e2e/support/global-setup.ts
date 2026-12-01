@@ -1,11 +1,17 @@
-import { existsSync, mkdirSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { EVIDENCE_DIR, REPO_ROOT, removeFixtureBrokers } from './app'
+import { EVIDENCE_DIR, FIX_EVIDENCE_DIR, REPO_ROOT, removeFixtureBrokers } from './app'
 
-/** Starts every run with an empty evidence folder, and insists on a build. */
+/**
+ * Makes sure the evidence folders exist, and insists on a build.
+ *
+ * Nothing in the evidence folder is deleted here. A run of one spec file
+ * writes only that file's screenshots and logs, each over its own earlier
+ * copy; what other specs, or people, left there stays.
+ */
 export default function globalSetup() {
-  rmSync(EVIDENCE_DIR, { recursive: true, force: true })
   mkdirSync(EVIDENCE_DIR, { recursive: true })
+  mkdirSync(FIX_EVIDENCE_DIR, { recursive: true })
 
   if (!existsSync(join(REPO_ROOT, '.next', 'standalone', 'server.js'))) {
     throw new Error('No production build found. Run `npm run e2e`, which builds first.')
