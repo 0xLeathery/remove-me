@@ -2,12 +2,15 @@ import Link from 'next/link'
 import { RequestsTable } from '@/components/requests/requests-table'
 import { todayIso } from '@/lib/dates'
 import { listRequestSummaries } from '@/lib/db/repositories/requests'
+import { requireProfile } from '@/lib/profile/guard'
 import { requireUnlocked } from '@/lib/vault'
 
 export const metadata = { title: 'Requests | remove-me' }
 
 export default async function RequestsPage() {
-  await requireUnlocked()
+  const vault = await requireUnlocked()
+  // First run: no profile yet, so start with the onboarding wizard.
+  await requireProfile(vault)
   const requests = listRequestSummaries()
 
   return (

@@ -1,8 +1,8 @@
 import Link from 'next/link'
 import { RequestsTable } from '@/components/requests/requests-table'
 import { todayIso } from '@/lib/dates'
-import { getProfile } from '@/lib/db/repositories/profiles'
 import { listRequestSummaries } from '@/lib/db/repositories/requests'
+import { requireProfile } from '@/lib/profile/guard'
 import { isOverdue } from '@/lib/requests/due'
 import { requireUnlocked } from '@/lib/vault'
 
@@ -13,7 +13,8 @@ const link = 'underline underline-offset-4'
 export default async function DashboardPage() {
   const vault = await requireUnlocked()
 
-  const profile = await getProfile(vault)
+  // First run: no profile yet, so start with the onboarding wizard.
+  await requireProfile(vault)
   const requests = listRequestSummaries()
   const today = todayIso()
 
@@ -27,17 +28,7 @@ export default async function DashboardPage() {
         Dashboard
       </h1>
 
-      {!profile && (
-        <p className="mt-4">
-          Start by saving your{' '}
-          <Link href="/profile" prefetch={false} className={link}>
-            profile
-          </Link>
-          : the letters need your name and a contact email.
-        </p>
-      )}
-
-      {profile && requests.length === 0 && (
+      {requests.length === 0 && (
         <p className="mt-4">
           No requests yet. Choose a broker on the{' '}
           <Link href="/brokers" prefetch={false} className={link}>

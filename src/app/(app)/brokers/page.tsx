@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { formatLongDate } from '@/lib/dates'
-import { getProfile } from '@/lib/db/repositories/profiles'
+import { requireProfile } from '@/lib/profile/guard'
 import { getRulePack, letterChannel, listBrokers, type BrokerEntry, type Channel } from '@/lib/registry'
 import { CHANNEL_LABELS, KIND_LABELS } from '@/lib/requests/labels'
 import { requireUnlocked } from '@/lib/vault'
@@ -143,8 +143,9 @@ function BrokerItem({ broker, hasProfile }: { broker: BrokerEntry; hasProfile: b
 export default async function BrokersPage() {
   const vault = await requireUnlocked()
 
+  // First run: no profile yet, so start with the onboarding wizard.
+  const profile = await requireProfile(vault)
   const brokers = listBrokers()
-  const profile = await getProfile(vault)
   const rules = getRulePack('AU')
 
   return (
