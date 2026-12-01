@@ -9,10 +9,12 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/*": ["./registry/**/*"],
   },
-  // The tracer also sweeps up source files whose path looks like a registry
-  // folder (for example src/lib/registry). The server never reads them.
+  // The tracer also sweeps up files whose path looks like a registry folder
+  // (for example src/lib/registry, and the made-up broker the tests use in
+  // test-fixtures/registry). The server never reads them, and a test broker
+  // has no place in a build.
   outputFileTracingExcludes: {
-    "/*": ["./src/**/*"],
+    "/*": ["./src/**/*", "./test-fixtures/**/*"],
   },
   // Do not announce the framework in an `X-Powered-By` header. The other
   // security headers are set per response in src/proxy.ts.
