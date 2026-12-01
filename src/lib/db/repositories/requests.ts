@@ -1,0 +1,297 @@
+/**
+ * Requests: one letter (or, later, one web-form submission) to one broker.
+ *
+ * Plaintext columns say what kind of request it is and where it stands:
+ * broker, kind, channel, status, reference code, template, sent and due
+ * dates. The letter itself (recipient, subject, body, which identifiers it
+ * discloses) is sealed.
+ *
+ * `sent_at` and `due_at` are calendar dates (`YYYY-MM-DD`). Whether a
+ * request is overdue is worked out when a page is rendered
+ * (`src/lib/requests/due.ts`) and is never stored.
+ */
+import 'server-only'
+import { randomUUID } from 'node:crypto'
+import { getDb } from '@/lib/db'
+import type { UnlockedVault } from '@/lib/vault'
+import { insertRequestEvent } from './request-events'
+
+export const REQUEST_STATUSES = [
+  'draft',
+  'sent',
+  'acknowledged',
+  'action_required',
+  'completed',
+  'refused',
+  'closed',
+  'escalated',
+] as const
+export type RequestStatus = (typeof REQUEST_STATUSES)[number]
+
+/** The sealed part of a request: a snapshot of what was (or will be) sent. */
+export interface RequestLetter {
+  recipient: {
+    name: string
+    /** Present for the post channel. */
+    postalAddress?: string
+    /** Present for the email channel. */
+    email?: string
+  }
+  subject: string
+  body: string
+  /** IDs of the `identifiers` rows whose values the letter discloses. */
+  identifierIds: string[]
+  /** The response time the letter states, used for the due date. */
+  responseDays: number
+}
+
+interface RequestRow {
+  id: string
+  profile_id: string
+  broker_slug: string
+  kind: string
+  legal_basis: string
+  channel: string
+  status: RequestStatus
+  ref_token: string
+  template_id: string
+  template_version: number
+  sealed: string
+  sent_at: string | null
+  due_at: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface RequestRecord {
+  id: string
+  profileId: string
+  brokerSlug: string
+  kind: string
+  legalBasis: string
+  channel: string
+  status: RequestStatus
+  refToken: string
+  templateId: string
+  templateVersion: number
+  letter: RequestLetter
+  sentAt: string | null
+  dueAt: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+/** A request without its sealed content, for lists. */
+export interface RequestSummary {
+  id: string
+  brokerSlug: string
+  brokerName: string
+  kind: string
+  channel: string
+  status: RequestStatus
+  refToken: string
+  sentAt: string | null
+  dueAt: string | null
+  createdAt: string
+}
+
+export interface NewRequest {
+  profileId: string
+  brokerSlug: string
+  kind: string
+  legalBasis: string
+  channel: string
+  refToken: string
+  templateId: string
+  templateVersion: number
+  letter: RequestLetter
+}
+
+const COLUMNS = `id, profile_id, broker_slug, kind, legal_basis, channel, status, ref_token,
+  template_id, template_version, sealed, sent_at, due_at, created_at, updated_at`
+
+function getRow(id: string): RequestRow | undefined {
+  return getDb().get<RequestRow>(`SELECT ${COLUMNS} FROM requests WHERE id = ?`, id)
+}
+
+async function toRecord(vault: UnlockedVault, row: RequestRow): Promise<RequestRecord> {
+  return {
+    id: row.id,
+    profileId: row.profile_id,
+    brokerSlug: row.broker_slug,
+    kind: row.kind,
+    legalBasis: row.legal_basis,
+    channel: row.channel,
+    status: row.status,
+    refToken: row.ref_token,
+    templateId: row.template_id,
+    templateVersion: row.template_version,
+    letter: await vault.open<RequestLetter>('requests', row.id, row.sealed),
+    sentAt: row.sent_at,
+    dueAt: row.due_at,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  }
+}
+
+/** Whether a reference code is already taken. */
+export function refTokenExists(refToken: string): boolean {
+  return getDb().get('SELECT 1 AS found FROM requests WHERE ref_token = ?', refToken) !== undefined
+}
+
+/**
+ * Stores a new draft and its `created` event.
+ * @throws when the reference code is already used, or the profile or broker does not exist
+ */
+export async function createRequest(vault: UnlockedVault, input: NewRequest): Promise<RequestRecord> {
+  const id = randomUUID()
+  const sealed = await vault.seal('requests', id, input.letter)
+  const now = new Date().toISOString()
+
+  const db = getDb()
+  db.transaction(() => {
+    db.run(
+      `INSERT INTO requests
+         (id, profile_id, broker_slug, kind, legal_basis, channel, status, ref_token,
+          template_id, template_version, sealed, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?)`,
+      id,
+      input.profileId,
+      input.brokerSlug,
+      input.kind,
+      input.legalBasis,
+      input.channel,
+      input.refToken,
+      input.templateId,
+      input.templateVersion,
+      sealed,
+      now,
+      now
+    )
+    insertRequestEvent({ id: randomUUID(), requestId: id, type: 'created', occurredAt: now, sealed: null })
+  })
+
+  return {
+    id,
+    profileId: input.profileId,
+    brokerSlug: input.brokerSlug,
+    kind: input.kind,
+    legalBasis: input.legalBasis,
+    channel: input.channel,
+    status: 'draft',
+    refToken: input.refToken,
+    templateId: input.templateId,
+    templateVersion: input.templateVersion,
+    letter: input.letter,
+    sentAt: null,
+    dueAt: null,
+    createdAt: now,
+    updatedAt: now,
+  }
+}
+
+/** One request with its letter, or `null`. */
+export async function getRequest(vault: UnlockedVault, id: string): Promise<RequestRecord | null> {
+  const row = getRow(id)
+  return row ? toRecord(vault, row) : null
+}
+
+/** Every request, newest first, without sealed content. */
+export function listRequestSummaries(): RequestSummary[] {
+  const rows = getDb().all<{
+    id: string
+    broker_slug: string
+    broker_name: string | null
+    kind: string
+    channel: string
+    status: RequestStatus
+    ref_token: string
+    sent_at: string | null
+    due_at: string | null
+    created_at: string
+  }>(
+    `SELECT r.id, r.broker_slug, json_extract(b.data, '$.name') AS broker_name, r.kind, r.channel,
+            r.status, r.ref_token, r.sent_at, r.due_at, r.created_at
+       FROM requests r JOIN brokers b ON b.slug = r.broker_slug
+      ORDER BY r.created_at DESC, r.rowid DESC`
+  )
+  return rows.map((row) => ({
+    id: row.id,
+    brokerSlug: row.broker_slug,
+    brokerName: row.broker_name ?? row.broker_slug,
+    kind: row.kind,
+    channel: row.channel,
+    status: row.status,
+    refToken: row.ref_token,
+    sentAt: row.sent_at,
+    dueAt: row.due_at,
+    createdAt: row.created_at,
+  }))
+}
+
+/**
+ * Replaces the subject and body of a draft.
+ * @returns false when the request does not exist or is no longer a draft
+ */
+export async function saveDraftLetter(
+  vault: UnlockedVault,
+  id: string,
+  wording: { subject: string; body: string }
+): Promise<boolean> {
+  const row = getRow(id)
+  if (!row || row.status !== 'draft') return false
+
+  const letter = await vault.open<RequestLetter>('requests', row.id, row.sealed)
+  const sealed = await vault.seal('requests', row.id, { ...letter, ...wording })
+  const result = getDb().run(
+    "UPDATE requests SET sealed = ?, updated_at = ? WHERE id = ? AND status = 'draft'",
+    sealed,
+    new Date().toISOString(),
+    id
+  )
+  return result.changes === 1
+}
+
+/**
+ * Moves a draft to `sent`, with its sent and due dates, the final wording
+ * (when given) and a `sent` event, in one transaction.
+ * @returns false when the request does not exist or is no longer a draft
+ */
+export async function markRequestSent(
+  vault: UnlockedVault,
+  id: string,
+  input: { sentAt: string; dueAt: string; subject?: string; body?: string }
+): Promise<boolean> {
+  const row = getRow(id)
+  if (!row || row.status !== 'draft') return false
+
+  const letter = await vault.open<RequestLetter>('requests', row.id, row.sealed)
+  const sealed = await vault.seal('requests', row.id, {
+    ...letter,
+    subject: input.subject ?? letter.subject,
+    body: input.body ?? letter.body,
+  })
+
+  const db = getDb()
+  return db.transaction(() => {
+    const result = db.run(
+      `UPDATE requests
+          SET status = 'sent', sent_at = ?, due_at = ?, sealed = ?, updated_at = ?
+        WHERE id = ? AND status = 'draft'`,
+      input.sentAt,
+      input.dueAt,
+      sealed,
+      new Date().toISOString(),
+      id
+    )
+    if (result.changes !== 1) return false
+    insertRequestEvent({
+      id: randomUUID(),
+      requestId: id,
+      type: 'sent',
+      occurredAt: input.sentAt,
+      sealed: null,
+    })
+    return true
+  })
+}
