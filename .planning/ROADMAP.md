@@ -7,6 +7,7 @@ Each milestone ends with something a real person can do. One milestone at a time
 - [x] **M2** Australia complete
 - [ ] **M3** Tracking, follow-ups, escalation
 - [ ] **M3b** Other countries
+- [ ] **M3c** Household and upkeep
 - [ ] **M4** Ready for strangers
 - [ ] **M5** Opt-in extras
 
@@ -72,18 +73,27 @@ Scope changed on 2026-12-01: other regimes' letters and rule packs moved out to 
 - Registry: structured form fields, verified and unverified entries, `npm run registry:check` in CI, the 59 US seeds converted and hidden as unverified, and an Australian starter set in which every contact detail is read from the broker's own site.
 - **Done when:** a fake Australian persona gets from clone to a correct ready-to-send request for a verified Australian broker in under ten minutes, by each channel, and an invalid registry file fails CI.
 
-## M3: Tracking, follow-ups, guided forms
+## M3: Tracking, replies, complaints and escalation (in progress; brief: `briefs/M3-tracking-escalation.md`)
 
-- Dashboard: counts by state and a "needs your attention" list.
-- Timeline per request; log a reply by hand (acknowledged, asked for ID, completed, refused).
-- Follow-up letter; escalation pack driven by the rule pack (Australia: an OAIC complaint summary with dates).
-- Guided web-form mode from the registry's steps; re-check reminders; per-country one-off actions (Australia: Do Not Call Register); additional household profiles; change passphrase; encrypted backup restore.
-- **Done when:** with the clock moved past the due date, a sent request shows as overdue with a ready follow-up draft, and backup → delete everything → restore round-trips.
+Scope changed on 2026-12-01: the guided web form was done in M2, and additional household profiles, re-check reminders and recording web forms' fields moved to M3c, to keep this wave reviewable.
+
+- Record replies by hand (acknowledged, asked for something, done, refused, closed); a timeline per request; what a request disclosed is kept as sent.
+- Overdue requests, and the complaint to the organisation that the OAIC requires before it will take a complaint.
+- The OAIC complaint: each thing its form asks for, filled from the timeline, for the person to paste in.
+- Dashboard with counts and a "needs your attention" list; a page of one-off actions (Australia: the Do Not Call Register).
+- Change passphrase, new recovery key, restore from a backup file; a batch of Minor findings from the M2 review.
+- **Done when:** a request sent more than 30 days ago shows as overdue with a complaint ready to send, and backup → delete everything → restore round-trips.
 
 ## M3b: Other countries
 
 - Rule packs and letters for GDPR/UK erasure and objection, CCPA deletion and opt-out, and a generic letter, each checked against the regulator's published text.
 - Verification of the US entries people actually need, promoted from unverified one at a time.
+
+## M3c: Household and upkeep
+
+- Additional household profiles in one vault.
+- Reminders to check a broker again after a request is finished (brokers re-acquire data).
+- Web forms' fields recorded for the verified entries, and which kinds of request each channel takes.
 
 ## M4: Ready for strangers
 
