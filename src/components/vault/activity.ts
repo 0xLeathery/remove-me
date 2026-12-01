@@ -1,6 +1,7 @@
 /**
  * Tells the server that the person is typing, so that the idle lock does
- * not close the vault under a long edit that has not been saved yet.
+ * not close the vault under a long edit that has not been saved yet. Used
+ * by the letter editor, the onboarding wizard and the profile cards.
  *
  * Without this, only requests count as activity: a letter edited for
  * longer than the idle limit would be thrown away when the screen left for

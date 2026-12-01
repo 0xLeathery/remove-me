@@ -4,6 +4,7 @@ import type { FieldValues, UseFormReturn } from 'react-hook-form'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Form } from '@/components/ui/form'
+import { noteTyping } from '@/components/vault/activity'
 import { useHydrated } from '@/lib/use-hydrated'
 import { useWizardStore } from '@/stores/wizard-store'
 
@@ -47,9 +48,13 @@ export function StepFrame<Values extends FieldValues>({
             method="post"
             className="space-y-6"
             onSubmit={form.handleSubmit(() => onNext(form.getValues()))}
-            // The first keystroke anywhere means there is something to lose.
             onChange={() => {
+              // The first keystroke anywhere means there is something to lose.
               if (!useWizardStore.getState().started) useWizardStore.setState({ started: true })
+              // Nothing is sent to the server until the last step: tell it
+              // now and then that someone is here, or a slow typist would
+              // find the vault locked at "Save profile".
+              noteTyping()
             }}
           >
             {children}

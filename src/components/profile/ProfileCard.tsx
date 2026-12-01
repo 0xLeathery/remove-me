@@ -9,6 +9,7 @@ import type { z } from 'zod'
 import { Button } from '@/components/ui/button'
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Form } from '@/components/ui/form'
+import { noteTyping } from '@/components/vault/activity'
 import { useUnsavedWarning } from '@/components/vault/unsaved-warning'
 import { entriesResolver } from '@/lib/profile/resolver'
 import type { SaveResult } from '@/lib/profile/types'
@@ -119,7 +120,7 @@ export function ProfileCard<Values extends FieldValues>({
       <CardContent>
         {isEditing ? (
           <Form {...form}>
-            <form noValidate method="post" onSubmit={submit} className="space-y-4">
+            <form noValidate method="post" onSubmit={submit} onChange={noteTyping} className="space-y-4">
               {edit(form)}
               <p role="alert" aria-live="assertive" className="text-destructive text-sm empty:hidden">
                 {problem}
