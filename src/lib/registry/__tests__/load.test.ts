@@ -146,6 +146,20 @@ describe('loadRegistry on a broken registry', () => {
     expect(() => loadRegistry(dir)).toThrow(/other-name\.yaml/)
   })
 
+  it('treats a missing registry directory as an error, not as an empty registry', () => {
+    const missing = join(dir, 'not-here')
+    expect(() => loadRegistry(missing)).toThrow(RegistryError)
+    expect(() => loadRegistry(missing)).toThrow(/not-here/)
+  })
+
+  it('treats a missing brokers or rules folder as an error', () => {
+    rmSync(join(dir, 'rules'), { recursive: true })
+    expect(() => loadRegistry(dir)).toThrow(/rules/)
+    mkdirSync(join(dir, 'rules'))
+    rmSync(join(dir, 'brokers'), { recursive: true })
+    expect(() => loadRegistry(dir)).toThrow(/brokers/)
+  })
+
   it('names the file when the YAML cannot be parsed', () => {
     writeFileSync(join(dir, 'brokers', 'example-broker.yaml'), 'slug: [unclosed')
     expect(() => loadRegistry(dir)).toThrow(/example-broker\.yaml/)

@@ -21,10 +21,10 @@ export interface Registry {
   hashes: Record<string, string>
 }
 
-/** A registry file that cannot be used. The message names the file. */
+/** A registry file or folder that cannot be used. The message names it. */
 export class RegistryError extends Error {
   constructor(file: string, problem: string) {
-    super(`Registry file ${file}: ${problem}`)
+    super(`Registry ${file}: ${problem}`)
     this.name = 'RegistryError'
   }
 }
@@ -35,7 +35,9 @@ export function registryDir(): string {
 }
 
 function yamlFiles(dir: string): string[] {
-  if (!existsSync(dir)) return []
+  // A missing folder means the registry did not travel with the app. Reading
+  // it as empty would mark every broker as removed.
+  if (!existsSync(dir)) throw new RegistryError(dir, 'the folder is missing')
   return readdirSync(dir)
     .filter((name) => name.endsWith('.yaml'))
     .sort()
