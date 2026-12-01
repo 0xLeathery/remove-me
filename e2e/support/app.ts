@@ -11,7 +11,7 @@
  * spare port. Only the fake persona below may be typed into it.
  */
 import { spawn, type ChildProcess } from 'node:child_process'
-import { copyFileSync, cpSync, createWriteStream, mkdtempSync, readdirSync, rmSync, symlinkSync } from 'node:fs'
+import { copyFileSync, cpSync, createWriteStream, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync } from 'node:fs'
 import { request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -96,27 +96,43 @@ export const FIXTURE_BROKER = {
 } as const
 
 /**
- * A stand-in for the build folder whose registry also holds the made-up
- * broker, in the system's temporary directory. Nothing is written into the
+ * A stand-in for the project folder whose registry also holds the made-up
+ * brokers, in the system's temporary directory. Nothing is written into the
  * build itself, so a run that is killed leaves no test broker for a later
  * `npm start` to serve.
  *
- * The built server reads `registry/` in the folder its `server.js` is in.
- * So: a copy of `server.js` and of the registry (plus the test broker),
- * and links to everything else in the build.
+ * It is laid out like the project, so that the start script itself runs
+ * the server from it, as it does for `npm start`:
+ *
+ *   <root>/scripts/start.mjs            a copy of the project's start script
+ *   <root>/.next/standalone/server.js   a copy of the built server
+ *   <root>/.next/standalone/registry/   a copy of the built registry, plus the test brokers
+ *   <root>/.next/standalone/<the rest>  links to everything else in the build
+ *
+ * The start script finds the build beside itself (`../.next/standalone`),
+ * and the built server reads `registry/` in the folder its `server.js` is
+ * in. Both are copies, not links: Node would follow a link back into the
+ * project and find the real build.
+ *
+ * @returns the stand-in folder, and the start script inside it
  */
-function serverRootWithFixtureBrokers(): string {
+function projectRootWithFixtureBrokers(): { root: string; startScript: string } {
   const root = mkdtempSync(join(tmpdir(), 'remove-me-e2e-server-'))
+  const standalone = join(root, '.next', 'standalone')
+  mkdirSync(standalone, { recursive: true })
   for (const name of readdirSync(STANDALONE)) {
     if (name === 'server.js' || name === 'registry') continue
-    symlinkSync(join(STANDALONE, name), join(root, name))
+    symlinkSync(join(STANDALONE, name), join(standalone, name))
   }
-  copyFileSync(join(STANDALONE, 'server.js'), join(root, 'server.js'))
-  cpSync(join(STANDALONE, 'registry'), join(root, 'registry'), { recursive: true })
+  copyFileSync(join(STANDALONE, 'server.js'), join(standalone, 'server.js'))
+  cpSync(join(STANDALONE, 'registry'), join(standalone, 'registry'), { recursive: true })
   for (const name of readdirSync(FIXTURE_BROKERS)) {
-    copyFileSync(join(FIXTURE_BROKERS, name), join(root, 'registry', 'brokers', name))
+    copyFileSync(join(FIXTURE_BROKERS, name), join(standalone, 'registry', 'brokers', name))
   }
-  return root
+  mkdirSync(join(root, 'scripts'))
+  const startScript = join(root, 'scripts', 'start.mjs')
+  copyFileSync(join(REPO_ROOT, 'scripts', 'start.mjs'), startScript)
+  return { root, startScript }
 }
 
 export interface RawResponse {
@@ -196,10 +212,10 @@ export interface StartOptions {
    */
   unconfiguredDataDir?: boolean
   /**
-   * Also serve the made-up broker of `test-fixtures/registry/`
-   * (`FIXTURE_BROKER`). The server then runs from a stand-in for the build
-   * folder in the temporary directory (`serverRootWithFixtureBrokers`),
-   * with the start script's settings; the build folder itself is never
+   * Also serve the made-up brokers of `test-fixtures/registry/`
+   * (`FIXTURE_BROKER`). The start script then runs the server from a
+   * stand-in for the project folder in the temporary directory
+   * (`projectRootWithFixtureBrokers`); the build folder itself is never
    * changed.
    */
   fixtureBrokers?: boolean
@@ -225,7 +241,7 @@ export async function startApp(options: StartOptions): Promise<AppServer> {
   // else in the evidence folder is touched.
   rmSync(logPath, { force: true })
   let child: ChildProcess | null = null
-  const fixtureRoot = options.fixtureBrokers ? serverRootWithFixtureBrokers() : null
+  const fixture = options.fixtureBrokers ? projectRootWithFixtureBrokers() : null
 
   async function start(): Promise<void> {
     if ((await probe()) !== null) {
@@ -240,20 +256,18 @@ export async function startApp(options: StartOptions): Promise<AppServer> {
     }
 
     const log = createWriteStream(logPath, { flags: 'a' })
-    // As shipped: the start script. With the test broker: the same server
-    // from its stand-in folder, given what the start script would set.
+    // Always the start script, as `npm start` runs it. With the test
+    // brokers it is the copy in the stand-in folder, which finds the
+    // stand-in build beside itself.
     const started = spawn(
       process.execPath,
-      fixtureRoot
-        ? [join(fixtureRoot, 'server.js')]
-        : [join(REPO_ROOT, 'scripts', 'start.mjs'), '--hostname', HOST, '--port', String(PORT)],
+      [fixture?.startScript ?? join(REPO_ROOT, 'scripts', 'start.mjs'), '--hostname', HOST, '--port', String(PORT)],
       {
         cwd: options.unconfiguredDataDir ? base : REPO_ROOT,
         env: {
           ...env,
           ...options.env,
           ...(options.unconfiguredDataDir ? {} : { REMOVE_ME_DATA_DIR: dataDir }),
-          ...(fixtureRoot ? { HOSTNAME: HOST, PORT: String(PORT), NEXT_TELEMETRY_DISABLED: '1' } : {}),
           NODE_ENV: 'production',
         },
         stdio: ['ignore', 'pipe', 'pipe'],
@@ -303,7 +317,7 @@ export async function startApp(options: StartOptions): Promise<AppServer> {
     async stop() {
       await halt()
       // Links are removed as links: the build they point into is untouched.
-      if (fixtureRoot) rmSync(fixtureRoot, { recursive: true, force: true })
+      if (fixture) rmSync(fixture.root, { recursive: true, force: true })
       rmSync(base, { recursive: true, force: true })
     },
   }
