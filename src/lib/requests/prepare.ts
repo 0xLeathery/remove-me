@@ -15,7 +15,7 @@ import {
   refTokenExists,
   type RequestLetter,
 } from '@/lib/db/repositories/requests'
-import { getBroker, getRulePack, letterChannel } from '@/lib/registry'
+import { getBroker, getRulePack, letterChannel, regimeOf } from '@/lib/registry'
 import type { UnlockedVault } from '@/lib/vault'
 import { dueDate } from './due'
 import { generateRef } from './ref'
@@ -36,11 +36,6 @@ function newRef(): string {
     if (!refTokenExists(ref)) return ref
   }
   throw new Error('Could not make a new reference code')
-}
-
-/** The legal regime of a jurisdiction: `AU-QLD` → `AU`. */
-function regimeOf(jurisdiction: string): string {
-  return jurisdiction.split('-')[0]
 }
 
 /**

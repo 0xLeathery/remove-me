@@ -3,6 +3,10 @@
  * from the user (source `custom`). `data` is the broker entry as JSON: it
  * is public information, so nothing here is sealed. Rows are never deleted;
  * a broker that leaves the registry gets `removed_at`.
+ *
+ * The table is what requests point at (`requests.broker_slug`) and what
+ * names a broker in lists. It is plaintext, so nothing reads a contact
+ * detail from it: those come from the registry files (`src/lib/registry`).
  */
 import 'server-only'
 import { getDb } from '@/lib/db'
@@ -83,13 +87,6 @@ export function markRegistryBrokersRemoved(keepSlugs: readonly string[], now: st
     removed += 1
   }
   return removed
-}
-
-/** Every broker that has not been removed, by slug. */
-export function listBrokerRows(): BrokerRow[] {
-  return getDb().all<BrokerRow>(
-    `SELECT ${COLUMNS} FROM brokers WHERE removed_at IS NULL ORDER BY slug`
-  )
 }
 
 /** One broker by slug (also when removed, so old requests can still name it). */

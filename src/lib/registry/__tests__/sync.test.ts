@@ -2,11 +2,25 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { closeDb, dbFileExists, getDb } from '@/lib/db'
 import { createTestVault, type TestVault } from '@/lib/db/repositories/__tests__/helpers'
-import { getBroker, getRulePack, listBrokers } from '../index'
+import {
+  brokerName,
+  getBroker,
+  getRulePack,
+  letterChannel,
+  letterChannels,
+  listBrokers,
+  listUnverifiedBrokers,
+  listVerifiedBrokers,
+  regimeOf,
+  webFormChannel,
+} from '../index'
 import { loadRegistry } from '../load'
 import { syncRegistry } from '../sync'
 
 let test: TestVault
+
+/** Everything in the registry shipped with the app. Two of the entries are verified. */
+const TOTAL = loadRegistry().brokers.length
 
 beforeEach(async () => {
   test = await createTestVault()
@@ -33,12 +47,13 @@ function rows(): Row[] {
 describe('syncRegistry', () => {
   it('inserts each registry broker once', () => {
     const registry = loadRegistry()
-    expect(syncRegistry(registry)).toEqual({ inserted: 2, updated: 0, unchanged: 0, removed: 0 })
-    expect(rows().map((row) => [row.slug, row.source, row.verify_status])).toEqual([
+    expect(syncRegistry(registry)).toEqual({ inserted: TOTAL, updated: 0, unchanged: 0, removed: 0 })
+    expect(rows().map((row) => [row.slug, row.source, row.verify_status]).slice(0, 2)).toEqual([
       ['equifax-marketing-au', 'registry', 'verified'],
       ['experian-au', 'registry', 'verified'],
     ])
-    expect(syncRegistry(registry)).toEqual({ inserted: 0, updated: 0, unchanged: 2, removed: 0 })
+    expect(rows().filter((row) => row.verify_status === 'unverified')).toHaveLength(TOTAL - 2)
+    expect(syncRegistry(registry)).toEqual({ inserted: 0, updated: 0, unchanged: TOTAL, removed: 0 })
   })
 
   it('updates a row whose content changed, by slug', () => {
@@ -48,7 +63,7 @@ describe('syncRegistry', () => {
     const changed = structuredClone(registry)
     changed.brokers[0].notes = 'Changed.'
     changed.hashes[changed.brokers[0].slug] = 'f'.repeat(64)
-    expect(syncRegistry(changed)).toEqual({ inserted: 0, updated: 1, unchanged: 1, removed: 0 })
+    expect(syncRegistry(changed)).toEqual({ inserted: 0, updated: 1, unchanged: TOTAL - 1, removed: 0 })
 
     const row = rows().find((item) => item.slug === changed.brokers[0].slug)
     expect(row?.content_hash).toBe('f'.repeat(64))
@@ -62,8 +77,8 @@ describe('syncRegistry', () => {
     const smaller = structuredClone(registry)
     const [gone] = smaller.brokers.splice(0, 1)
     delete smaller.hashes[gone.slug]
-    expect(syncRegistry(smaller)).toEqual({ inserted: 0, updated: 0, unchanged: 1, removed: 1 })
-    expect(rows()).toHaveLength(2)
+    expect(syncRegistry(smaller)).toEqual({ inserted: 0, updated: 0, unchanged: TOTAL - 1, removed: 1 })
+    expect(rows()).toHaveLength(TOTAL)
     expect(rows().find((row) => row.slug === gone.slug)?.removed_at).not.toBeNull()
 
     // It comes back when the registry lists it again.
@@ -86,13 +101,32 @@ describe('syncRegistry', () => {
 })
 
 describe('reading brokers', () => {
-  it('syncs on first read and lists the registry brokers by name', () => {
+  it('syncs on first read and lists every registry broker by name', () => {
     expect(rows()).toHaveLength(0)
-    expect(listBrokers().map((entry) => entry.name)).toEqual([
+    const names = listBrokers().map((entry) => entry.name)
+    expect(names).toHaveLength(TOTAL)
+    expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b, 'en')))
+    expect(rows()).toHaveLength(TOTAL)
+  })
+
+  it('lists for a regime only the verified brokers that cover it', () => {
+    expect(listVerifiedBrokers('AU').map((entry) => entry.name)).toEqual([
       'Equifax Australia Marketing Services',
       'Experian Australia',
     ])
-    expect(rows()).toHaveLength(2)
+    expect(listVerifiedBrokers('US')).toEqual([])
+    expect(listVerifiedBrokers('NZ')).toEqual([])
+  })
+
+  it('lists the unverified entries apart, and offers no channel of theirs', () => {
+    const unverified = listUnverifiedBrokers()
+    expect(unverified).toHaveLength(TOTAL - 2)
+    for (const entry of unverified) {
+      expect(entry.verification.status).toBe('unverified')
+      expect(letterChannels(entry)).toEqual([])
+      expect(letterChannel(entry)).toBeNull()
+      expect(webFormChannel(entry)).toBeNull()
+    }
   })
 
   it('finds one broker by slug', () => {
@@ -102,17 +136,61 @@ describe('reading brokers', () => {
     expect(getBroker('nobody')).toBeNull()
   })
 
-  it('does not list a removed broker', () => {
+  it('offers a letter by email first, then by post, and knows a web form', () => {
+    const equifax = getBroker('equifax-marketing-au')!
+    expect(letterChannels(equifax).map((channel) => channel.type)).toEqual(['email', 'post'])
+    expect(letterChannel(equifax)?.type).toBe('email')
+    expect(webFormChannel(equifax)).toBeNull()
+
+    const experian = getBroker('experian-au')!
+    expect(letterChannels(experian)).toEqual([])
+    expect(webFormChannel(experian)?.url).toBe('https://www.experian.com.au/data-and-marketing/consumer-opt-out')
+  })
+
+  // The table is plaintext: whoever can write the file can change it. Where
+  // a letter goes must come from the registry files.
+  it('never takes a contact detail from the database copy', () => {
+    listBrokers()
+    const forged = JSON.parse(rows().find((row) => row.slug === 'equifax-marketing-au')!.data)
+    forged.channels = [{ type: 'email', address: 'someone-else@example.test' }]
+    forged.legal_name = 'Someone Else Pty Ltd'
+    getDb().run("UPDATE brokers SET data = ? WHERE slug = 'equifax-marketing-au'", JSON.stringify(forged))
+
+    const equifax = getBroker('equifax-marketing-au')!
+    expect(equifax.legal_name).toBe('Equifax Australia Marketing Services Pty Limited')
+    expect(letterChannel(equifax)).toEqual({ type: 'email', address: 'customercomplaintsAU@equifax.com' })
+    expect(JSON.stringify(listBrokers())).not.toContain('someone-else@example.test')
+  })
+
+  it('still lists a broker whose database row was marked removed by hand', () => {
     listBrokers()
     getDb().run("UPDATE brokers SET removed_at = '2026-12-01T00:00:00.000Z' WHERE slug = 'experian-au'")
-    expect(listBrokers().map((entry) => entry.slug)).toEqual(['equifax-marketing-au'])
+    expect(listBrokers().map((entry) => entry.slug)).toContain('experian-au')
+  })
+
+  it('names a broker that has left the registry from the database copy, and gives nothing else of it', () => {
+    listBrokers()
+    const now = new Date().toISOString()
+    getDb().run(
+      `INSERT INTO brokers (slug, source, data, content_hash, verify_status, removed_at, created_at, updated_at)
+       VALUES ('gone-broker', 'registry', ?, 'x', 'verified', ?, ?, ?)`,
+      JSON.stringify({ name: 'Gone Broker', channels: [{ type: 'email', address: 'gone@example.test' }] }),
+      now,
+      now,
+      now
+    )
+    expect(brokerName('gone-broker')).toBe('Gone Broker')
+    expect(getBroker('gone-broker')).toBeNull()
+    expect(brokerName('equifax-marketing-au')).toBe('Equifax Australia Marketing Services')
+    expect(brokerName('nobody')).toBeNull()
   })
 
   it('syncs again after the database has been closed and reopened', () => {
     listBrokers()
     getDb().run('DELETE FROM brokers')
     closeDb()
-    expect(listBrokers()).toHaveLength(2)
+    expect(listBrokers()).toHaveLength(TOTAL)
+    expect(rows()).toHaveLength(TOTAL)
   })
 })
 
@@ -123,5 +201,10 @@ describe('rule packs', () => {
     expect(getRulePack('AU')?.response_days).toBe(30)
     expect(getRulePack('NZ')).toBeNull()
     expect(dbFileExists()).toBe(false)
+  })
+
+  it('reads the regime from a jurisdiction code', () => {
+    expect(regimeOf('AU-QLD')).toBe('AU')
+    expect(regimeOf('NZ')).toBe('NZ')
   })
 })

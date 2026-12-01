@@ -1,7 +1,14 @@
 import Link from 'next/link'
 import { formatLongDate } from '@/lib/dates'
 import { requireProfile } from '@/lib/profile/guard'
-import { getRulePack, letterChannel, listBrokers, type BrokerEntry, type Channel } from '@/lib/registry'
+import {
+  getRulePack,
+  letterChannel,
+  listVerifiedBrokers,
+  regimeOf,
+  type BrokerEntry,
+  type Channel,
+} from '@/lib/registry'
 import { CHANNEL_LABELS, KIND_LABELS } from '@/lib/requests/labels'
 import { requireUnlocked } from '@/lib/vault'
 import { PrepareButton } from './prepare-button'
@@ -154,8 +161,11 @@ export default async function BrokersPage() {
 
   // First run: no profile yet, so start with the onboarding wizard.
   const profile = await requireProfile(vault)
-  const brokers = listBrokers()
-  const rules = getRulePack('AU')
+  // Only entries checked against the company's own site, for the law that
+  // applies where the person lives.
+  const regime = regimeOf(profile.jurisdiction)
+  const brokers = listVerifiedBrokers(regime)
+  const rules = getRulePack(regime)
 
   return (
     <section aria-labelledby="page-heading">
