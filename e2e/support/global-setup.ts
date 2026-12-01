@@ -4,6 +4,7 @@ import {
   EVIDENCE_DIR,
   FIX_EVIDENCE_DIR,
   M3C_EVIDENCE_DIR,
+  M3C_FIX_EVIDENCE_DIR,
   M3_EVIDENCE_DIR,
   M3_FIX_EVIDENCE_DIR,
   REPO_ROOT,
@@ -22,6 +23,7 @@ export default function globalSetup() {
   mkdirSync(M3_EVIDENCE_DIR, { recursive: true })
   mkdirSync(M3_FIX_EVIDENCE_DIR, { recursive: true })
   mkdirSync(M3C_EVIDENCE_DIR, { recursive: true })
+  mkdirSync(M3C_FIX_EVIDENCE_DIR, { recursive: true })
 
   if (!existsSync(join(REPO_ROOT, '.next', 'standalone', 'server.js'))) {
     throw new Error('No production build found. Run `npm run e2e`, which builds first.')

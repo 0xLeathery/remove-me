@@ -5,7 +5,9 @@
  *   and dashboard are her own; switching back shows Zebediah's.
  * - B-R2: while Marigold is active, the address of one of Zebediah's
  *   requests answers 404, and a server action sent with his request's ID
- *   changes nothing.
+ *   changes nothing: from a tab still showing his request it is refused
+ *   because the page was for someone else (M3c fix round), and the same
+ *   request sent as a page of hers would send it finds no such request.
  * - B-R3: "Everyone" on the dashboard counts both people's requests and
  *   names the person on each row; following a row switches person.
  * - B-R5: after both people have requests, replies and a complaint, neither
@@ -23,7 +25,7 @@
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { expect, test, type BrowserContext, type Page } from '@playwright/test'
+import { expect, test, type BrowserContext, type Page, type Request } from '@playwright/test'
 import {
   BASE_URL,
   M3C_EVIDENCE_DIR,
@@ -178,6 +180,47 @@ async function holdAsItIs(target: Page): Promise<void> {
   const first = await target.request.get('/vault/status')
   const body = await first.text()
   await target.route('**/vault/status', (route) => route.fulfill({ status: 200, contentType: 'application/json', body }))
+}
+
+/** What a page answers when it was rendered for someone the session no longer works on. */
+const OTHER_PERSON = 'You switched to another person in this vault. This page was for someone else, so nothing was saved.'
+
+/** The next server-action request the page sends (a POST that names an action). */
+function nextAction(target: Page): Promise<Request> {
+  return target.waitForRequest((request) => request.method() === 'POST' && 'next-action' in request.headers())
+}
+
+/** The session's person mark as it is now: what a page rendered at this moment would send with its forms. */
+async function currentMark(): Promise<string> {
+  return JSON.parse(await (await page.request.get('/vault/status')).text()).person
+}
+
+/**
+ * Sends a recorded server-action request again from `target`, as a page
+ * rendered for the active person would send it: the same action and the
+ * same fields (the request's ID among them), with the session's current
+ * person mark in place of the one the first page held.
+ */
+async function sendAsCurrentPage(target: Page, recorded: Request, heldMark: string): Promise<string> {
+  const headers = recorded.headers()
+  const body = recorded.postDataBuffer()?.toString('latin1') ?? ''
+  expect(body).toContain(heldMark)
+  return target.evaluate(
+    async ({ url, action, contentType, body }) => {
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: { 'next-action': action, accept: 'text/x-component', 'content-type': contentType },
+        body: Uint8Array.from(body, (character) => character.charCodeAt(0)),
+      })
+      return response.text()
+    },
+    {
+      url: new URL(recorded.url()).pathname,
+      action: headers['next-action'],
+      contentType: headers['content-type'],
+      body: body.replaceAll(heldMark, await currentMark()),
+    }
+  )
 }
 
 test.beforeAll(async ({ browser }) => {
@@ -359,6 +402,7 @@ test('B-R2: while Marigold is active, the addresses of Zebediah’s request answ
   await expect(heldSent.getByRole('button', { name: 'Record it' })).toBeEnabled()
   await holdAsItIs(held)
   await holdAsItIs(heldSent)
+  const hisPagesMark = await currentMark()
 
   await page.goto('/requests')
   await switchPerson(page, MARI)
@@ -384,31 +428,59 @@ test('B-R2: while Marigold is active, the addresses of Zebediah’s request answ
   // Her own still opens.
   expect((await page.goto(hers.sent!.url))?.status()).toBe(200)
 
-  // The tab held as it was still shows his draft. Everything it can send is refused, and nothing is written.
-  const [zebId] = profileIds()
+  // The tab held as it was still shows his draft. Everything it can send is refused, and nothing is written:
+  // the page was rendered for him, and the session works on her.
+  const [zebId, mariId] = profileIds()
   const before = rowsOf(zebId)
+  const hersBefore = rowsOf(mariId)
   await letterBox(held).fill('Marigold is active: this must not be saved.')
+  const saving = nextAction(held)
   await held.getByRole('button', { name: 'Save changes' }).click()
-  await expect(held.getByRole('alert').filter({ hasText: 'This request can no longer be changed.' })).toBeVisible()
+  const hisSave = await saving
+  await expect(held.getByRole('alert').filter({ hasText: OTHER_PERSON })).toBeVisible()
+  await expect(held.getByTestId('person-changed')).toBeVisible()
   await held.getByLabel('Date sent').fill(iso(day(0)))
+  const sending = nextAction(held)
   await held.getByRole('button', { name: 'I’ve sent it' }).click()
-  await expect(held.getByRole('alert').filter({ hasText: 'That request no longer exists.' })).toBeVisible()
+  const hisSend = await sending
+  await expect(held.getByRole('alert').filter({ hasText: OTHER_PERSON })).toHaveCount(2)
   await held.screenshot({ path: m3cEvidence('B-R2c-held-tab-save-and-send-refused.png'), fullPage: true })
   held.once('dialog', (dialog) => void dialog.accept())
   await held.getByRole('button', { name: 'Discard draft' }).click()
   const confirmDiscard = held.getByRole('button', { name: 'Yes, discard it' })
+  const discarding = nextAction(held)
   if (await confirmDiscard.isVisible().catch(() => false)) await confirmDiscard.click()
-  await expect(held.getByText('Only a draft can be discarded, and this is not one (or it is already gone).')).toBeVisible()
+  const hisDiscard = await discarding
+  await expect(held.getByRole('alert').filter({ hasText: OTHER_PERSON })).toHaveCount(3)
 
   // And on his sent request: a reply is refused.
   const form = heldSent.locator('form').filter({ has: heldSent.getByText('Record what happened', { exact: true }) })
   await form.getByRole('radio', { name: /^They say it is done/ }).check()
   await form.getByLabel('Date it happened').fill(iso(day(0)))
+  const replying = nextAction(heldSent)
   await form.getByRole('button', { name: 'Record it' }).click()
-  await expect(form.getByRole('alert').filter({ hasText: 'That request no longer exists.' })).toBeVisible()
+  const hisReply = await replying
+  await expect(form.getByRole('alert').filter({ hasText: OTHER_PERSON })).toBeVisible()
   await heldSent.screenshot({ path: m3cEvidence('B-R2d-held-tab-reply-refused.png'), fullPage: true })
 
   expect(rowsOf(zebId)).toBe(before)
+  expect(rowsOf(mariId)).toBe(hersBefore)
+
+  // The same four requests, sent as a page rendered for Marigold would send them (her session's mark,
+  // his request's ID): each is answered like a request that does not exist, and nothing is written.
+  const asHers = {
+    save: await sendAsCurrentPage(page, hisSave, hisPagesMark),
+    send: await sendAsCurrentPage(page, hisSend, hisPagesMark),
+    discard: await sendAsCurrentPage(page, hisDiscard, hisPagesMark),
+    reply: await sendAsCurrentPage(page, hisReply, hisPagesMark),
+  }
+  expect(asHers.save).toContain('This request can no longer be changed.')
+  expect(asHers.send).toContain('That request no longer exists.')
+  expect(asHers.discard).toContain('Only a draft can be discarded, and this is not one (or it is already gone).')
+  expect(asHers.reply).toContain('That request no longer exists.')
+  for (const answer of Object.values(asHers)) expect(answer).not.toContain(OTHER_PERSON)
+  expect(rowsOf(zebId)).toBe(before)
+  expect(rowsOf(mariId)).toBe(hersBefore)
   await held.close()
   await heldSent.close()
 
@@ -418,12 +490,15 @@ test('B-R2: while Marigold is active, the addresses of Zebediah’s request answ
       `Active person: ${MARI}. ${ZEB}’s draft ${his.draftRef} and his sent request ${his.sent.ref}:`,
       ...statuses.map((line) => `  GET ${line}`),
       'A tab that was open on his draft when the switch was made in another tab read itself again within the test’s wait and showed 404; his letter was no longer on the screen.',
-      'A tab held from noticing the switch (its status checks answered as before) still showed his draft. From it:',
-      '  "Save changes" → "This request can no longer be changed."',
-      '  "I’ve sent it" → "That request no longer exists."',
-      '  "Discard draft" → "Only a draft can be discarded, and this is not one (or it is already gone)."',
-      'From a tab held on his sent request: "They say it is done" → "That request no longer exists."',
-      'His profile, identifiers, requests, events and one-off record were byte-identical before and after these four.',
+      'A tab held from noticing the switch (its status checks answered as before) still showed his draft. From it,',
+      `"Save changes", "I’ve sent it" and "Discard draft" were each answered: "${OTHER_PERSON}" with a button to reload.`,
+      'From a tab held on his sent request, "They say it is done" was answered the same.',
+      'The same four requests sent again as a page of hers would send them (the session’s current person mark, his request’s ID):',
+      '  save → "This request can no longer be changed."',
+      '  sent → "That request no longer exists."',
+      '  discard → "Only a draft can be discarded, and this is not one (or it is already gone)."',
+      '  reply → "That request no longer exists."',
+      'His and her profile, identifiers, requests, events and one-off record were byte-identical before and after all eight.',
       '',
     ].join('\n')
   )
@@ -618,6 +693,7 @@ test('B-R4: removing Marigold needs her first name, removes her rows and none of
   await stale.goto('/profile')
   await expect(stale.getByRole('button', { name: `Remove ${ZEB}` })).toBeVisible()
   await holdAsItIs(stale)
+  const stalePagesMark = await currentMark()
 
   await switchPerson(page, MARI)
   await page.goto('/profile')
@@ -678,14 +754,22 @@ test('B-R4: removing Marigold needs her first name, removes her rows and none of
   await expect(page.getByTestId('remove-person').getByRole('button')).toHaveCount(0)
   await page.screenshot({ path: m3cEvidence('B-R4c-last-person-no-removal.png'), fullPage: true })
 
-  // and the server refuses the form of a page that still has it.
+  // and the server refuses the form of a page that still has it: first because that page is from
+  // before the session changed person (twice, since), and, sent as his page of now would send it,
+  // because he is the last.
   await stale.getByLabel(`Type “${ZEB}” to confirm`).fill(ZEB)
+  const removing = nextAction(stale)
   await stale.getByRole('button', { name: `Remove ${ZEB}` }).click()
-  await expect(stale.getByTestId('remove-person-error')).toHaveText(
-    'This is the only person in the vault, so they cannot be removed. To remove everything, use “Delete everything” in Settings.'
-  )
+  const removal = await removing
+  await expect(stale.getByTestId('remove-person-error')).toHaveText(OTHER_PERSON)
   await stale.screenshot({ path: m3cEvidence('B-R4d-last-person-refused-by-server.png'), fullPage: true })
   expect(rowsOf(zebId)).toBe(hisRows)
+  const asHisPageNow = await sendAsCurrentPage(page, removal, stalePagesMark)
+  expect(asHisPageNow).toContain(
+    'This is the only person in the vault, so they cannot be removed. To remove everything, use “Delete everything” in Settings.'
+  )
+  expect(rowsOf(zebId)).toBe(hisRows)
+  expect(profileIds()).toEqual([zebId])
   await stale.close()
 
   writeFileSync(
@@ -696,7 +780,7 @@ test('B-R4: removing Marigold needs her first name, removes her rows and none of
       `Rows with her profile ID afterwards: profiles 0, identifiers 0 (were 3), requests 0 (was 1: ${hers.sent.ref}), events of that request 0, one-off record 0. Her request’s address answers 404.`,
       'Zebediah’s profile, identifiers, requests, events and one-off record: byte-identical before and after.',
       'Her profile ID, her request’s ID and its reference code are nowhere in the files of the data directory (UTF-8 or UTF-16), unused space included.',
-      'Zebediah’s Profile page then says he is the only person and offers no removal. A tab opened on his Profile page while there were two people, and held from noticing the change, still had the form: "Zebediah" typed and sent → "This is the only person in the vault, so they cannot be removed. To remove everything, use “Delete everything” in Settings." His rows were unchanged.',
+      'Zebediah’s Profile page then says he is the only person and offers no removal. A tab opened on his Profile page while there were two people, and held from noticing the change, still had the form: "Zebediah" typed and sent → "' + OTHER_PERSON + '" The same request sent as his page of now would send it (the session’s current person mark) → "This is the only person in the vault, so they cannot be removed. To remove everything, use “Delete everything” in Settings." His rows were unchanged by both.',
       '',
     ].join('\n')
   )
