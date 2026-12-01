@@ -17,6 +17,12 @@
 # dispute schemes (the page it has linked there since M3; which of the two
 # pages carries that sentence has not been checked by anyone).
 #
+# recheck_days: how long after a broker says a request is done the app
+# reminds the person to check that broker again. This number is the app's
+# own choice, not a legal period: no law sets it, and nothing was read
+# from the OAIC or anyone else for it. Brokers keep collecting, so details
+# can come back; about half a year is when this app suggests another look.
+#
 # one_off_actions: things a person can do once, outside any request. Each
 # says where it was read and when, like a broker's contact details.
 regime: AU
@@ -35,6 +41,7 @@ complaint_template: au-complaint
 complaint_response_days: 30
 complaint_source_url: https://www.oaic.gov.au/privacy/privacy-complaints/complain-to-an-organisation-or-agency
 complaint_read_on: 2026-12-01
+recheck_days: 180
 regulator_complaint:
   short_name: OAIC
   template: au-oaic-complaint

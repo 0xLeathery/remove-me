@@ -457,6 +457,15 @@ describe('rulePackSchema', () => {
     }
   })
 
+  it('takes the number of days after which a done request is to be checked again, and no nonsense for it', () => {
+    expect(rulePackSchema.safeParse({ ...rules, recheck_days: 180 }).data).toMatchObject({ recheck_days: 180 })
+    // Not every regime need have one: without it there is no reminder.
+    expect(rulePackSchema.safeParse(rules).data?.recheck_days).toBeUndefined()
+    for (const recheck_days of [0, -180, 1.5, '180', null]) {
+      expect(rulePackSchema.safeParse({ ...rules, recheck_days }).success, String(recheck_days)).toBe(false)
+    }
+  })
+
   it('rejects a template for a request kind it does not know', () => {
     const templates = { deletion: 'au-app7' }
     expect(rulePackSchema.safeParse({ ...rules, templates }).success).toBe(false)

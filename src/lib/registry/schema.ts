@@ -361,6 +361,13 @@ export const rulePackSchema = z
     complaint_source_url: httpsUrl.optional(),
     complaint_read_on: isoDate.optional(),
     regulator_complaint: regulatorComplaintSchema.optional(),
+    /**
+     * How many days after a request was recorded as done the app reminds
+     * the person to check that broker again. **The app's own choice, not a
+     * period from any law**: brokers keep collecting, so details can come
+     * back. Absent means no reminder.
+     */
+    recheck_days: z.number().int().positive().optional(),
     one_off_actions: z
       .array(oneOffActionSchema)
       .default([])
