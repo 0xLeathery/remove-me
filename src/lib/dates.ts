@@ -72,3 +72,20 @@ export function formatLongDate(date: string): string {
   const { year, month, day } = required(date)
   return `${day} ${MONTHS[month - 1]} ${year}`
 }
+
+/**
+ * "Today" as the person's own device has it, when a form sends it along.
+ *
+ * Letters and sent dates are dated by the person's calendar, not the
+ * server's: a server in a container runs in UTC and is up to a day behind
+ * someone in Australia. A device may therefore be one day ahead of or
+ * behind the server, and no more.
+ *
+ * @returns the claimed date, or `null` when it is not a date or is more
+ *   than one day from `serverToday`
+ */
+export function clientToday(claimed: unknown, serverToday: string): string | null {
+  if (!isIsoDate(claimed)) return null
+  if (claimed < addDays(serverToday, -1) || claimed > addDays(serverToday, 1)) return null
+  return claimed
+}

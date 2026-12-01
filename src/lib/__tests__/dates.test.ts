@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addDays, formatLongDate, isIsoDate, todayIso } from '../dates'
+import { addDays, clientToday, formatLongDate, isIsoDate, todayIso } from '../dates'
 
 describe('isIsoDate', () => {
   it('accepts a real calendar date in the form YYYY-MM-DD', () => {
@@ -49,5 +49,33 @@ describe('formatLongDate', () => {
 
   it('refuses a value that is not a date', () => {
     expect(() => formatLongDate('2026-12-01T10:00:00Z')).toThrow()
+  })
+})
+
+describe('clientToday', () => {
+  const SERVER = '2026-12-01'
+
+  it("takes the person's own date when it is the server's or a day either side", () => {
+    // A server in UTC is up to a day behind someone in Australia, and ahead of someone in Hawaii.
+    for (const claimed of ['2026-11-30', '2026-12-01', '2026-12-02']) {
+      expect(clientToday(claimed, SERVER), claimed).toBe(claimed)
+    }
+  })
+
+  it('refuses a date more than a day from the server\'s', () => {
+    for (const claimed of ['2026-11-29', '2026-12-03', '2025-12-01', '2027-12-01']) {
+      expect(clientToday(claimed, SERVER), claimed).toBeNull()
+    }
+  })
+
+  it('refuses anything that is not a date', () => {
+    for (const claimed of ['', 'today', '01/12/2026', '2026-12-1', undefined, null, 20261201]) {
+      expect(clientToday(claimed, SERVER), String(claimed)).toBeNull()
+    }
+  })
+
+  it('works across a month and a year end', () => {
+    expect(clientToday('2027-01-01', '2026-12-31')).toBe('2027-01-01')
+    expect(clientToday('2026-12-31', '2027-01-01')).toBe('2026-12-31')
   })
 })
