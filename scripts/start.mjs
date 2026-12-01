@@ -21,7 +21,7 @@
  *   package.json for `npm start`), not inside the build folder, where the
  *   next build would delete it.
  */
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -39,6 +39,15 @@ function option(name) {
 
 if (!existsSync(server) || !existsSync(join(root, '.next', 'standalone', '.next', 'static'))) {
   console.error('No production build found. Run `npm run build` first.')
+  process.exit(1)
+}
+
+// A build that stopped half-way can leave Next.js's own server.js in place,
+// which would start the app without the front guard. Start only the
+// project's own server (scripts/standalone-server.cjs, put in place by
+// scripts/prepare-standalone.mjs).
+if (!readFileSync(server, 'utf8').includes("require('./front/server/standalone.js')")) {
+  console.error('The production build is incomplete: its server is not this project\'s own. Run `npm run build` again.')
   process.exit(1)
 }
 
