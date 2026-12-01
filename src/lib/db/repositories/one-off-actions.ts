@@ -7,6 +7,10 @@
  * that a person has done a particular thing is about them, so neither the
  * action nor the date is readable in the database file. The row's key
  * holds only the profile's ID.
+ *
+ * What is readable: that the row exists (so, that this profile has marked
+ * at least one action as done) and `updated_at`, the moment it was last
+ * written. The README's list of what is not encrypted says so.
  */
 import 'server-only'
 import { getDb } from '@/lib/db'
@@ -30,6 +34,13 @@ export async function getDoneActions(vault: UnlockedVault, profileId: string): P
 /**
  * Marks an action as done on `doneOn`, or, with `null`, takes the mark off.
  * The row goes when nothing is marked any more.
+ *
+ * The row holds every mark of the profile in one sealed value, so a write
+ * is "read it, change it, seal it, write it", and sealing is asynchronous.
+ * The write itself is one transaction that goes ahead only while the row
+ * is still as it was read; when another write got in first, the whole
+ * step is done again from what is stored now. Two marks made at the same
+ * moment are therefore both kept.
  */
 export async function setActionDone(
   vault: UnlockedVault,
@@ -38,20 +49,33 @@ export async function setActionDone(
   doneOn: string | null
 ): Promise<void> {
   const key = rowKey(profileId)
-  const done = await getDoneActions(vault, profileId)
-  if (doneOn === null) delete done[actionId]
-  else done[actionId] = { doneOn }
+  const db = getDb()
+  const read = () => db.get<{ sealed: string | null }>('SELECT sealed FROM settings WHERE key = ?', key)?.sealed ?? null
 
-  if (Object.keys(done).length === 0) {
-    getDb().run('DELETE FROM settings WHERE key = ?', key)
-    return
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const before = read()
+    const done = before ? await vault.open<DoneActions>('settings', key, before) : {}
+    if (doneOn === null) delete done[actionId]
+    else done[actionId] = { doneOn }
+    const sealed = Object.keys(done).length === 0 ? null : await vault.seal('settings', key, done)
+
+    const written = db.transaction(() => {
+      // Sealing yielded to other requests: look again before writing.
+      if (read() !== before) return false
+      if (sealed === null) {
+        db.run('DELETE FROM settings WHERE key = ?', key)
+      } else {
+        db.run(
+          `INSERT INTO settings (key, sealed, updated_at) VALUES (?, ?, ?)
+           ON CONFLICT (key) DO UPDATE SET sealed = excluded.sealed, updated_at = excluded.updated_at`,
+          key,
+          sealed,
+          new Date().toISOString()
+        )
+      }
+      return true
+    })
+    if (written) return
   }
-  const sealed = await vault.seal('settings', key, done)
-  getDb().run(
-    `INSERT INTO settings (key, sealed, updated_at) VALUES (?, ?, ?)
-     ON CONFLICT (key) DO UPDATE SET sealed = excluded.sealed, updated_at = excluded.updated_at`,
-    key,
-    sealed,
-    new Date().toISOString()
-  )
+  throw new Error('The one-off actions could not be saved: the record kept changing')
 }
