@@ -23,11 +23,15 @@
  *   (the Node.js 24.15.0 documentation of `node:sqlite`, read 2026-12-01).
  *   Run and seen to work on Node.js 24.23.0. **Not run on 24.15.0**, the
  *   stated minimum: it rests on that documentation.
- * - The app does not rely on the default. It turns defensive mode on
- *   itself, then checks that the schema table really refuses a write, and
- *   refuses to use a connection where it does not. The server makes the
- *   same check once at start (`defensiveProblem`, from `checkStartup`) and
- *   does not start on a runtime that fails it.
+ * - The app does not rely on the default. On every connection
+ *   (`hardenConnection`) it turns defensive mode on itself and refuses to
+ *   use the connection where the runtime has no way to do that, turns
+ *   `trusted_schema` off, and reads that pragma back to check it took.
+ *   Whether defensive mode really took is **not** checked per connection:
+ *   the proof (the schema table refusing a write) is made once, when the
+ *   server starts, on a scratch database in memory (`defensiveProblem`,
+ *   from `checkStartup`), and the server does not start on a runtime that
+ *   fails it.
  *
  * No server-only import: the start-up check runs before any request.
  */
