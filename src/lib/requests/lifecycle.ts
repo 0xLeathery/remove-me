@@ -15,6 +15,7 @@
  * browser, with the date of the person's own device. The server applies
  * the same functions before it changes anything.
  */
+import { isIsoDate } from '@/lib/dates'
 import type { RequestStatus } from '@/lib/db/repositories/requests'
 import { isOverdue } from './due'
 
@@ -57,14 +58,50 @@ export const EVENT_TYPES = {
 const OPEN: readonly RequestStatus[] = ['sent', 'acknowledged', 'action_required', 'refused']
 
 /**
+ * Entries that are not a day something happened to the request: the moment
+ * the server made the draft, and the day a sent date was corrected. The
+ * `sent` entry is left out too, because it keeps the day first given when
+ * the sent date is corrected; the request's own sent date stands for it.
+ */
+const NOT_A_DAY_IT_HAPPENED: readonly string[] = [EVENT_TYPES.created, EVENT_TYPES.sent, EVENT_TYPES.sentDateCorrected]
+
+/**
+ * The date of the latest thing on a request's timeline: the day it was
+ * sent, or the latest day the person gave for anything recorded since (a
+ * reply, the complaint, lodging with the regulator). `null` for a request
+ * that has not been sent.
+ *
+ * Dates run forward: whatever the person records next must be dated on
+ * this day or after it. It is the latest by date, not the last recorded,
+ * so entries an earlier build let in out of order cannot lower it.
+ */
+export function latestDate(request: {
+  sentAt: string | null
+  events: readonly { type: string; occurredAt: string }[]
+}): string | null {
+  let latest = request.sentAt
+  for (const event of request.events) {
+    if (NOT_A_DAY_IT_HAPPENED.includes(event.type) || !isIsoDate(event.occurredAt)) continue
+    if (latest === null || event.occurredAt > latest) latest = event.occurredAt
+  }
+  return latest
+}
+
+/**
  * Whether the organisation refused the complaint: a refusal recorded after
- * the complaint was sent. The refusal that led to the complaint is not one.
+ * the complaint was sent and dated on or after the day it was sent. The
+ * refusal that led to the complaint is not one, and neither is a refusal
+ * dated before the complaint, in whatever order the two were recorded:
+ * it cannot be an answer to a complaint that had not been sent.
  */
 export function complaintRefused(request: Pick<Trackable, 'complaintSentAt' | 'events'>): boolean {
-  if (request.complaintSentAt === null) return false
+  const { complaintSentAt } = request
+  if (complaintSentAt === null) return false
   const sent = request.events.map((event) => event.type).lastIndexOf(EVENT_TYPES.complaintSent)
   if (sent < 0) return false
-  return request.events.slice(sent + 1).some((event) => event.type === 'refused')
+  return request.events
+    .slice(sent + 1)
+    .some((event) => event.type === 'refused' && event.occurredAt >= complaintSentAt)
 }
 
 /**
@@ -129,9 +166,14 @@ export function complaintOverdue(request: Trackable, today: string): boolean {
 
 /**
  * Whether the complaint for the regulator can be prepared: the complaint to
- * the organisation was sent, and either its due date has passed or the
- * organisation refused it. Not before, and not once the request is
- * finished or already with the regulator.
+ * the organisation was sent, and either its own due date has passed or the
+ * organisation refused it (a refusal recorded after the complaint and
+ * dated on or after it). Not before, and not once the request is finished
+ * or already with the regulator.
+ *
+ * Both conditions go by dates, so no order of recording opens this step
+ * early. The complaint's own date is held to the first day a complaint was
+ * allowed when it is recorded (`markComplaintSent`).
  */
 export function regulatorReady(request: Trackable, today: string): boolean {
   if (!OPEN.includes(request.status) || request.complaintSentAt === null) return false

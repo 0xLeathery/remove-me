@@ -7,6 +7,7 @@ import {
   complaintOffered,
   complaintOverdue,
   complaintRefused,
+  latestDate,
   regulatorReady,
   repliesFor,
   replyTarget,
@@ -100,6 +101,54 @@ describe('replyTarget', () => {
   })
 })
 
+describe('latestDate', () => {
+  const created = { type: 'created', occurredAt: '2026-11-28T09:30:00.000Z' }
+
+  it('is the day the request was sent while nothing has been recorded since', () => {
+    expect(latestDate({ sentAt: '2026-10-01', events: [created, { type: 'sent', occurredAt: '2026-10-01' }] })).toBe('2026-10-01')
+    expect(latestDate({ sentAt: null, events: [created] })).toBeNull()
+  })
+
+  it('is the latest day the person gave for a reply, the complaint or the regulator', () => {
+    const events = [
+      created,
+      { type: 'sent', occurredAt: '2026-10-01' },
+      { type: 'acknowledged', occurredAt: '2026-10-05' },
+      { type: 'refused', occurredAt: '2026-10-20' },
+    ]
+    expect(latestDate({ sentAt: '2026-10-01', events })).toBe('2026-10-20')
+    expect(latestDate({ sentAt: '2026-10-01', events: [...events, { type: 'complaint_sent', occurredAt: '2026-11-01' }] })).toBe(
+      '2026-11-01'
+    )
+    expect(
+      latestDate({
+        sentAt: '2026-10-01',
+        events: [...events, { type: 'complaint_sent', occurredAt: '2026-11-01' }, { type: 'escalated', occurredAt: '2026-12-02' }],
+      })
+    ).toBe('2026-12-02')
+  })
+
+  it('is the latest by date, whatever order the entries were recorded in', () => {
+    const events = [
+      { type: 'sent', occurredAt: '2026-10-01' },
+      { type: 'complaint_sent', occurredAt: '2026-11-01' },
+      { type: 'refused', occurredAt: '2026-10-20' },
+    ]
+    expect(latestDate({ sentAt: '2026-10-01', events })).toBe('2026-11-01')
+  })
+
+  it('does not count the moment the draft was made, or the day a sent date was corrected', () => {
+    // Prepared on 28 November, recorded as sent on 1 October, and the sent date corrected on 30 November.
+    const events = [
+      created,
+      { type: 'sent', occurredAt: '2026-10-03' },
+      { type: 'sent_date_corrected', occurredAt: '2026-11-30' },
+    ]
+    // The corrected sent date stands; the `sent` entry keeps the day first given.
+    expect(latestDate({ sentAt: '2026-10-01', events })).toBe('2026-10-01')
+  })
+})
+
 describe('complaintOffered', () => {
   it('is offered for a request that is overdue, in each state that still waits', () => {
     for (const status of ['sent', 'acknowledged', 'action_required'] as const) {
@@ -130,6 +179,17 @@ describe('complaintRefused', () => {
     expect(complaintRefused(complained('sent', ['acknowledged', 'refused']))).toBe(true)
   })
 
+  it('goes by the dates too: a refusal recorded after the complaint and dated before it is not an answer to it', () => {
+    const base = complained('refused')
+    const dated = (on: string): Trackable => ({ ...base, events: [...base.events, { type: 'refused', occurredAt: on }] })
+    // The complaint went on 1 November.
+    expect(complaintRefused(dated('2026-10-31'))).toBe(false)
+    expect(complaintRefused(dated('2026-10-20'))).toBe(false)
+    // The same day is allowed.
+    expect(complaintRefused(dated('2026-11-01'))).toBe(true)
+    expect(complaintRefused(dated('2026-11-02'))).toBe(true)
+  })
+
   it('is not the refusal that led to the complaint, or any other reply', () => {
     expect(complaintRefused(complained('refused'))).toBe(false)
     expect(complaintRefused(complained('acknowledged', ['acknowledged']))).toBe(false)
@@ -148,6 +208,18 @@ describe('regulatorReady', () => {
   it('is ready at once when the organisation refuses the complaint', () => {
     expect(regulatorReady(complained('refused', ['refused']), '2026-11-21')).toBe(true)
     expect(regulatorReady(complained('refused'), '2026-11-21')).toBe(false)
+  })
+
+  it('is not opened by a refusal dated before the complaint, however the entries are ordered', () => {
+    const base = complained('refused')
+    const early: Trackable = { ...base, events: [...base.events, { type: 'refused', occurredAt: '2026-10-25' }] }
+    // Not until the complaint's own due date (1 December) has passed.
+    expect(regulatorReady(early, '2026-11-02')).toBe(false)
+    expect(regulatorReady(early, '2026-12-01')).toBe(false)
+    expect(regulatorReady(early, '2026-12-02')).toBe(true)
+    expect(attentionReason(early, '2026-11-02')).toBeNull()
+    // And the answer to the complaint can still be recorded, with its real date.
+    expect(replyTarget('refused', early)).toBe('refused')
   })
 
   it('is never ready without a complaint that was sent', () => {

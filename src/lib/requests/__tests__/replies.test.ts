@@ -154,6 +154,51 @@ describe('recordReply', () => {
     expect(await timeline(id)).toHaveLength(2)
   })
 
+  it('refuses a date before the latest thing already recorded, and says which day that is', async () => {
+    const id = await sent()
+    await recordReply(vault, id, { kind: 'acknowledged', date: '2026-11-15' }, clock)
+
+    // After the request was sent, but before the acknowledgement.
+    expect(await recordReply(vault, id, { kind: 'refused', date: '2026-11-14' }, clock)).toEqual({
+      ok: false,
+      reason: 'before_latest',
+      earliest: '2026-11-15',
+    })
+    expect(await recordReply(vault, id, { kind: 'action_required', date: '2026-11-12' }, clock)).toEqual({
+      ok: false,
+      reason: 'before_latest',
+      earliest: '2026-11-15',
+    })
+    expect(await status(id)).toBe('acknowledged')
+    expect(await timeline(id)).toHaveLength(3)
+
+    // The same day is allowed, and so is any later one.
+    expect((await recordReply(vault, id, { kind: 'action_required', date: '2026-11-15' }, clock)).ok).toBe(true)
+    expect(await recordReply(vault, id, { kind: 'action_done', date: '2026-11-14' }, clock)).toMatchObject({
+      reason: 'before_latest',
+      earliest: '2026-11-15',
+    })
+    expect((await recordReply(vault, id, { kind: 'action_done', date: '2026-11-20' }, clock)).ok).toBe(true)
+    // Closing is dated too.
+    expect(await recordReply(vault, id, { kind: 'closed', date: '2026-11-19' }, clock)).toEqual({
+      ok: false,
+      reason: 'before_latest',
+      earliest: '2026-11-20',
+    })
+    expect((await recordReply(vault, id, { kind: 'closed', date: '2026-11-20' }, clock)).ok).toBe(true)
+  })
+
+  it('holds a date to the corrected sent date, not to the day the correction was made', async () => {
+    const id = await sent()
+    // Corrected today (1 December) to 5 November: the correction is not something that happened to the request.
+    expect(await correctSentDate(vault, id, { sentDate: '2026-11-05' }, clock)).toEqual({ ok: true })
+    expect(await recordReply(vault, id, { kind: 'acknowledged', date: '2026-11-04' }, clock)).toEqual({
+      ok: false,
+      reason: 'before_sent',
+    })
+    expect((await recordReply(vault, id, { kind: 'acknowledged', date: '2026-11-06' }, clock)).ok).toBe(true)
+  })
+
   it('accepts the day it was sent, and one day past the server\'s date for someone ahead of it', async () => {
     const id = await sent()
     expect((await recordReply(vault, id, { kind: 'acknowledged', date: SENT }, clock)).ok).toBe(true)

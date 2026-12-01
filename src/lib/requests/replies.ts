@@ -12,7 +12,7 @@ import { listRequestEvents } from '@/lib/db/repositories/request-events'
 import { changeRequest, getRequest, type RequestRecord, type RequestStatus } from '@/lib/db/repositories/requests'
 import type { UnlockedVault } from '@/lib/vault'
 import { dueDate } from './due'
-import { EVENT_TYPES, REPLY_KINDS, replyTarget, type ReplyKind, type Trackable } from './lifecycle'
+import { EVENT_TYPES, REPLY_KINDS, latestDate, replyTarget, type ReplyKind, type Trackable } from './lifecycle'
 import type { Clock } from './prepare'
 
 /** The longest note a reply takes, and the longest reason a complaint takes. */
@@ -38,9 +38,14 @@ export type ReplyFailure =
   | 'invalid_date'
   | 'future_date'
   | 'before_sent'
+  /** Dated before the latest thing already on the timeline; `earliest` is that day. */
+  | 'before_latest'
   | 'note_too_long'
 
-export type ReplyResult = { ok: true; status: RequestStatus } | { ok: false; reason: ReplyFailure }
+export type ReplyResult =
+  | { ok: true; status: RequestStatus }
+  | { ok: false; reason: Exclude<ReplyFailure, 'before_latest'> }
+  | { ok: false; reason: 'before_latest'; /** The earliest day that can be given. */ earliest: string }
 
 function isReplyKind(kind: string): kind is ReplyKind {
   return (REPLY_KINDS as readonly string[]).includes(kind)
@@ -66,6 +71,10 @@ export function laterDateProblem(
 /**
  * Records one thing that happened to a sent request, on `date`, with an
  * optional note (sealed), and moves the request to the state that follows.
+ *
+ * Dates run forward: `date` may not be before the request was sent, nor
+ * before the latest thing already recorded on it (`latestDate`). The same
+ * day is allowed.
  */
 export async function recordReply(
   vault: UnlockedVault,
@@ -84,6 +93,8 @@ export async function recordReply(
 
   const problem = laterDateProblem(input.date, request.sentAt, clock)
   if (problem) return { ok: false, reason: problem === 'too_early' ? 'before_sent' : problem }
+  const latest = latestDate(request)
+  if (latest !== null && input.date < latest) return { ok: false, reason: 'before_latest', earliest: latest }
 
   const note = tidyText(input.note)
   if (note.length > NOTE_MAX_LENGTH) return { ok: false, reason: 'note_too_long' }

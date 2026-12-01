@@ -394,9 +394,74 @@ describe('markComplaintSent', () => {
   it('refuses a date in the future, before the request was sent, or that is not a date', async () => {
     const id = await drafted()
     expect(await markComplaintSent(vault, id, { sentDate: '2026-12-03' }, clock)).toEqual({ ok: false, reason: 'future_date' })
-    expect(await markComplaintSent(vault, id, { sentDate: '2026-10-30' }, clock)).toEqual({ ok: false, reason: 'before_request' })
+    expect(await markComplaintSent(vault, id, { sentDate: '2026-10-30' }, clock)).toEqual({
+      ok: false,
+      reason: 'before_overdue',
+      earliest: '2026-12-01',
+    })
     expect(await markComplaintSent(vault, id, { sentDate: '' }, clock)).toEqual({ ok: false, reason: 'invalid_date' })
     expect((await stored(id)).complaintSentAt).toBeNull()
+  })
+
+  it('refuses a "no response" complaint dated before the request was overdue: the request\'s own day, or its due date', async () => {
+    // Sent on 31 October, answer due on 30 November, overdue from 1 December.
+    const id = await drafted()
+    for (const sentDate of [SENT, '2026-11-15', '2026-11-30']) {
+      expect(await markComplaintSent(vault, id, { sentDate }, clock), sentDate).toEqual({
+        ok: false,
+        reason: 'before_overdue',
+        earliest: '2026-12-01',
+      })
+    }
+    expect(await stored(id)).toMatchObject({ complaintSentAt: null, complaintDueAt: null })
+    expect((await listRequestEvents(vault, id)).map((event) => event.type)).toEqual(['created', 'sent'])
+
+    expect(await markComplaintSent(vault, id, { sentDate: '2026-12-01' }, clock)).toEqual({ ok: true })
+  })
+
+  it('holds a complaint about an acknowledged request that went overdue to the first overdue day too', async () => {
+    const id = await sentRequest()
+    await recordReply(vault, id, { kind: 'acknowledged', date: '2026-11-03' }, clock)
+    await prepareComplaint(vault, id, { reason: REASON }, clock)
+
+    // After the acknowledgement, but while the organisation still had time to act.
+    expect(await markComplaintSent(vault, id, { sentDate: '2026-11-04' }, clock)).toEqual({
+      ok: false,
+      reason: 'before_overdue',
+      earliest: '2026-12-01',
+    })
+    expect(await markComplaintSent(vault, id, { sentDate: '2026-12-01' }, clock)).toEqual({ ok: true })
+  })
+
+  it('refuses a complaint about a refusal dated before that refusal, and accepts the day of the refusal', async () => {
+    const id = await sentRequest({}, '2026-11-20')
+    await recordReply(vault, id, { kind: 'refused', date: '2026-11-25' }, clock)
+    await prepareComplaint(vault, id, { reason: REASON }, clock)
+
+    for (const sentDate of ['2026-11-20', '2026-11-24']) {
+      expect(await markComplaintSent(vault, id, { sentDate }, clock), sentDate).toEqual({
+        ok: false,
+        reason: 'before_refusal',
+        earliest: '2026-11-25',
+      })
+    }
+    expect((await stored(id)).complaintSentAt).toBeNull()
+    expect(await markComplaintSent(vault, id, { sentDate: '2026-11-25' }, clock)).toEqual({ ok: true })
+  })
+
+  it('refuses a date before the latest thing recorded on the request', async () => {
+    // Overdue since 1 December; acknowledged late, on 3 December; today is 5 December.
+    const later = { today: '2026-12-05', serverToday: '2026-12-05' }
+    const id = await sentRequest()
+    await recordReply(vault, id, { kind: 'acknowledged', date: '2026-12-03' }, later)
+    await prepareComplaint(vault, id, { reason: REASON }, later)
+
+    expect(await markComplaintSent(vault, id, { sentDate: '2026-12-02' }, later)).toEqual({
+      ok: false,
+      reason: 'before_latest',
+      earliest: '2026-12-03',
+    })
+    expect(await markComplaintSent(vault, id, { sentDate: '2026-12-03' }, later)).toEqual({ ok: true })
   })
 
   it('happens once, and only for a complaint that exists', async () => {

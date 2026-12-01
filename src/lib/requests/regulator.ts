@@ -16,7 +16,7 @@ import { changeRequest, getRequest, type RequestLetter } from '@/lib/db/reposito
 import { getBroker } from '@/lib/registry'
 import type { UnlockedVault } from '@/lib/vault'
 import { complaintDetails, rulesFor } from './complaint'
-import { EVENT_TYPES, regulatorReady, type Trackable } from './lifecycle'
+import { EVENT_TYPES, latestDate, regulatorReady, type Trackable } from './lifecycle'
 import type { Clock } from './prepare'
 import { NOTE_MAX_LENGTH, laterDateProblem, tidyText } from './replies'
 import { getRegulatorTemplate, type RegulatorSection, type SentHow } from './templates'
@@ -138,7 +138,7 @@ async function ready(vault: UnlockedVault, id: string, today: string) {
   if (!request) return { ok: false as const, reason: 'not_found' as const }
   const events = await listRequestEvents(vault, id)
   if (!regulatorReady({ ...request, events }, today)) return { ok: false as const, reason: 'not_ready' as const }
-  return { ok: true as const, request }
+  return { ok: true as const, request, events }
 }
 
 /**
@@ -164,23 +164,41 @@ export async function saveOutcome(
   return done ? { ok: true } : { ok: false, reason: 'not_ready' }
 }
 
-export type LodgedFailure = 'not_found' | 'not_ready' | 'invalid_date' | 'future_date' | 'before_complaint'
+export type LodgedFailure =
+  | 'not_found'
+  | 'not_ready'
+  | 'invalid_date'
+  | 'future_date'
+  | 'before_complaint'
+  /** Dated before the latest thing already on the timeline; `earliest` is that day. */
+  | 'before_latest'
+
+export type LodgedResult =
+  | { ok: true }
+  | { ok: false; reason: Exclude<LodgedFailure, 'before_latest'> }
+  | { ok: false; reason: 'before_latest'; earliest: string }
 
 /**
  * "I've lodged it": records the day the person lodged their complaint with
  * the regulator. The request moves to `escalated`, with an event.
+ *
+ * The day may not be before the complaint to the organisation was sent,
+ * nor before the latest thing recorded since (the organisation's answer to
+ * the complaint). The same day is allowed.
  */
 export async function markLodged(
   vault: UnlockedVault,
   id: string,
   input: { date: string },
   clock: Clock
-): Promise<{ ok: true } | { ok: false; reason: LodgedFailure }> {
+): Promise<LodgedResult> {
   const found = await ready(vault, id, clock.today)
   if (!found.ok) return found
 
   const problem = laterDateProblem(input.date, found.request.complaintSentAt, clock)
   if (problem) return { ok: false, reason: problem === 'too_early' ? 'before_complaint' : problem }
+  const latest = latestDate({ sentAt: found.request.sentAt, events: found.events })
+  if (latest !== null && input.date < latest) return { ok: false, reason: 'before_latest', earliest: latest }
 
   const done = await changeRequest(vault, found.request, {
     status: 'escalated',

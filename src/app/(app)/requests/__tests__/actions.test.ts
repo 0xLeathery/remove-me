@@ -5,7 +5,7 @@ vi.mock('next/navigation', async () => (await import('@/test-support/next-mocks'
 vi.mock('next/cache', async () => (await import('@/test-support/next-mocks')).cacheMock)
 
 import { closeDb, getDb } from '@/lib/db'
-import { addDays, todayIso } from '@/lib/dates'
+import { addDays, formatLongDate, todayIso } from '@/lib/dates'
 import { MINIMAL_PROFILE, vault } from '@/lib/db/repositories/__tests__/helpers'
 import { createProfile } from '@/lib/db/repositories/profiles'
 import { listRequestEvents } from '@/lib/db/repositories/request-events'
@@ -308,6 +308,18 @@ describe('recordReplyAction', () => {
     expect((await getRequest(vault, letterId))?.status).toBe('sent')
   })
 
+  it('refuses a date before the latest thing already recorded, and names that day', async () => {
+    const acknowledged = addDays(TODAY, -4)
+    expect(await recordReplyAction({}, reply({ date: acknowledged }))).toEqual({ saved: true })
+
+    const early = await recordReplyAction({}, reply({ kind: 'refused', date: addDays(acknowledged, -1) }))
+    expect(early.error).toBe(
+      `The date cannot be before the latest thing already recorded on this request (${formatLongDate(acknowledged)}). The same day is fine.`
+    )
+    expect((await getRequest(vault, letterId))?.status).toBe('acknowledged')
+    expect(await recordReplyAction({}, reply({ kind: 'refused', date: acknowledged }))).toEqual({ saved: true })
+  })
+
   it('wants a choice, a note within the limit and a device date close to the server\'s', async () => {
     expect((await recordReplyAction({}, reply({ kind: '' }))).error).toMatch(/choose what happened/i)
     expect((await recordReplyAction({}, reply({ note: 'x'.repeat(2001) }))).error).toMatch(/2,000 characters/)
@@ -439,9 +451,42 @@ describe('the complaint to the organisation', () => {
       (await saveComplaintAction({}, form({ id: letterId, subject: 'S', body: '\u200B\uFEFF\u00A0' }))).error
     ).toMatch(/empty/i)
     expect((await sent({ sentDate: addDays(TODAY, 3) })).error).toMatch(/future/i)
-    expect((await sent({ sentDate: addDays(SENT, -1) })).error).toMatch(/before the request was/i)
     expect((await sent({ sentDate: '' })).error).toMatch(/enter the date/i)
     expect((await getRequest(vault, letterId))?.complaintSentAt).toBeNull()
+  })
+
+  it('refuses a complaint dated before the request was overdue, and names the first day it can have been sent', async () => {
+    await redirectOf(prepareComplaintAction({}, about()))
+    const sent = (sentDate: string) =>
+      markComplaintSentAction({}, form({ id: letterId, subject: 'S', body: 'B', today: TODAY, sentDate }))
+    // Sent 40 days ago, due 10 days ago, overdue from 9 days ago.
+    const firstDay = addDays(SENT, 31)
+
+    for (const sentDate of [addDays(SENT, -1), SENT, addDays(SENT, 30)]) {
+      expect((await sent(sentDate)).error, sentDate).toBe(
+        `The complaint cannot have been sent before ${formatLongDate(firstDay)}: until then the organisation still had time to answer your request.`
+      )
+    }
+    expect(await getRequest(vault, letterId)).toMatchObject({ complaintSentAt: null, complaintDueAt: null })
+
+    expect(await redirectOf(sent(firstDay))).toBe(`REDIRECT:/requests/${letterId}`)
+    expect(await getRequest(vault, letterId)).toMatchObject({
+      complaintSentAt: firstDay,
+      complaintDueAt: addDays(firstDay, 30),
+    })
+  })
+
+  it('refuses a complaint about a refusal dated before that refusal', async () => {
+    const refused = addDays(TODAY, -3)
+    await recordReplyAction({}, form({ id: letterId, kind: 'refused', date: refused, today: TODAY }))
+    await redirectOf(prepareComplaintAction({}, about({ reason: 'They answered a different question.' })))
+    const sent = (sentDate: string) =>
+      markComplaintSentAction({}, form({ id: letterId, subject: 'S', body: 'B', today: TODAY, sentDate }))
+
+    expect((await sent(addDays(refused, -1))).error).toBe(
+      `The complaint cannot have been sent before the refusal it answers (${formatLongDate(refused)}).`
+    )
+    expect(await redirectOf(sent(refused))).toBe(`REDIRECT:/requests/${letterId}`)
   })
 
   it('can be discarded while it has not been sent', async () => {
@@ -490,6 +535,31 @@ describe('the complaint to the regulator', () => {
     await recordReplyAction({}, form({ id: letterId, kind: 'refused', date: TODAY, today: TODAY }))
     expect(await redirectOf(markLodgedAction({}, about()))).toBe(`REDIRECT:/requests/${letterId}`)
     expect((await getRequest(vault, letterId))?.status).toBe('escalated')
+  })
+
+  it('does not take a lodging date before the refusal of the complaint', async () => {
+    await complain(addDays(TODAY, -5))
+    const refused = addDays(TODAY, -2)
+    await recordReplyAction({}, form({ id: letterId, kind: 'refused', date: refused, today: TODAY }))
+
+    expect((await markLodgedAction({}, about({ date: addDays(refused, -1) }))).error).toBe(
+      `The date cannot be before the latest thing already recorded on this request (${formatLongDate(refused)}). The same day is fine.`
+    )
+    expect((await getRequest(vault, letterId))?.status).toBe('refused')
+    expect(await redirectOf(markLodgedAction({}, about({ date: refused })))).toBe(`REDIRECT:/requests/${letterId}`)
+  })
+
+  it('is not opened by a refusal dated before the complaint: the date is refused and nothing can be lodged', async () => {
+    const complained = addDays(TODAY, -5)
+    await complain(complained)
+
+    const early = await recordReplyAction(
+      {},
+      form({ id: letterId, kind: 'refused', date: addDays(complained, -1), today: TODAY })
+    )
+    expect(early.error).toMatch(/cannot be before the latest thing already recorded/i)
+    expect((await getRequest(vault, letterId))?.status).toBe('sent')
+    expect((await markLodgedAction({}, about())).error).toMatch(/only once your complaint to the organisation has been sent/i)
   })
 
   it('keeps the outcome the person wants, within a limit', async () => {

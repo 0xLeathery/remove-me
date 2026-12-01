@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { z } from 'zod'
-import { clientToday, todayIso } from '@/lib/dates'
+import { clientToday, formatLongDate, todayIso } from '@/lib/dates'
 import { discardDraft, getRequest, saveDraftLetter } from '@/lib/db/repositories/requests'
 import {
   REASON_MAX_LENGTH,
@@ -12,6 +12,7 @@ import {
   prepareComplaint,
   saveComplaintDraft,
   type ComplaintSentFailure,
+  type ComplaintTooEarly,
   type PrepareComplaintFailure,
 } from '@/lib/requests/complaint'
 import { hasVisibleText } from '@/lib/requests/letter-text'
@@ -97,7 +98,15 @@ const SENT_MESSAGES: Record<MarkSentFailure, string> = {
 
 const STALE_PAGE = 'Reload the page to see where this request stands now.'
 
-const REPLY_MESSAGES: Record<ReplyFailure, string> = {
+/**
+ * Dates on a request run forward. What the person is told when they give
+ * a day before the latest thing already recorded on it.
+ */
+function beforeLatestMessage(earliest: string): string {
+  return `The date cannot be before the latest thing already recorded on this request (${formatLongDate(earliest)}). The same day is fine.`
+}
+
+const REPLY_MESSAGES: Record<Exclude<ReplyFailure, 'before_latest'>, string> = {
   not_found: 'That request no longer exists.',
   draft: 'A reply can only be recorded on a request that has been sent.',
   not_allowed: `That cannot be recorded on this request as it stands. ${STALE_PAGE}`,
@@ -128,20 +137,28 @@ const COMPLAINT_MESSAGES: Record<PrepareComplaintFailure, string> = {
   reason_too_long: `Keep your reason to ${REASON_MAX_LENGTH.toLocaleString('en-AU')} characters.`,
 }
 
-const COMPLAINT_SENT_MESSAGES: Record<ComplaintSentFailure, string> = {
+const COMPLAINT_SENT_MESSAGES: Record<Exclude<ComplaintSentFailure, ComplaintTooEarly>, string> = {
   not_found: 'That request no longer exists.',
   not_draft: 'This complaint has already been recorded as sent, or is no longer there.',
   not_allowed: `This request is finished, so its complaint cannot be recorded as sent. ${STALE_PAGE}`,
   invalid_date: 'Enter the date you sent it.',
   future_date: 'The sent date cannot be in the future.',
-  before_request: 'The complaint cannot have been sent before the request was.',
   empty_body: 'The complaint is empty.',
+}
+
+/** Why a complaint cannot have been sent as early as the day given, with the first day it can have been. */
+const COMPLAINT_TOO_EARLY: Record<ComplaintTooEarly, (earliest: string) => string> = {
+  before_overdue: (earliest) =>
+    `The complaint cannot have been sent before ${formatLongDate(earliest)}: until then the organisation still had time to answer your request.`,
+  before_refusal: (earliest) =>
+    `The complaint cannot have been sent before the refusal it answers (${formatLongDate(earliest)}).`,
+  before_latest: beforeLatestMessage,
 }
 
 const NOT_READY =
   'The complaint for the regulator can be prepared only once your complaint to the organisation has been sent and its reply is overdue or was a refusal.'
 
-const LODGED_MESSAGES: Record<LodgedFailure, string> = {
+const LODGED_MESSAGES: Record<Exclude<LodgedFailure, 'before_latest'>, string> = {
   not_found: 'That request no longer exists.',
   not_ready: `${NOT_READY} ${STALE_PAGE}`,
   invalid_date: 'Enter the date you lodged it.',
@@ -311,7 +328,9 @@ export async function recordReplyAction(_previous: LetterState, formData: FormDa
     { kind: kind.slice(0, 50), date: text(formData.get('date')), note: text(formData.get('note')) },
     clock
   )
-  if (!result.ok) return { error: REPLY_MESSAGES[result.reason] }
+  if (!result.ok) {
+    return { error: result.reason === 'before_latest' ? beforeLatestMessage(result.earliest) : REPLY_MESSAGES[result.reason] }
+  }
 
   revalidateRequest(id.data)
   return { saved: true }
@@ -406,7 +425,12 @@ export async function markComplaintSentAction(_previous: LetterState, formData: 
     { sentDate: text(formData.get('sentDate')), subject, body },
     clock
   )
-  if (!result.ok) return { error: COMPLAINT_SENT_MESSAGES[result.reason] }
+  if (!result.ok) {
+    return {
+      error:
+        'earliest' in result ? COMPLAINT_TOO_EARLY[result.reason](result.earliest) : COMPLAINT_SENT_MESSAGES[result.reason],
+    }
+  }
 
   revalidateRequest(id)
   redirect(`/requests/${id}`)
@@ -477,7 +501,9 @@ export async function markLodgedAction(_previous: LetterState, formData: FormDat
   if (!clock) return { error: DEVICE_DATE_MESSAGE }
 
   const result = await markLodged(guard.vault, id.data, { date: text(formData.get('date')) }, clock)
-  if (!result.ok) return { error: LODGED_MESSAGES[result.reason] }
+  if (!result.ok) {
+    return { error: result.reason === 'before_latest' ? beforeLatestMessage(result.earliest) : LODGED_MESSAGES[result.reason] }
+  }
 
   revalidateRequest(id.data)
   redirect(`/requests/${id.data}`)

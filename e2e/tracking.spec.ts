@@ -58,6 +58,7 @@ const LUSHA_LEGAL = 'Lusha Systems Inc'
 const LUSHA_EMAIL = 'privacy@lusha.com'
 const ROCKETREACH = 'RocketReach'
 const EXPERIAN = 'Experian Australia'
+const ZOOMINFO = 'ZoomInfo'
 
 const FULL_NAME = `${PERSONA.firstName} ${PERSONA.lastName}`
 const ADDRESS_LINE = '12 Banksia Street, Paddington QLD 4064, Australia'
@@ -1034,6 +1035,92 @@ test('A-R9: the Do Not Call Register action shows with its link; marking it done
   )
 })
 
+test('fix round I5: dates run forward: a complaint dated before the request was overdue, and a refusal dated before the complaint, are refused and do not open the OAIC step', async () => {
+  // Sent 40 days ago: its answer was due 10 days ago, so it has been overdue since 9 days ago.
+  const request = await sendRequest(page, ZOOMINFO, {}, 40)
+  await openRequest(request)
+  await prepareComplaint(page, ZOOMINFO)
+  const stored = () =>
+    query<{ status: string; complaint_sent_at: string | null; complaint_due_at: string | null; events: number }>(
+      `SELECT status, complaint_sent_at, complaint_due_at,
+              (SELECT COUNT(*) FROM request_events e WHERE e.request_id = r.id) AS events
+         FROM requests r WHERE id = '${request.id}'`
+    )[0]
+  const regulatorPage = async () => (await page.request.get(`${request.url}/regulator`)).status()
+
+  // 1. The complaint recorded as sent on the request's own day, then on the day its answer was due.
+  const sendIt = page.getByRole('button', { name: 'I’ve sent the complaint' })
+  const complaintAlert = page.locator('fieldset').filter({ has: sendIt }).getByRole('alert')
+  const tooEarly = `The complaint cannot have been sent before ${long(day(-9))}: until then the organisation still had time to answer your request.`
+  await page.getByLabel('Date sent').fill(iso(day(-40)))
+  await sendIt.click()
+  await expect(complaintAlert).toHaveText(tooEarly)
+  await expect(page).toHaveURL(`${request.url}/complaint`)
+  expect(stored()).toEqual({ status: 'sent', complaint_sent_at: null, complaint_due_at: null, events: 2 })
+  await page.screenshot({ path: m3FixEvidence('I5a-complaint-on-the-requests-own-day-refused.png'), fullPage: true })
+
+  await page.getByLabel('Date sent').fill(iso(day(-10)))
+  await sendIt.click()
+  await expect(sendIt).toBeEnabled()
+  await expect(complaintAlert).toHaveText(tooEarly)
+  expect(stored()).toEqual({ status: 'sent', complaint_sent_at: null, complaint_due_at: null, events: 2 })
+  expect(await regulatorPage()).toBe(404)
+
+  // The first overdue day is accepted. Its answer is then due in 21 days: nothing for the regulator yet.
+  await sendComplaint(page, 9)
+  await expect(page.getByTestId('complaint-status')).toContainText(
+    `Complaint sent ${long(day(-9))}, reply due ${long(day(21))}`
+  )
+  await expect(page.getByTestId('regulator-offer')).toHaveCount(0)
+  expect(await regulatorPage()).toBe(404)
+
+  // 2. A refusal dated the day before the complaint.
+  const form = replyForm()
+  await expect(form.getByRole('button', { name: 'Record it' })).toBeEnabled()
+  await form.getByRole('radio', { name: /^They refused/ }).check()
+  await form.getByLabel('Date it happened').fill(iso(day(-10)))
+  await form.getByRole('button', { name: 'Record it' }).click()
+  const beforeLatest = `The date cannot be before the latest thing already recorded on this request (${long(day(-9))}). The same day is fine.`
+  await expect(form.getByRole('alert')).toHaveText(beforeLatest)
+  await expect(state()).toHaveText('Sent')
+  await expect(page.getByTestId('regulator-offer')).toHaveCount(0)
+  await expect(timelineLabels()).toHaveText(['You prepared this request', 'You sent the letter', 'You sent them your complaint'])
+  expect(stored()).toMatchObject({ status: 'sent', events: 3 })
+  expect(await regulatorPage()).toBe(404)
+  await page.screenshot({ path: m3FixEvidence('I5b-refusal-dated-before-the-complaint-refused.png'), fullPage: true })
+
+  // 3. The same refusal dated the day of the complaint is an answer to it, and opens the regulator's step.
+  await recordReply(page, 'They refused', { daysAgo: 9, note: 'They say the complaint changes nothing.' })
+  await expect(state()).toHaveText('Refused')
+  await expect(page.getByTestId('regulator-offer')).toContainText(`${ZOOMINFO} answered your complaint without resolving it.`)
+  await page.getByRole('link', { name: 'Prepare your OAIC complaint' }).click()
+  await expect(page).toHaveURL(`${request.url}/regulator`)
+  const happened = await section('happened').innerText()
+  const order = [
+    `On ${long(day(-40))} I sent ${ZOOMINFO} a request`,
+    `On ${long(day(-9))} I sent it a written privacy complaint about this`,
+    `On ${long(day(-9))} it responded to my complaint, and its response does not resolve it.`,
+  ].map((sentence) => happened.indexOf(sentence))
+  expect(order.every((at) => at >= 0)).toBe(true)
+  expect([...order].sort((a, b) => a - b)).toEqual(order)
+  await page.screenshot({ path: m3FixEvidence('I5c-refusal-on-the-complaints-day-opens-the-oaic-step.png'), fullPage: true })
+
+  writeFileSync(
+    m3FixEvidence('I5-dates-run-forward.log'),
+    [
+      `${request.ref} (${ZOOMINFO}): sent ${long(day(-40))}, answer due ${long(day(-10))}, overdue from ${long(day(-9))}. A "no response" complaint was prepared.`,
+      `"I've sent the complaint" dated ${long(day(-40))} (the request's own day) → "${tooEarly}"`,
+      `"I've sent the complaint" dated ${long(day(-10))} (the day the answer was due) → the same message.`,
+      'After both: no complaint date in the database, two events, /regulator answers 404.',
+      `Dated ${long(day(-9))} → accepted: "Complaint sent ${long(day(-9))}, reply due ${long(day(21))}"; no OAIC offer, /regulator 404.`,
+      `"They refused" dated ${long(day(-10))}, the day before the complaint → "${beforeLatest}"`,
+      'After it: state still "Sent", three events, no OAIC offer, /regulator 404.',
+      `"They refused" dated ${long(day(-9))}, the day of the complaint → recorded; state "Refused"; "Prepare your OAIC complaint" is offered and its text gives the request, the complaint and the response in that order.`,
+      '',
+    ].join('\n')
+  )
+})
+
 test('nothing in these checks left the app', async () => {
   expect(outside).toEqual([])
   const log = readFileSync(app.logPath, 'utf8')
@@ -1045,6 +1132,7 @@ test('nothing in these checks left the app', async () => {
     'wombat',
     'marketing letters still arrive',
     'say sorry in writing',
+    'complaint changes nothing',
     '491570156',
   ]) {
     expect(log, secret).not.toContain(secret)

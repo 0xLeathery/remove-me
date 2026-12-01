@@ -28,7 +28,7 @@ import {
 import type { UnlockedVault } from '@/lib/vault'
 import { disclosedDetails } from './disclosed'
 import { hasVisibleText } from './letter-text'
-import { EVENT_TYPES, complaintOffered } from './lifecycle'
+import { EVENT_TYPES, complaintOffered, latestDate } from './lifecycle'
 import type { Clock } from './prepare'
 import { NOTE_MAX_LENGTH, laterDateProblem, tidyText, trackable } from './replies'
 import { getComplaintTemplate } from './templates'
@@ -229,6 +229,15 @@ export async function discardComplaint(vault: UnlockedVault, id: string): Promis
   return changeRequest(vault, request, { letter })
 }
 
+/** A complaint's sent date that is too early. `earliest` is the first day that can be given. */
+export type ComplaintTooEarly =
+  /** Before the request was overdue: the organisation still had time to answer it. */
+  | 'before_overdue'
+  /** Before the refusal the complaint answers. */
+  | 'before_refusal'
+  /** Before the latest thing already on the request's timeline. */
+  | 'before_latest'
+
 export type ComplaintSentFailure =
   | 'not_found'
   /** No complaint has been prepared, or it has already been sent. */
@@ -237,28 +246,64 @@ export type ComplaintSentFailure =
   | 'not_allowed'
   | 'invalid_date'
   | 'future_date'
-  | 'before_request'
+  | ComplaintTooEarly
   | 'empty_body'
+
+export type ComplaintSentResult =
+  | { ok: true }
+  | { ok: false; reason: Exclude<ComplaintSentFailure, ComplaintTooEarly> }
+  | { ok: false; reason: ComplaintTooEarly; earliest: string }
+
+/**
+ * The first day a complaint about this request was allowed, and why not
+ * before: for a refused request, the day of the refusal it answers; for
+ * any other, the day after the request's due date, when it became overdue.
+ * `null` when the request has neither (it was never sent).
+ *
+ * These are the two conditions under which a complaint is offered
+ * (`complaintOffered`), as dates. A complaint dated earlier would start
+ * its own response time, and so the regulator's step, before the
+ * organisation had run out of time to answer the request.
+ */
+export function complaintFirstAllowed(
+  request: Pick<RequestRecord, 'status' | 'dueAt'> & { events: readonly { type: string; occurredAt: string }[] }
+): { earliest: string; reason: 'before_overdue' | 'before_refusal' } | null {
+  if (request.status === 'refused') {
+    const refusal = [...request.events].reverse().find((event) => event.type === 'refused')
+    if (refusal) return { earliest: refusal.occurredAt, reason: 'before_refusal' }
+  }
+  return request.dueAt === null ? null : { earliest: addDays(request.dueAt, 1), reason: 'before_overdue' }
+}
 
 /**
  * "I've sent the complaint": records the day, sets the complaint's own due
  * date (that day plus the response time the complaint states) and adds an
  * event. The stored state does not change: a refused request stays refused.
+ *
+ * The day must be on or after the first day a complaint was allowed
+ * (`complaintFirstAllowed`), and on or after the latest thing already
+ * recorded on the request. The same day is allowed.
  */
 export async function markComplaintSent(
   vault: UnlockedVault,
   id: string,
   input: { sentDate: string; subject?: string; body?: string },
   clock: Clock
-): Promise<{ ok: true } | { ok: false; reason: ComplaintSentFailure }> {
-  const request = await getRequest(vault, id)
-  if (!request) return { ok: false, reason: 'not_found' }
-  const complaint = draftOf(request)
+): Promise<ComplaintSentResult> {
+  const found = await getRequest(vault, id)
+  if (!found) return { ok: false, reason: 'not_found' }
+  const complaint = draftOf(found)
   if (!complaint) return { ok: false, reason: 'not_draft' }
-  if (!OPEN.includes(request.status)) return { ok: false, reason: 'not_allowed' }
+  if (!OPEN.includes(found.status)) return { ok: false, reason: 'not_allowed' }
+  const request = await trackable(vault, found)
 
-  const problem = laterDateProblem(input.sentDate, request.sentAt, clock)
-  if (problem) return { ok: false, reason: problem === 'too_early' ? 'before_request' : problem }
+  const problem = laterDateProblem(input.sentDate, null, clock)
+  if (problem) return { ok: false, reason: problem === 'too_early' ? 'invalid_date' : problem }
+  const allowed = complaintFirstAllowed(request)
+  if (!allowed) return { ok: false, reason: 'not_allowed' }
+  if (input.sentDate < allowed.earliest) return { ok: false, ...allowed }
+  const latest = latestDate(request)
+  if (latest !== null && input.sentDate < latest) return { ok: false, reason: 'before_latest', earliest: latest }
   if (input.body !== undefined && !hasVisibleText(input.body)) return { ok: false, reason: 'empty_body' }
 
   const done = await changeRequest(vault, request, {

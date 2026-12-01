@@ -10,7 +10,7 @@ import {
 import { listProfileDetails, replacePhones, type ProfileDetails } from '@/lib/db/repositories/identifiers'
 import { createProfile } from '@/lib/db/repositories/profiles'
 import { listRequestEvents } from '@/lib/db/repositories/request-events'
-import { getRequest } from '@/lib/db/repositories/requests'
+import { changeRequest, getRequest } from '@/lib/db/repositories/requests'
 import { getRegistry } from '@/lib/registry'
 import { FIXTURE_BROKER, useFixtureRegistry, type FixtureRegistry } from '@/test-support/registry'
 import { markComplaintSent, prepareComplaint } from '../complaint'
@@ -89,6 +89,54 @@ describe('regulatorComplaint', () => {
     await prepareComplaint(vault, drafted, {}, clock)
     expect(await regulatorComplaint(vault, drafted, '2027-06-01')).toEqual({ ok: false, reason: 'not_ready' })
     expect(await regulatorComplaint(vault, 'missing', TODAY)).toEqual({ ok: false, reason: 'not_found' })
+  })
+
+  it('is not opened by a complaint recorded as sent on the request\'s own day: that date is refused', async () => {
+    // Sent on 1 September and overdue from 2 October. The complaint is prepared on 31 October.
+    const id = await sentRequest()
+    await prepareComplaint(vault, id, {}, at(COMPLAINED))
+
+    // Dated the day of the request, its answer would have been "due" on 1 October and the regulator's step open at once.
+    expect(await markComplaintSent(vault, id, { sentDate: SENT }, at(COMPLAINED))).toEqual({
+      ok: false,
+      reason: 'before_overdue',
+      earliest: '2026-10-02',
+    })
+    expect(await regulatorComplaint(vault, id, COMPLAINED)).toEqual({ ok: false, reason: 'not_ready' })
+    expect(await markLodged(vault, id, { date: COMPLAINED }, at(COMPLAINED))).toEqual({ ok: false, reason: 'not_ready' })
+    expect((await getRequest(vault, id))?.complaintSentAt).toBeNull()
+  })
+
+  it('is not opened by a refusal dated before the complaint: that date is refused, and so is the step', async () => {
+    const id = await complained()
+    const day = at('2026-11-10')
+
+    expect(await recordReply(vault, id, { kind: 'refused', date: '2026-10-30' }, day)).toEqual({
+      ok: false,
+      reason: 'before_latest',
+      earliest: COMPLAINED,
+    })
+    expect((await getRequest(vault, id))?.status).toBe('sent')
+    expect(await regulatorComplaint(vault, id, '2026-11-10')).toEqual({ ok: false, reason: 'not_ready' })
+
+    // A refusal dated on or after the complaint is an answer to it, and opens the step at once.
+    expect((await recordReply(vault, id, { kind: 'refused', date: COMPLAINED }, day)).ok).toBe(true)
+    expect((await regulatorComplaint(vault, id, '2026-11-10')).ok).toBe(true)
+  })
+
+  it('goes by the dates for entries already recorded out of order: an early-dated refusal after the complaint opens nothing', async () => {
+    const id = await complained()
+    // As a build before this rule could record it: after the complaint, dated before it.
+    await changeRequest(vault, (await getRequest(vault, id))!, {
+      status: 'refused',
+      event: { type: 'refused', occurredAt: '2026-10-30' },
+    })
+
+    expect(await regulatorComplaint(vault, id, '2026-11-10')).toEqual({ ok: false, reason: 'not_ready' })
+    expect(await markLodged(vault, id, { date: '2026-11-10' }, at('2026-11-10'))).toEqual({ ok: false, reason: 'not_ready' })
+    // The complaint's own due date (30 November) still opens it, the day after.
+    expect(await regulatorComplaint(vault, id, '2026-11-30')).toEqual({ ok: false, reason: 'not_ready' })
+    expect((await regulatorComplaint(vault, id, TODAY)).ok).toBe(true)
   })
 
   it('fills every section the regulator asks for from the request and its timeline', async () => {
@@ -239,6 +287,26 @@ describe('markLodged', () => {
     expect(await markLodged(vault, id, { date: '' }, clock)).toEqual({ ok: false, reason: 'invalid_date' })
     expect(await markLodged(vault, 'missing', { date: TODAY }, clock)).toEqual({ ok: false, reason: 'not_found' })
     expect((await getRequest(vault, id))?.status).toBe('sent')
+  })
+
+  it('is refused for a date before the latest thing recorded: the refusal of the complaint', async () => {
+    const id = await complained()
+    await recordReply(vault, id, { kind: 'refused', date: '2026-11-20' }, clock)
+
+    expect(await markLodged(vault, id, { date: '2026-11-19' }, clock)).toEqual({
+      ok: false,
+      reason: 'before_latest',
+      earliest: '2026-11-20',
+    })
+    expect((await getRequest(vault, id))?.status).toBe('refused')
+    expect(await markLodged(vault, id, { date: '2026-11-20' }, clock)).toEqual({ ok: true })
+
+    // And what is recorded once it is with the regulator runs forward from the day it was lodged.
+    expect(await recordReply(vault, id, { kind: 'completed', date: '2026-11-19' }, clock)).toEqual({
+      ok: false,
+      reason: 'before_latest',
+      earliest: '2026-11-20',
+    })
   })
 
   it('happens once; the sheet stays readable afterwards, and the request can then be completed or closed', async () => {
