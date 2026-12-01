@@ -10,9 +10,8 @@ import { ProfileCard } from './ProfileCard'
 import { Button } from '@/components/ui/button'
 import { Form } from '@/components/ui/form'
 import { AddressField } from '@/components/forms/fields/AddressField'
-import { updateAddresses } from '@/lib/profile/update-profile'
 import { addressSchema } from '@/lib/validation/schemas'
-import type { Address } from '@/types/profile'
+import type { Address, SaveResult } from '@/types/profile'
 
 const addressesFormSchema = z.object({
   addresses: z.array(addressSchema).max(5, 'Maximum 5 addresses'),
@@ -29,13 +28,15 @@ const ADDRESS_LABELS: Record<string, string> = {
 
 interface AddressesCardProps {
   addresses: Address[]
+  /** Stores the edited list. Supplied by the page that owns the data. */
+  save: (addresses: Address[]) => Promise<SaveResult>
   onUpdate: () => void
 }
 
 /**
  * Card component for displaying and editing addresses.
  */
-export function AddressesCard({ addresses, onUpdate }: AddressesCardProps) {
+export function AddressesCard({ addresses, save, onUpdate }: AddressesCardProps) {
   const [isEditing, setIsEditing] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
 
@@ -77,7 +78,7 @@ export function AddressesCard({ addresses, onUpdate }: AddressesCardProps) {
     setIsSaving(true)
     try {
       const data = form.getValues()
-      const result = await updateAddresses(data.addresses as Address[])
+      const result = await save(data.addresses as Address[])
 
       if (result.success) {
         toast.success('Addresses updated successfully')

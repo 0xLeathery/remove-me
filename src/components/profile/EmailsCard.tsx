@@ -10,9 +10,8 @@ import { ProfileCard } from './ProfileCard'
 import { Button } from '@/components/ui/button'
 import { Form } from '@/components/ui/form'
 import { EmailField } from '@/components/forms/fields/EmailField'
-import { updateEmails } from '@/lib/profile/update-profile'
 import { emailSchema } from '@/lib/validation/schemas'
-import type { Email } from '@/types/profile'
+import type { Email, SaveResult } from '@/types/profile'
 
 const emailsFormSchema = z.object({
   emails: z.array(emailSchema).max(3, 'Maximum 3 email addresses'),
@@ -28,13 +27,15 @@ const EMAIL_TYPES: Record<string, string> = {
 
 interface EmailsCardProps {
   emails: Email[]
+  /** Stores the edited list. Supplied by the page that owns the data. */
+  save: (emails: Email[]) => Promise<SaveResult>
   onUpdate: () => void
 }
 
 /**
  * Card component for displaying and editing email addresses.
  */
-export function EmailsCard({ emails, onUpdate }: EmailsCardProps) {
+export function EmailsCard({ emails, save, onUpdate }: EmailsCardProps) {
   const [isEditing, setIsEditing] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
 
@@ -76,7 +77,7 @@ export function EmailsCard({ emails, onUpdate }: EmailsCardProps) {
     setIsSaving(true)
     try {
       const data = form.getValues()
-      const result = await updateEmails(data.emails as Email[])
+      const result = await save(data.emails as Email[])
 
       if (result.success) {
         toast.success('Email addresses updated successfully')

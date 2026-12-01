@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Loader2, Pencil, CheckCircle } from 'lucide-react'
 import { useWizardStore } from '@/stores/wizard-store'
-import { saveProfile } from '@/lib/profile/save-profile'
+import type { SaveResult, WizardData } from '@/types/profile'
 import { Button } from '@/components/ui/button'
 import {
   Card,
@@ -14,7 +14,12 @@ import {
   CardTitle,
 } from '@/components/ui/card'
 
-export function ReviewStep() {
+interface ReviewStepProps {
+  /** Stores the finished wizard data. Supplied by the page that owns the data. */
+  save: (data: WizardData) => Promise<SaveResult>
+}
+
+export function ReviewStep({ save }: ReviewStepProps) {
   const router = useRouter()
   const { data, setStep, reset } = useWizardStore()
   const [isSaving, setIsSaving] = useState(false)
@@ -25,7 +30,7 @@ export function ReviewStep() {
     setError(null)
 
     try {
-      const result = await saveProfile(data)
+      const result = await save(data)
 
       if (result.success) {
         // Clear wizard state

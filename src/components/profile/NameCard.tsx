@@ -15,7 +15,7 @@ import {
   FormLabel,
   FormMessage,
 } from '@/components/ui/form'
-import { updateName } from '@/lib/profile/update-profile'
+import type { SaveResult } from '@/types/profile'
 
 const nameSchema = z.object({
   firstName: z.string().min(1, 'First name required'),
@@ -29,13 +29,15 @@ interface NameCardProps {
   firstName: string
   lastName: string
   middleName?: string
+  /** Stores the edited name. Supplied by the page that owns the data. */
+  save: (data: { firstName: string; lastName: string; middleName?: string }) => Promise<SaveResult>
   onUpdate: () => void
 }
 
 /**
  * Card component for displaying and editing name fields.
  */
-export function NameCard({ firstName, lastName, middleName, onUpdate }: NameCardProps) {
+export function NameCard({ firstName, lastName, middleName, save, onUpdate }: NameCardProps) {
   const [isEditing, setIsEditing] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
 
@@ -68,7 +70,7 @@ export function NameCard({ firstName, lastName, middleName, onUpdate }: NameCard
     setIsSaving(true)
     try {
       const data = form.getValues()
-      const result = await updateName({
+      const result = await save({
         firstName: data.firstName,
         lastName: data.lastName,
         middleName: data.middleName || undefined,

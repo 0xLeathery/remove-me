@@ -50,3 +50,9 @@ export interface WizardData {
   phones?: Phone[]
   emails?: Email[]
 }
+
+/** Result of a save, as the profile cards and the wizard expect it. */
+export interface SaveResult {
+  success: boolean
+  error?: string
+}

@@ -10,9 +10,8 @@ import { ProfileCard } from './ProfileCard'
 import { Button } from '@/components/ui/button'
 import { Form } from '@/components/ui/form'
 import { PhoneField } from '@/components/forms/fields/PhoneField'
-import { updatePhones } from '@/lib/profile/update-profile'
 import { phoneSchema } from '@/lib/validation/schemas'
-import type { Phone } from '@/types/profile'
+import type { Phone, SaveResult } from '@/types/profile'
 
 const phonesFormSchema = z.object({
   phones: z.array(phoneSchema).max(3, 'Maximum 3 phone numbers'),
@@ -28,13 +27,15 @@ const PHONE_TYPES: Record<string, string> = {
 
 interface PhonesCardProps {
   phones: Phone[]
+  /** Stores the edited list. Supplied by the page that owns the data. */
+  save: (phones: Phone[]) => Promise<SaveResult>
   onUpdate: () => void
 }
 
 /**
  * Card component for displaying and editing phone numbers.
  */
-export function PhonesCard({ phones, onUpdate }: PhonesCardProps) {
+export function PhonesCard({ phones, save, onUpdate }: PhonesCardProps) {
   const [isEditing, setIsEditing] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
 
@@ -76,7 +77,7 @@ export function PhonesCard({ phones, onUpdate }: PhonesCardProps) {
     setIsSaving(true)
     try {
       const data = form.getValues()
-      const result = await updatePhones(data.phones as Phone[])
+      const result = await save(data.phones as Phone[])
 
       if (result.success) {
         toast.success('Phone numbers updated successfully')
