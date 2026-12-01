@@ -4,8 +4,9 @@ Each milestone ends with something a real person can do. One milestone at a time
 
 - [x] **M0** Cut, baseline, honesty
 - [x] **M1** The proving slice
-- [ ] **M2** Full profile, registry and request generation
-- [ ] **M3** Tracking, follow-ups, guided forms
+- [ ] **M2** Australia complete
+- [ ] **M3** Tracking, follow-ups, escalation
+- [ ] **M3b** Other countries
 - [ ] **M4** Ready for strangers
 - [ ] **M5** Opt-in extras
 
@@ -58,16 +59,16 @@ Gap: in Docker only the image build, the non-root user and a 200 from `/setup` a
 - Dockerfile and compose file: container binds 0.0.0.0, published as `127.0.0.1:3000`.
 - **Done when:** one command starts it with no `.env` → set a passphrase → create the profile → produce the letter → mark sent → restart → locked → unlock → data intact. A wrong passphrase is rejected. An automated test confirms the database file contains no bytes of the test name. The same path passes in Docker.
 
-## M2: Full profile, registry and request generation (first real value)
+## M2: Australia complete (in progress; brief: `briefs/M2-australia-complete.md`)
 
-- Port the full wizard and profile cards to the new storage: country, region and postcode validated per country; phones in international format; no personal data in `console.*` output.
-- Registry schema (`src/lib/registry/`) and files; validation in CI.
-- Rule packs for AU, GDPR/UK and CCPA, each with `last_verified`, a source and the not-legal-advice notice.
-- Convert the 59 US seeds (`src/lib/brokers/seed-data.ts`) to registry files, flagged unverified and hidden from sending.
-- Australian starter set of 10 to 15 brokers. **Main risk of the milestone: content, not code.** Every contact detail checked against the broker's own privacy page. Wording and deadlines checked against the OAIC's own text.
-- Templates in `src/lib/requests/templates/`: AU APP 7, APP 12, APP 13, GDPR/UK erasure, CCPA deletion, generic. Pure functions with snapshot tests. The letter depends on the user's jurisdiction and the broker's reach. The user picks which identifiers to disclose, defaulting to the minimum.
-- Flow: Brokers (filtered to the profile's country) → Prepare request → preview and edit → copy / open in mail app / download `.eml` → "I've sent it".
-- **Done when:** a fake Australian persona gets from clone to a correct ready-to-send request for a verified Australian broker in under ten minutes, and an invalid registry file fails CI.
+Scope changed on 2026-12-01: other regimes' letters and rule packs moved out to M3b, and a minimal guided web-form flow moved in from M3, because most Australian brokers take requests only through a form.
+
+- Full profile on the vault: the wizard and profile cards, country-aware addresses, international phone numbers, former names.
+- Hardening batch from the M1 review (`reviews/M1-findings.md`).
+- Three Australian requests with wording checked against the OAIC's text: APP 7 (stop marketing, name the source), APP 12 (access), APP 13 (correction). The user picks which of their details each request discloses.
+- Channels: email (copy, open in mail app, `.eml`), post, and a guided walk through the broker's own web form.
+- Registry: structured form fields, verified and unverified entries, `npm run registry:check` in CI, the 59 US seeds converted and hidden as unverified, and an Australian starter set in which every contact detail is read from the broker's own site.
+- **Done when:** a fake Australian persona gets from clone to a correct ready-to-send request for a verified Australian broker in under ten minutes, by each channel, and an invalid registry file fails CI.
 
 ## M3: Tracking, follow-ups, guided forms
 
@@ -76,6 +77,11 @@ Gap: in Docker only the image build, the non-root user and a 200 from `/setup` a
 - Follow-up letter; escalation pack driven by the rule pack (Australia: an OAIC complaint summary with dates).
 - Guided web-form mode from the registry's steps; re-check reminders; per-country one-off actions (Australia: Do Not Call Register); additional household profiles; change passphrase; encrypted backup restore.
 - **Done when:** with the clock moved past the due date, a sent request shows as overdue with a ready follow-up draft, and backup → delete everything → restore round-trips.
+
+## M3b: Other countries
+
+- Rule packs and letters for GDPR/UK erasure and objection, CCPA deletion and opt-out, and a generic letter, each checked against the regulator's published text.
+- Verification of the US entries people actually need, promoted from unverified one at a time.
 
 ## M4: Ready for strangers
 
