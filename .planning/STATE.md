@@ -17,7 +17,7 @@ Updated: 2026-12-01
 - Registry: `registry/brokers/*.yaml` and `registry/rules/au.yaml`, validated by strict zod schemas (`src/lib/registry`). Brokers are upserted into the `brokers` table by slug and content hash the first time brokers are read after the database is opened (so never before setup); a broker that leaves the registry is marked removed, not deleted. The files travel with the build through `outputFileTracingIncludes`.
 - Letter: `src/lib/requests/templates/au-app7.ts`, version 1, `wordingVerified: true`, with snapshot tests. Wording checked on 2026-12-01 against the OAIC's published text of APP 7.6 and 7.7; the closing line follows the OAIC's rule that a complaint goes to the organisation first and to the OAIC after 30 days. Reference codes look like `RM-7F3K2Q`. Due date = sent date + the response time stated in the letter (30 days from the AU rule pack).
 - Packaging: `output: 'standalone'`. `npm run build` also copies the browser assets into `.next/standalone`; `npm start` runs `scripts/start.mjs`, which pins 127.0.0.1 and keeps the data directory outside the build folder. `Dockerfile` (Node 24 slim, user `node`, data in `/data`) and `compose.yaml` (published on `127.0.0.1:3000`).
-- Checks, all passing under Node 24: typecheck, lint, 202 unit tests, build, and `npm run e2e` (19 Playwright tests in Chromium against the standalone server; evidence in `.evidence/m1/`).
+- Checks, all passing under Node 24: typecheck, lint, 214 unit tests, build, and `npm run e2e` (25 Playwright tests in Chromium against the standalone server; evidence in `.evidence/m1/`).
 
 ## Not verified
 
@@ -46,8 +46,8 @@ Updated: 2026-12-01
 | Wizard restarts on reload (state is memory only by design; needs vault-backed draft or acceptance) | `src/stores/wizard-store.ts` | M2 |
 | Four `console.error` calls log raw error objects when a profile save fails (components not mounted today) | `src/components/profile/{Name,Addresses,Phones,Emails}Card.tsx` | M2 |
 | Old broker types (`californiaRegistered`, DB row mappers), list components and `seed-data.ts` are unused; the registry replaced them | `src/lib/brokers/*`, `src/components/brokers/*`, `src/lib/validation/broker-schemas.ts` | M2 (remove) |
-| No rate limit on unlock attempts beyond the cost of scrypt; a screen left open in a tab is not blanked when the idle lock fires | `src/lib/vault/core.ts`, `src/app/(app)/layout.tsx` | M4 |
-| `next build` and `next dev` send Next.js's anonymous telemetry unless `NEXT_TELEMETRY_DISABLED=1` is set. The Dockerfile sets it; the npm scripts do not. The running app itself makes no network calls | `package.json` | M4 (decide) |
+| No rate limit on unlock attempts beyond the cost of scrypt | `src/lib/vault/core.ts` | M4 |
+| `npm run dev` and `npm run build` now run Next.js through `scripts/next.mjs`, which sets `NEXT_TELEMETRY_DISABLED=1`; running `npx next ...` directly skips it. Separately, `next dev` and `next build` (16.4) ask registry.npmjs.org for the newest Next.js version (the upgrade reminder), which that variable does not turn off; the docs name `experimental.agentUpgrade: false` as its switch. The running app itself makes no network calls | `scripts/next.mjs`, `next.config.ts` | M4 (decide) |
 
 ## Environment notes
 
