@@ -31,7 +31,7 @@ export default async function RequestsPage() {
           page.
         </p>
       ) : (
-        <RequestsTable requests={requests} today={todayIso()} />
+        <RequestsTable requests={requests} serverToday={todayIso()} />
       )}
     </section>
   )

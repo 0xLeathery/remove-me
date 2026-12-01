@@ -1,20 +1,37 @@
+'use client'
+
 import Link from 'next/link'
 import { Badge } from '@/components/ui/badge'
 import { formatLongDate } from '@/lib/dates'
 import type { RequestSummary } from '@/lib/db/repositories/requests'
 import { isOverdue } from '@/lib/requests/due'
 import { STATUS_LABELS, channelLabel, kindLabel } from '@/lib/requests/labels'
+import { complaintOverdue } from '@/lib/requests/lifecycle'
+import { useToday } from '@/lib/use-today'
 
 function DateCell({ value }: { value: string | null }) {
   if (!value) return <span className="text-muted-foreground">Not yet</span>
   return <time dateTime={value}>{formatLongDate(value)}</time>
 }
 
+const overdueBadge = (
+  <Badge variant="destructive" className="text-white">
+    Overdue
+  </Badge>
+)
+
 /**
- * Requests with their state and dates. "Overdue" is worked out here, from
- * the due date and `today`, each time the page is rendered.
+ * Requests with their state and dates. "Overdue" is worked out here each
+ * time the list is shown, from the due dates and the date of the person's
+ * own device (the server's date until the page's scripts have taken over).
+ *
+ * A request whose complaint has been sent shows "Complaint sent ..., reply
+ * due ..." under its own due date, and it is the complaint's due date that
+ * can then be overdue.
  */
-export function RequestsTable({ requests, today }: { requests: RequestSummary[]; today: string }) {
+export function RequestsTable({ requests, serverToday }: { requests: RequestSummary[]; serverToday: string }) {
+  const today = useToday(serverToday)
+
   return (
     <div className="mt-6 overflow-x-auto rounded-xl border">
       <table className="w-full text-left text-sm">
@@ -47,9 +64,17 @@ export function RequestsTable({ requests, today }: { requests: RequestSummary[];
               <td data-testid="request-sent" className="px-4 py-3">
                 <DateCell value={request.sentAt} />
               </td>
-              <td data-testid="request-due" className="px-4 py-3">
-                <DateCell value={request.dueAt} />{' '}
-                {isOverdue(request, today) && <Badge variant="destructive" className="text-white">Overdue</Badge>}
+              <td className="px-4 py-3">
+                <span data-testid="request-due">
+                  <DateCell value={request.dueAt} />{' '}
+                  {request.complaintSentAt === null && isOverdue(request, today) && overdueBadge}
+                </span>
+                {request.complaintSentAt !== null && request.complaintDueAt !== null && (
+                  <span data-testid="request-complaint" className="mt-1 block text-xs">
+                    Complaint sent {formatLongDate(request.complaintSentAt)}, reply due{' '}
+                    {formatLongDate(request.complaintDueAt)} {complaintOverdue(request, today) && overdueBadge}
+                  </span>
+                )}
               </td>
             </tr>
           ))}

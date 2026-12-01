@@ -2,12 +2,15 @@ import { describe, expect, it } from 'vitest'
 import { REQUEST_STATUSES, type RequestStatus } from '@/lib/db/repositories/requests'
 import {
   REPLY_KINDS,
+  attentionList,
+  attentionReason,
   complaintOffered,
   complaintOverdue,
   complaintRefused,
   regulatorReady,
   repliesFor,
   replyTarget,
+  standingCounts,
   type ReplyKind,
   type Trackable,
 } from '../lifecycle'
@@ -160,5 +163,96 @@ describe('regulatorReady', () => {
     for (const status of ['sent', 'acknowledged', 'action_required', 'refused'] as const) {
       expect(regulatorReady(complained(status), '2027-06-01'), status).toBe(true)
     }
+  })
+})
+
+describe('attentionReason', () => {
+  it('is that they asked for something, before anything else about the request', () => {
+    expect(attentionReason(request('action_required'), TODAY)).toBe('asked')
+    expect(attentionReason(request('action_required', { dueAt: '2026-11-01' }), TODAY)).toBe('asked')
+  })
+
+  it('is a complaint to prepare for an overdue request, and for a refused one', () => {
+    expect(attentionReason(request('sent', { dueAt: '2026-11-30' }), TODAY)).toBe('complain')
+    expect(attentionReason(request('acknowledged', { dueAt: '2026-11-30' }), TODAY)).toBe('complain')
+    expect(attentionReason(request('refused'), TODAY)).toBe('complain')
+  })
+
+  it('is the regulator once the complaint is past its due date or was refused', () => {
+    expect(attentionReason(complained('sent'), '2026-12-02')).toBe('regulator')
+    expect(attentionReason(complained('refused', ['refused']), '2026-11-21')).toBe('regulator')
+  })
+
+  it('is a draft that has not been sent', () => {
+    expect(attentionReason(request('draft'), TODAY)).toBe('draft')
+  })
+
+  it('is nothing while a reply is awaited, and for a finished request', () => {
+    expect(attentionReason(request('sent'), TODAY)).toBeNull()
+    expect(attentionReason(request('acknowledged', { dueAt: TODAY }), TODAY)).toBeNull()
+    // The complaint went on 1 November; its answer is not late until 2 December.
+    expect(attentionReason(complained('sent'), TODAY)).toBeNull()
+    expect(attentionReason(complained('refused'), TODAY)).toBeNull()
+    for (const status of ['completed', 'closed', 'escalated'] as const) {
+      expect(attentionReason(request(status, { dueAt: '2026-01-01' }), TODAY), status).toBeNull()
+    }
+  })
+})
+
+describe('attentionList and standingCounts', () => {
+  const item = (ref: string, createdAt: string, standing: Trackable) => ({ ...standing, ref, createdAt })
+  const asked = (on: string): Trackable =>
+    request('action_required', { events: [{ type: 'sent', occurredAt: '2026-11-01' }, { type: 'action_required', occurredAt: on }] })
+
+  const requests = [
+    item('draft-new', '2026-11-30T00:00:00.000Z', request('draft')),
+    item('waiting', '2026-11-20T00:00:00.000Z', request('sent')),
+    item('overdue-recent', '2026-10-20T00:00:00.000Z', request('sent', { dueAt: '2026-11-25' })),
+    item('asked-later', '2026-11-01T00:00:00.000Z', asked('2026-11-20')),
+    item('regulator', '2026-09-01T00:00:00.000Z', complained('sent')),
+    item('done', '2026-09-01T00:00:00.000Z', request('completed')),
+    item('overdue-old', '2026-10-01T00:00:00.000Z', request('acknowledged', { dueAt: '2026-11-05' })),
+    item('draft-old', '2026-11-10T00:00:00.000Z', request('draft')),
+    item('asked-first', '2026-11-01T00:00:00.000Z', asked('2026-11-12')),
+    item('refused', '2026-11-01T00:00:00.000Z', request('refused', { dueAt: '2026-12-10' })),
+    item('closed', '2026-09-01T00:00:00.000Z', request('closed')),
+    item('with-regulator', '2026-08-01T00:00:00.000Z', complained('escalated')),
+    item('complained', '2026-10-01T00:00:00.000Z', request('sent', { dueAt: '2026-10-31', complaintSentAt: '2026-11-20', complaintDueAt: '2026-12-20' })),
+  ]
+  const ON = '2026-12-02'
+
+  it('lists what needs the person, most urgent first: asked, overdue, complaint overdue, drafts', () => {
+    expect(attentionList(requests, ON).map((entry) => [entry.reason, entry.request.ref])).toEqual([
+      ['asked', 'asked-first'],
+      ['asked', 'asked-later'],
+      // Longest overdue first; a refused request has no date that is late, so it follows them.
+      ['complain', 'overdue-old'],
+      ['complain', 'overdue-recent'],
+      ['complain', 'refused'],
+      ['regulator', 'regulator'],
+      ['draft', 'draft-old'],
+      ['draft', 'draft-new'],
+    ])
+  })
+
+  it('counts every request once: drafts, waiting for a reply, needs you, finished', () => {
+    const counts = standingCounts(requests, ON)
+    expect(counts).toEqual({ drafts: 2, waiting: 3, needsYou: 6, finished: 2 })
+    expect(counts.drafts + counts.waiting + counts.needsYou + counts.finished).toBe(requests.length)
+    // Needs you is the attention list without the drafts, which have their own count.
+    expect(counts.needsYou + counts.drafts).toBe(attentionList(requests, ON).length)
+  })
+
+  it('is empty when nothing needs the person', () => {
+    const quiet = [item('waiting', '2026-11-20T00:00:00.000Z', request('sent')), item('done', '2026-09-01T00:00:00.000Z', request('completed'))]
+    expect(attentionList(quiet, ON)).toEqual([])
+    expect(standingCounts(quiet, ON)).toEqual({ drafts: 0, waiting: 1, needsYou: 0, finished: 1 })
+    expect(standingCounts([], ON)).toEqual({ drafts: 0, waiting: 0, needsYou: 0, finished: 0 })
+  })
+
+  it('moves a request into the list on the day after its due date, by the date it is given', () => {
+    const due = [item('r', '2026-11-01T00:00:00.000Z', request('sent', { dueAt: '2026-12-01' }))]
+    expect(attentionList(due, '2026-12-01')).toEqual([])
+    expect(attentionList(due, '2026-12-02')).toHaveLength(1)
   })
 })

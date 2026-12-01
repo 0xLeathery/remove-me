@@ -137,3 +137,92 @@ export function regulatorReady(request: Trackable, today: string): boolean {
   if (!OPEN.includes(request.status) || request.complaintSentAt === null) return false
   return complaintOverdue(request, today) || complaintRefused(request)
 }
+
+/**
+ * Why a request needs the person now, or `null` when it does not:
+ *
+ * - `asked`: the broker asked them for something
+ * - `complain`: it is overdue, or was refused, and no complaint has been sent
+ * - `regulator`: the complaint is past its due date, or was refused
+ * - `draft`: it has not been sent yet
+ *
+ * A request has one reason at most, the first of these that fits.
+ */
+export type AttentionReason = 'asked' | 'complain' | 'regulator' | 'draft'
+
+export function attentionReason(request: Trackable, today: string): AttentionReason | null {
+  if (request.status === 'draft') return 'draft'
+  if (request.status === 'action_required') return 'asked'
+  if (complaintOffered(request, today)) return 'complain'
+  if (regulatorReady(request, today)) return 'regulator'
+  return null
+}
+
+/** The order of the "Needs your attention" list: most urgent first. */
+const ATTENTION_ORDER: readonly AttentionReason[] = ['asked', 'complain', 'regulator', 'draft']
+
+/** Sorts after every real date. */
+const NO_DATE = '9999-12-31'
+
+/** The date that says how long a request has needed the person: the earlier, the more urgent. */
+function urgency(request: Trackable & { createdAt: string }, reason: AttentionReason): string {
+  switch (reason) {
+    case 'asked':
+      return [...request.events].reverse().find((event) => event.type === 'action_required')?.occurredAt ?? NO_DATE
+    case 'complain':
+      // A refused request that is not overdue has no late date: after the overdue ones.
+      return request.dueAt !== null && request.status !== 'refused' ? request.dueAt : NO_DATE
+    case 'regulator':
+      return request.complaintDueAt ?? NO_DATE
+    case 'draft':
+      return request.createdAt
+  }
+}
+
+/**
+ * The requests that need the person, most urgent first: those where the
+ * broker asked for something, then overdue or refused requests (a
+ * complaint to prepare), then complaints past their due date (the
+ * regulator), then drafts not yet sent. Within each, the longest-standing
+ * first.
+ */
+export function attentionList<T extends Trackable & { createdAt: string }>(
+  requests: readonly T[],
+  today: string
+): { request: T; reason: AttentionReason }[] {
+  return requests
+    .flatMap((request) => {
+      const reason = attentionReason(request, today)
+      return reason ? [{ request, reason, since: urgency(request, reason) }] : []
+    })
+    .sort(
+      (a, b) =>
+        ATTENTION_ORDER.indexOf(a.reason) - ATTENTION_ORDER.indexOf(b.reason) ||
+        a.since.localeCompare(b.since) ||
+        a.request.createdAt.localeCompare(b.request.createdAt)
+    )
+    .map(({ request, reason }) => ({ request, reason }))
+}
+
+export interface StandingCounts {
+  /** Prepared and not yet sent. */
+  drafts: number
+  /** With the broker, the organisation's complaint handler or the regulator, and not late. */
+  waiting: number
+  /** The attention list without the drafts. */
+  needsYou: number
+  /** Completed or closed. */
+  finished: number
+}
+
+/** How many requests stand where. Every request is counted once. */
+export function standingCounts(requests: readonly Trackable[], today: string): StandingCounts {
+  const counts: StandingCounts = { drafts: 0, waiting: 0, needsYou: 0, finished: 0 }
+  for (const request of requests) {
+    if (request.status === 'draft') counts.drafts += 1
+    else if (request.status === 'completed' || request.status === 'closed') counts.finished += 1
+    else if (attentionReason(request, today) !== null) counts.needsYou += 1
+    else counts.waiting += 1
+  }
+  return counts
+}
