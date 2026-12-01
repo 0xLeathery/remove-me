@@ -3,7 +3,7 @@
 A self-hosted tool for getting your personal information out of data brokers' hands: it prepares the right written request for each broker, you send it from your own mailbox, and it tracks who has answered.
 
 > **Status: pre-alpha. It does not do anything useful yet.**
-> The project is being rebuilt as a local-first app. Today you can start it and click through a preview of the profile wizard and an unverified broker list. Nothing is saved and nothing can be sent.
+> The project is being rebuilt as a local-first app. Today you can start it, choose a passphrase, save a recovery key, and lock and unlock an encrypted local vault. The screens behind the vault are still empty: no profile can be saved and nothing can be sent.
 
 ## Where it is going
 
@@ -21,11 +21,13 @@ Milestones are in [.planning/ROADMAP.md](.planning/ROADMAP.md).
 
 | Part | State |
 |---|---|
-| Profile wizard and profile screens | Preview only: US address format, nothing stored |
-| Broker list | 59 US people-search sites from the original seed data, unverified |
-| Encryption primitives (AES-256-GCM) | Working and tested; not yet connected to storage |
-| Local storage, passphrase vault | Not built (milestone M1) |
-| Request letters, registry, tracking | Not built (milestones M2 and M3) |
+| Local storage | Working and tested: one SQLite file in the data directory, created when you set a passphrase |
+| Passphrase vault | Working and tested: passphrase and one-time recovery key, lock, auto-lock after 15 idle minutes, encrypted rows bound to their place in the database |
+| Local-only access | The server listens on 127.0.0.1, refuses requests addressed to any other host name, and refuses state-changing requests that come from another site |
+| Profile, brokers, requests, dashboard, settings | Empty placeholder screens behind the vault (milestone M1, in progress) |
+| Profile wizard and profile cards | Components kept for milestone M2; not shown anywhere |
+| Broker list | The original 59 unverified US entries are no longer shown; a verified registry replaces them (milestones M1 and M2) |
+| Request letters, tracking | Not built (milestones M1 to M3) |
 | Docker image | Not built (milestone M1) |
 
 ## Run it
@@ -37,13 +39,22 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:3000.
+Open http://localhost:3000. The server listens on this machine only (127.0.0.1).
+
+Data is kept in `./data` unless `REMOVE_ME_DATA_DIR` names another directory. There is no way to reset a passphrase: without it or the recovery key, the data cannot be read.
+
+| Variable | Purpose | Default |
+|---|---|---|
+| `REMOVE_ME_DATA_DIR` | Directory for the database file | `./data` |
+| `REMOVE_ME_ALLOWED_HOSTS` | Extra host names the server answers to, comma-separated. Traffic is plain http, so only use this on a network you trust | none (loopback names only) |
+| `REMOVE_ME_IDLE_LOCK_SECONDS` | Idle time before the vault locks itself | `900` |
 
 ```bash
 npm run typecheck   # TypeScript
 npm run lint        # ESLint
 npm test            # unit tests (Vitest)
 npm run build       # production build
+npm run e2e         # builds, then end-to-end tests in Chromium (first: npx playwright install chromium)
 ```
 
 ## Layout
@@ -51,9 +62,13 @@ npm run build       # production build
 ```
 src/app/            pages (Next.js App Router)
 src/components/     UI components (shadcn/ui, wizard, profile, brokers)
-src/lib/crypto/     AES-256-GCM encryption and key derivation, with tests
-src/lib/brokers/    broker types and the original seed list
-src/lib/profile/    profile save/load placeholders until local storage exists
+src/proxy.ts        Host and Origin check on every request
+src/lib/db/         SQLite adapter, schema migrations
+src/lib/vault/      passphrase vault: setup, unlock, lock, sessions, sealing
+src/lib/crypto/     AES-256-GCM encryption, with tests
+src/lib/security/   the Host and Origin rules used by the proxy
+src/lib/brokers/    broker types and the original seed list (unused for now)
+e2e/                end-to-end tests (Playwright)
 extras/             parked modules, outside the build (see extras/README.md)
 .planning/          project brief, roadmap and current state
 ```
