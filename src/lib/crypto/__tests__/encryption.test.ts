@@ -1,12 +1,11 @@
 import { describe, it, expect } from 'vitest'
-import { encrypt, decrypt } from '../encryption'
-import { deriveKey, generateSalt } from '../key-derivation'
+import { encrypt, decrypt, encryptBytes, decryptBytes } from '../encryption'
+import { importAesKey } from '../keys'
 import type { EncryptedData } from '../types'
 
 describe('encryption', () => {
   async function createTestKey(): Promise<CryptoKey> {
-    const salt = new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16])
-    return deriveKey('test-passphrase', salt)
+    return importAesKey(new Uint8Array(32).fill(7))
   }
 
   describe('encrypt', () => {
@@ -73,9 +72,8 @@ describe('encryption', () => {
 
   describe('cross-key security', () => {
     it('throws error when decrypting with wrong key', async () => {
-      const salt = generateSalt()
-      const key1 = await deriveKey('passphrase-one', salt)
-      const key2 = await deriveKey('passphrase-two', salt)
+      const key1 = await importAesKey(new Uint8Array(32).fill(1))
+      const key2 = await importAesKey(new Uint8Array(32).fill(2))
       const plaintext = 'Secret message'
       const encrypted = await encrypt(plaintext, key1)
       await expect(decrypt(encrypted, key2)).rejects.toThrow()
@@ -119,6 +117,48 @@ describe('encryption', () => {
         const decrypted = await decrypt(encrypted, key)
         expect(decrypted).toBe(original)
       }
+    })
+  })
+
+  describe('additional authenticated data', () => {
+    it('round-trips when the same additional data is given', async () => {
+      const key = await createTestKey()
+      const encrypted = await encrypt('Secret message', key, 'profiles:p1:1')
+      await expect(decrypt(encrypted, key, 'profiles:p1:1')).resolves.toBe('Secret message')
+    })
+
+    it('fails when the additional data differs', async () => {
+      const key = await createTestKey()
+      const encrypted = await encrypt('Secret message', key, 'profiles:p1:1')
+      await expect(decrypt(encrypted, key, 'profiles:p2:1')).rejects.toThrow()
+    })
+
+    it('fails when the additional data is left out on decrypt', async () => {
+      const key = await createTestKey()
+      const encrypted = await encrypt('Secret message', key, 'profiles:p1:1')
+      await expect(decrypt(encrypted, key)).rejects.toThrow()
+    })
+
+    it('fails when additional data is given for data sealed without it', async () => {
+      const key = await createTestKey()
+      const encrypted = await encrypt('Secret message', key)
+      await expect(decrypt(encrypted, key, 'profiles:p1:1')).rejects.toThrow()
+    })
+  })
+
+  describe('byte-level functions', () => {
+    it('round-trips raw bytes with additional data', async () => {
+      const key = await createTestKey()
+      const bytes = new Uint8Array([0, 1, 2, 253, 254, 255])
+      const encrypted = await encryptBytes(bytes, key, 'vault_meta:wrapped_dek:1')
+      const decrypted = await decryptBytes(encrypted, key, 'vault_meta:wrapped_dek:1')
+      expect(Array.from(decrypted)).toEqual(Array.from(bytes))
+    })
+
+    it('rejects an IV that is not 12 bytes', async () => {
+      const key = await createTestKey()
+      const encrypted = await encrypt('Secret message', key)
+      await expect(decrypt({ ...encrypted, iv: 'AAAA' }, key)).rejects.toThrow()
     })
   })
 })

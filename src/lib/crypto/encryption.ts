@@ -44,24 +44,39 @@ function base64ToUint8Array(base64: string): Uint8Array {
 }
 
 /**
- * Encrypts plaintext using AES-256-GCM with a random IV.
- * Each encryption produces different ciphertext due to random IV.
+ * Builds the AES-GCM parameters, adding additional authenticated data only
+ * when the caller supplied some.
+ */
+function gcmParams(iv: Uint8Array, additionalData?: string): AesGcmParams {
+  const params: AesGcmParams = { name: 'AES-GCM', iv: iv as unknown as BufferSource }
+  if (additionalData !== undefined) {
+    params.additionalData = new TextEncoder().encode(additionalData) as unknown as BufferSource
+  }
+  return params
+}
+
+/**
+ * Encrypts raw bytes using AES-256-GCM with a random IV.
  *
- * @param plaintext - The text to encrypt
- * @param key - AES-256-GCM CryptoKey (from deriveKey)
+ * @param plaintext - The bytes to encrypt
+ * @param key - AES-256-GCM CryptoKey
+ * @param additionalData - Optional context that is authenticated but not
+ *   encrypted. The same value must be given to decrypt, so ciphertext moved
+ *   to a different context fails to open.
  * @returns EncryptedData with base64-encoded ciphertext and IV
  */
-export async function encrypt(plaintext: string, key: CryptoKey): Promise<EncryptedData> {
-  const encoder = new TextEncoder()
-
+export async function encryptBytes(
+  plaintext: Uint8Array,
+  key: CryptoKey,
+  additionalData?: string
+): Promise<EncryptedData> {
   // Generate a random 12-byte IV (never reuse!)
   const iv = crypto.getRandomValues(new Uint8Array(IV_LENGTH))
 
-  // Encrypt the plaintext
   const ciphertextBuffer = await crypto.subtle.encrypt(
-    { name: 'AES-GCM', iv },
+    gcmParams(iv, additionalData),
     key,
-    encoder.encode(plaintext)
+    plaintext as unknown as BufferSource
   )
 
   // Convert to base64 for JSON storage
@@ -72,28 +87,70 @@ export async function encrypt(plaintext: string, key: CryptoKey): Promise<Encryp
 }
 
 /**
+ * Decrypts AES-256-GCM ciphertext to raw bytes.
+ * Throws an error if decryption fails (wrong key, tampered data, or
+ * different additional data).
+ *
+ * @param encrypted - EncryptedData with base64-encoded ciphertext and IV
+ * @param key - AES-256-GCM CryptoKey (same key used for encryption)
+ * @param additionalData - The value given to encrypt, if any
+ * @returns The original bytes
+ * @throws Error if decryption fails
+ */
+export async function decryptBytes(
+  encrypted: EncryptedData,
+  key: CryptoKey,
+  additionalData?: string
+): Promise<Uint8Array> {
+  // Decode from base64
+  const ciphertext = base64ToUint8Array(encrypted.ciphertext)
+  const iv = base64ToUint8Array(encrypted.iv)
+  if (iv.byteLength !== IV_LENGTH) {
+    throw new Error('Invalid IV length')
+  }
+
+  // Cast to BufferSource to satisfy TypeScript strict mode with Web Crypto types
+  const plaintextBuffer = await crypto.subtle.decrypt(
+    gcmParams(iv, additionalData),
+    key,
+    ciphertext as unknown as BufferSource
+  )
+
+  return new Uint8Array(plaintextBuffer)
+}
+
+/**
+ * Encrypts plaintext using AES-256-GCM with a random IV.
+ * Each encryption produces different ciphertext due to random IV.
+ *
+ * @param plaintext - The text to encrypt
+ * @param key - AES-256-GCM CryptoKey (from importAesKey)
+ * @param additionalData - Optional authenticated context; see encryptBytes
+ * @returns EncryptedData with base64-encoded ciphertext and IV
+ */
+export async function encrypt(
+  plaintext: string,
+  key: CryptoKey,
+  additionalData?: string
+): Promise<EncryptedData> {
+  return encryptBytes(new TextEncoder().encode(plaintext), key, additionalData)
+}
+
+/**
  * Decrypts ciphertext using AES-256-GCM.
  * Throws an error if decryption fails (wrong key, tampered data, etc.)
  *
  * @param encrypted - EncryptedData with base64-encoded ciphertext and IV
  * @param key - AES-256-GCM CryptoKey (same key used for encryption)
+ * @param additionalData - The value given to encrypt, if any
  * @returns The original plaintext
  * @throws Error if decryption fails
  */
-export async function decrypt(encrypted: EncryptedData, key: CryptoKey): Promise<string> {
-  const decoder = new TextDecoder()
-
-  // Decode from base64
-  const ciphertext = base64ToUint8Array(encrypted.ciphertext)
-  const iv = base64ToUint8Array(encrypted.iv)
-
-  // Decrypt the ciphertext
-  // Cast to BufferSource to satisfy TypeScript strict mode with Web Crypto types
-  const plaintextBuffer = await crypto.subtle.decrypt(
-    { name: 'AES-GCM', iv: iv as unknown as BufferSource },
-    key,
-    ciphertext as unknown as BufferSource
-  )
-
-  return decoder.decode(plaintextBuffer)
+export async function decrypt(
+  encrypted: EncryptedData,
+  key: CryptoKey,
+  additionalData?: string
+): Promise<string> {
+  const bytes = await decryptBytes(encrypted, key, additionalData)
+  return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
 }
