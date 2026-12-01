@@ -26,13 +26,14 @@ import { countProfiles, createProfile, listProfiles, type Profile } from '@/lib/
 import { listRequestEvents } from '@/lib/db/repositories/request-events'
 import { getRequest, listRequestSummaries } from '@/lib/db/repositories/requests'
 import { getActiveProfile } from '@/lib/profile/guard'
+import { PERSON_CHANGED } from '@/lib/profile/mark'
 import { MAX_PROFILES } from '@/lib/profile/types'
 import { listBrokers } from '@/lib/registry'
 import { markSent, prepareRequest } from '@/lib/requests/prepare'
 import { recordReply } from '@/lib/requests/replies'
 import { SESSION_COOKIE } from '@/lib/vault'
 import { createVault, lockVault, sessionPerson } from '@/lib/vault/core'
-import { form, jar, revalidated, useTestDataDir, type TestDataDir } from '@/test-support/next-mocks'
+import { form, jar, pageMark, revalidated, useTestDataDir, type TestDataDir } from '@/test-support/next-mocks'
 import { readFileSync } from 'node:fs'
 import { getDbPath } from '@/lib/db'
 import { addPersonAction, removePersonAction, switchProfileAction } from '../actions'
@@ -93,7 +94,7 @@ describe('addPersonAction', () => {
     expect(await active()).toBe('Zebediah')
     const before = mark()
 
-    expect(await addPersonAction(hers, 1)).toEqual({ ok: true })
+    expect(await addPersonAction(hers, 1, pageMark())).toEqual({ ok: true })
 
     const people = await listProfiles(unscoped)
     expect(people.map((profile) => [profile.firstName, profile.jurisdiction])).toEqual([
@@ -113,7 +114,7 @@ describe('addPersonAction', () => {
 
   it('adds nobody when the page read another number of people than the vault holds', async () => {
     // Pressed twice, or in two tabs: both read "one person".
-    const results = await Promise.all([addPersonAction(hers, 1), addPersonAction(hers, 1)])
+    const results = await Promise.all([addPersonAction(hers, 1, pageMark()), addPersonAction(hers, 1, pageMark())])
     expect(results.filter((result) => result.ok)).toHaveLength(1)
     expect(results.find((result) => !result.ok)).toEqual({
       ok: false,
@@ -122,14 +123,14 @@ describe('addPersonAction', () => {
     expect(countProfiles()).toBe(2)
 
     for (const held of [0, 1, 3, -1, 1.5, '2', undefined, null]) {
-      expect((await addPersonAction(hers, held)).ok, String(held)).toBe(false)
+      expect((await addPersonAction(hers, held, pageMark())).ok, String(held)).toBe(false)
     }
     expect(countProfiles()).toBe(2)
   })
 
   it('adds nobody to a full vault, and says how many it holds', async () => {
     for (let held = 1; held < MAX_PROFILES; held += 1) await createProfile(unscoped, SECOND_PROFILE, { after: held })
-    expect(await addPersonAction(hers, MAX_PROFILES)).toEqual({
+    expect(await addPersonAction(hers, MAX_PROFILES, pageMark())).toEqual({
       ok: false,
       error: 'This vault already holds 8 people, which is the most it takes.',
     })
@@ -140,12 +141,12 @@ describe('addPersonAction', () => {
   it('does not stand in for the first-run wizard: an empty vault gets nobody this way', async () => {
     getDb().run('DELETE FROM identifiers')
     getDb().run('DELETE FROM profiles')
-    expect((await addPersonAction(hers, 0)).ok).toBe(false)
+    expect((await addPersonAction(hers, 0, pageMark())).ok).toBe(false)
     expect(countProfiles()).toBe(0)
   })
 
   it('checks the entries like the wizard does, and saves nothing that fails', async () => {
-    const result = await addPersonAction({ ...hers, addresses: [{ ...hers.addresses[0], postcode: '20422' }] }, 1)
+    const result = await addPersonAction({ ...hers, addresses: [{ ...hers.addresses[0], postcode: '20422' }] }, 1, pageMark())
     expect(result).toMatchObject({ ok: false, fieldErrors: { 'addresses.0.postcode': 'An Australian postcode has four digits' } })
     expect(countProfiles()).toBe(1)
     expect(await active()).toBe('Zebediah')
@@ -184,6 +185,21 @@ describe('switchProfileAction', () => {
       expect(await redirectOf(switchProfileAction({}, form({ profile: zebediah.id, from }))), from).toBe(`REDIRECT:${to}`)
     }
     expect(await active()).toBe('Zebediah')
+  })
+
+  it('changes nothing, and keeps the mark, when the person chosen is the one already shown', async () => {
+    // Nobody was chosen yet: the first person is shown, and "switching" to him is no switch.
+    const before = mark()
+    expect(await redirectOf(switchProfileAction({}, form({ profile: zebediah.id, from: 'profile' })))).toBe('REDIRECT:/profile')
+    expect(mark()).toBe(before)
+
+    // The same once someone was chosen: other tabs showing her keep their pages and what is typed in them.
+    await redirectOf(switchProfileAction({}, form({ profile: marigold.id, from: 'profile' })))
+    const hers = mark()
+    expect(hers).not.toBe(before)
+    expect(await redirectOf(switchProfileAction({}, form({ profile: marigold.id, from: 'requests' })))).toBe('REDIRECT:/requests')
+    expect(mark()).toBe(hers)
+    expect(await active()).toBe('Marigold')
   })
 
   it('opens a request of the person switched to when the row followed names one', async () => {
@@ -307,6 +323,25 @@ describe('removePersonAction', () => {
     expect(await removePersonAction({}, new FormData())).toMatchObject({ error: expect.any(String) })
     expect(everything()).toBe(before)
     expect(await active()).toBe('Marigold')
+    expect(revalidated).toEqual([])
+  })
+
+  it('removes nobody from a page that was rendered for someone else, whatever name is typed', async () => {
+    const everything = () => JSON.stringify(['profiles', 'identifiers', 'requests', 'request_events', 'settings'].map((table) => getDb().all(`SELECT * FROM ${table} ORDER BY 1`)))
+    const hersPage = mark()!
+    // The session moves on to him. A tab still showing her profile page has "Marigold" typed, and one of his has "Zebediah".
+    await redirectOf(switchProfileAction({}, form({ profile: zebediah.id, from: 'profile' })))
+    revalidated.length = 0
+    const before = everything()
+
+    for (const firstName of ['Marigold', 'Zebediah']) {
+      for (const person of [hersPage, false] as const) {
+        expect(await removePersonAction({}, form({ firstName }, { person })), firstName).toEqual({ error: PERSON_CHANGED })
+      }
+    }
+    expect(everything()).toBe(before)
+    expect(countProfiles()).toBe(2)
+    expect(await active()).toBe('Zebediah')
     expect(revalidated).toEqual([])
   })
 

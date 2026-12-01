@@ -1,8 +1,8 @@
 import Link from 'next/link'
 import { VaultWatch } from '@/components/vault/vault-watch'
 import { listProfiles } from '@/lib/db/repositories/profiles'
-import { getActiveProfile } from '@/lib/profile/guard'
-import { getSessionPerson, recoveryKeyPending, requireUnlocked } from '@/lib/vault'
+import { getShownPerson } from '@/lib/profile/guard'
+import { recoveryKeyPending, requireUnlocked } from '@/lib/vault'
 import { LockButton } from './lock-button'
 import { PersonSwitcher } from './person-switcher'
 import { RecoveryKeyWarning } from './recovery-key-warning'
@@ -41,9 +41,8 @@ const navigation = [
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const vault = await requireUnlocked()
   const people = await listProfiles(vault)
-  const active = await getActiveProfile(vault)
-  // The guard above passed, so there is a session; the fallback is never rendered for one.
-  const person = (await getSessionPerson())?.mark ?? ''
+  // Who is shown and the mark of that choice, read together.
+  const { profile: active, mark: person } = await getShownPerson(vault)
 
   return (
     <div className="bg-background min-h-screen">

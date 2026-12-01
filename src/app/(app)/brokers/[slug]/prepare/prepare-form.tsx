@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { useActionState, useState } from 'react'
 import { ScriptFields } from '@/components/forms/script-fields'
+import { PersonField } from '@/components/profile/person-mark'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { noteTyping } from '@/components/vault/activity'
@@ -243,6 +244,7 @@ export function PrepareForm({
           <p role="alert" aria-live="assertive" className="text-destructive min-h-5 text-sm">
             {!pending ? state.error : ''}
           </p>
+          <PersonField answers={[pending ? null : state]} />
         </div>
       </ScriptFields>
     </form>

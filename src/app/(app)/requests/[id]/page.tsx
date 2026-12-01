@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
+import { PersonPage } from '@/components/profile/person-mark'
 import { formatLongDate, todayIso } from '@/lib/dates'
 import { getProfileById } from '@/lib/db/repositories/profiles'
 import { listRequestEvents } from '@/lib/db/repositories/request-events'
@@ -220,10 +221,10 @@ function WebFormSection({
 
 export default async function RequestPage({ params }: { params: Promise<{ id: string }> }) {
   // The active person's requests only: anyone else's is "not found" here.
-  const { vault } = await requireProfile()
+  const { vault, mark } = await requireProfile()
   const { id } = await params
   // A request whose sealed content does not open gets a page that says so, not an error page.
-  return orUnreadable(vault, id, () => requestPage(vault, id))
+  return <PersonPage mark={mark}>{await orUnreadable(vault, id, () => requestPage(vault, id))}</PersonPage>
 }
 
 async function requestPage(vault: ProfileVault, id: string) {

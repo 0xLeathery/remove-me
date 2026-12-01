@@ -1,6 +1,7 @@
 'use client'
 
 import { useActionState } from 'react'
+import { PersonField } from '@/components/profile/person-mark'
 import { Button } from '@/components/ui/button'
 import { withArticle } from '@/lib/requests/labels'
 import type { RecipientCheck } from '@/lib/requests/recipient'
@@ -110,6 +111,7 @@ export function RecipientNotice({
       <p role="alert" aria-live="assertive" className="text-destructive mt-2 text-sm empty:hidden">
         {!pending ? state.error : ''}
       </p>
+      <PersonField answers={[pending ? null : state]} />
     </form>
   )
 }

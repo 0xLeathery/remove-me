@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
+import { PersonPage } from '@/components/profile/person-mark'
 import { addDays, formatLongDate, todayIso } from '@/lib/dates'
 import { OUTCOME_MAX_LENGTH, regulatorComplaint } from '@/lib/requests/regulator'
 import { requireProfile } from '@/lib/profile/guard'
@@ -27,10 +28,10 @@ const link = 'underline underline-offset-4'
  */
 export default async function RegulatorPage({ params }: { params: Promise<{ id: string }> }) {
   // The active person's requests only: anyone else's is "not found" here.
-  const { vault } = await requireProfile()
+  const { vault, mark } = await requireProfile()
   const { id } = await params
   // The text here is built from the request's sealed content: if that does not open, say so.
-  return orUnreadable(vault, id, () => regulatorPage(vault, id))
+  return <PersonPage mark={mark}>{await orUnreadable(vault, id, () => regulatorPage(vault, id))}</PersonPage>
 }
 
 async function regulatorPage(vault: ProfileVault, id: string) {

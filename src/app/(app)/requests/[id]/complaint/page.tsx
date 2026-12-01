@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
+import { PersonPage } from '@/components/profile/person-mark'
 import { formatLongDate, todayIso } from '@/lib/dates'
 import { listRequestEvents } from '@/lib/db/repositories/request-events'
 import { getRequest } from '@/lib/db/repositories/requests'
@@ -29,10 +30,10 @@ export const metadata = { title: 'Complaint | remove-me' }
  */
 export default async function ComplaintPage({ params }: { params: Promise<{ id: string }> }) {
   // The active person's requests only: anyone else's is "not found" here.
-  const { vault } = await requireProfile()
+  const { vault, mark } = await requireProfile()
   const { id } = await params
   // The complaint is kept in the request's sealed content: if that does not open, say so.
-  return orUnreadable(vault, id, () => complaintPage(vault, id))
+  return <PersonPage mark={mark}>{await orUnreadable(vault, id, () => complaintPage(vault, id))}</PersonPage>
 }
 
 async function complaintPage(vault: ProfileVault, id: string) {

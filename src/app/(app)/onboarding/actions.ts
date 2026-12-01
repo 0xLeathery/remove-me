@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache'
 import { ProfileExistsError, createProfile } from '@/lib/db/repositories/profiles'
 import type { SaveResult } from '@/lib/profile/types'
 import { fieldErrors, profileInputSchema } from '@/lib/validation/profile'
-import { requireUnlockedForAction } from '@/lib/vault'
+import { requireMarkForAction } from '@/lib/profile/guard'
 
 /**
  * Saves everything the onboarding wizard collected as the install's
@@ -14,9 +14,11 @@ import { requireUnlockedForAction } from '@/lib/vault'
  * @param input the wizard's entries as typed: `{ name, formerNames, place,
  *   addresses, phones, emails }`. Validated here; the browser's own check is
  *   not trusted. Nothing is logged.
+ * @param mark the person mark the wizard's page was rendered with. There is
+ *   no person yet, but the page must still be the session's current one.
  */
-export async function createProfileAction(input: unknown): Promise<SaveResult> {
-  const guard = await requireUnlockedForAction()
+export async function createProfileAction(input: unknown, mark: unknown): Promise<SaveResult> {
+  const guard = await requireMarkForAction(mark)
   if (!guard.ok) return { ok: false, error: guard.error }
 
   const parsed = profileInputSchema.safeParse(input)

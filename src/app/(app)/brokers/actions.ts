@@ -40,7 +40,7 @@ function text(value: FormDataEntryValue | null): string {
  * theirs (another person's of the same vault included) is ignored.
  */
 export async function prepareRequestAction(_previous: PrepareState, formData: FormData): Promise<PrepareState> {
-  const guard = await requireProfileForAction()
+  const guard = await requireProfileForAction(formData)
   if (!guard.ok) return { error: guard.reason === 'no_profile' ? MESSAGES.no_profile : guard.error }
 
   const slug = text(formData.get('slug'))

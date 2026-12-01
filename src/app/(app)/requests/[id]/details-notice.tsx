@@ -1,6 +1,7 @@
 'use client'
 
 import { useActionState, useState } from 'react'
+import { PersonField } from '@/components/profile/person-mark'
 import { Button } from '@/components/ui/button'
 import type { DetailsCheck } from '@/lib/requests/disclosed'
 import { useHydrated } from '@/lib/use-hydrated'
@@ -117,6 +118,7 @@ export function DetailsNotice({
       <p role="alert" aria-live="assertive" className="text-destructive mt-2 text-sm empty:hidden">
         {!pending ? state.error : ''}
       </p>
+      <PersonField answers={[pending ? null : state]} />
     </form>
   )
 }

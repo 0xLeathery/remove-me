@@ -1,6 +1,7 @@
 'use client'
 
 import { useActionState, useState } from 'react'
+import { PersonField } from '@/components/profile/person-mark'
 import { Button } from '@/components/ui/button'
 import { useHydrated } from '@/lib/use-hydrated'
 import { discardDraftAction, type LetterState } from '../actions'
@@ -42,6 +43,7 @@ export function DiscardDraft({ id }: { id: string }) {
       <p role="alert" aria-live="assertive" className="text-destructive mt-3 min-h-5 text-sm">
         {!pending ? state.error : ''}
       </p>
+      <PersonField answers={[pending ? null : state]} />
     </form>
   )
 }

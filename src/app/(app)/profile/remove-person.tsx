@@ -2,6 +2,7 @@
 
 import { useActionState, useState } from 'react'
 import { ScriptFields } from '@/components/forms/script-fields'
+import { PersonField } from '@/components/profile/person-mark'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -47,6 +48,7 @@ export function RemovePerson({ firstName }: { firstName: string }) {
         <p role="alert" aria-live="assertive" data-testid="remove-person-error" className="text-destructive min-h-5 text-sm">
           {state.error}
         </p>
+        <PersonField answers={[pending ? null : state]} />
       </ScriptFields>
     </form>
   )

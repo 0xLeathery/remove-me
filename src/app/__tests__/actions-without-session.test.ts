@@ -38,13 +38,19 @@ import { markComplaintSent, prepareComplaint } from '@/lib/requests/complaint'
 import { markSent, prepareRequest } from '@/lib/requests/prepare'
 import { recordReply } from '@/lib/requests/replies'
 import { SESSION_COOKIE } from '@/lib/vault'
-import { createVault, lockVault, vaultStatus } from '@/lib/vault/core'
-import { form, jar, revalidated, useTestDataDir, type TestDataDir } from '@/test-support/next-mocks'
+import { createVault, lockVault, sessionPerson, vaultStatus } from '@/lib/vault/core'
+import { form as pageForm, jar, revalidated, useTestDataDir, type TestDataDir } from '@/test-support/next-mocks'
 
 const PASSPHRASE = 'correct horse battery staple'
 
 let data: TestDataDir
 let sessionToken: string
+/**
+ * The person mark of the session, as a page left open still holds it. Every
+ * call below presents it: what stops them is the session, not a missing mark.
+ */
+let held: string
+const form = (fields: Record<string, string>) => pageForm(fields, { person: held })
 let requestId: string
 let formRequestId: string
 /** A request sent 45 days ago: overdue, with nothing recorded since. */
@@ -82,7 +88,7 @@ const ACTIONS: Record<string, () => Promise<unknown>> = {
       addresses: [],
       phones: [],
       emails: [{ address: 'changed@example.test', isContact: true }],
-    }),
+    }, held),
   'other-actions/markOneOffDoneAction': () =>
     otherActions.markOneOffDoneAction(
       {},
@@ -104,17 +110,18 @@ const ACTIONS: Record<string, () => Promise<unknown>> = {
         phones: [],
         emails: [{ address: 'changed@example.test', isContact: true }],
       },
-      2
+      2,
+      held
     ),
   // or remove the first, who is the active person of the session.
   'people/removePersonAction': () => peopleActions.removePersonAction({}, form({ firstName: 'Zeb' })),
-  'profile/saveNameAction': () => profileActions.saveNameAction(name),
-  'profile/saveJurisdictionAction': () => profileActions.saveJurisdictionAction({ country: 'AU', region: 'NSW' }),
-  'profile/saveAddressesAction': () => profileActions.saveAddressesAction([address]),
-  'profile/savePhonesAction': () => profileActions.savePhonesAction([{ number: '0491 570 157' }]),
+  'profile/saveNameAction': () => profileActions.saveNameAction(name, held),
+  'profile/saveJurisdictionAction': () => profileActions.saveJurisdictionAction({ country: 'AU', region: 'NSW' }, held),
+  'profile/saveAddressesAction': () => profileActions.saveAddressesAction([address], held),
+  'profile/savePhonesAction': () => profileActions.savePhonesAction([{ number: '0491 570 157' }], held),
   'profile/saveEmailsAction': () =>
-    profileActions.saveEmailsAction([{ address: 'changed@example.test', isContact: true }]),
-  'profile/saveFormerNamesAction': () => profileActions.saveFormerNamesAction([{ name: 'Changed Name' }]),
+    profileActions.saveEmailsAction([{ address: 'changed@example.test', isContact: true }], held),
+  'profile/saveFormerNamesAction': () => profileActions.saveFormerNamesAction([{ name: 'Changed Name' }], held),
   'requests/saveDraftAction': () =>
     requestActions.saveDraftAction(
       {},
@@ -265,6 +272,7 @@ beforeEach(async () => {
   // After the letters were written: the draft now carries a name the profile no longer gives.
   await updateProfileName(vault, profile.id, { firstName: 'Zeb', lastName: PERSONA.lastName })
   secondProfileId = (await createProfile(vault, SECOND_PROFILE, { after: 1 })).id
+  held = sessionPerson(sessionToken)!.mark
   revalidated.length = 0
 })
 

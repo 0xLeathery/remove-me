@@ -2,6 +2,7 @@
 
 import { useActionState, useState } from 'react'
 import { ScriptFields } from '@/components/forms/script-fields'
+import { PersonField } from '@/components/profile/person-mark'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -258,6 +259,7 @@ export function WebFormGuide({
           <p role="alert" aria-live="assertive" className="text-destructive mt-3 min-h-5 text-sm">
             {!pending && !state.stale ? state.error : ''}
           </p>
+          <PersonField answers={[pending ? null : state]} />
           {!pending && state.stale && state.error && <ChangedElsewhere message={state.error} />}
         </ScriptFields>
       </form>

@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
+import { PersonPage } from '@/components/profile/person-mark'
 import { todayIso } from '@/lib/dates'
 import { listProfileDetails } from '@/lib/db/repositories/identifiers'
 import { findOpenDraft } from '@/lib/db/repositories/requests'
@@ -21,7 +22,7 @@ export const metadata = { title: 'Prepare request | remove-me' }
  * site and that covers where the person lives. Anything else is "not found".
  */
 export default async function PrepareRequestPage({ params }: { params: Promise<{ slug: string }> }) {
-  const { vault, profile } = await requireProfile()
+  const { vault, profile, mark } = await requireProfile()
   const { slug } = await params
 
   const broker = getBroker(slug)
@@ -54,48 +55,50 @@ export default async function PrepareRequestPage({ params }: { params: Promise<{
   const needs = broker.identifiers_needed?.map((need) => IDENTIFIER_NEED_LABELS[need]) ?? []
 
   return (
-    <section aria-labelledby="page-heading" className="max-w-2xl">
-      <p className="text-sm">
-        <Link href="/brokers" prefetch={false} className="text-muted-foreground underline underline-offset-4">
-          All brokers
-        </Link>
-      </p>
-      <h1 id="page-heading" className="mt-2 text-2xl font-bold tracking-tight">
-        Prepare a request to {broker.name}
-      </h1>
-      <p className="text-muted-foreground mt-2">
-        Choose what to ask for and which of your details the request gives the broker. Nothing is
-        sent: the next screen shows the result for you to read, change and send yourself.
-      </p>
-      <p className="text-muted-foreground mt-2 text-sm">{rules.notice}</p>
+    <PersonPage mark={mark}>
+      <section aria-labelledby="page-heading" className="max-w-2xl">
+        <p className="text-sm">
+          <Link href="/brokers" prefetch={false} className="text-muted-foreground underline underline-offset-4">
+            All brokers
+          </Link>
+        </p>
+        <h1 id="page-heading" className="mt-2 text-2xl font-bold tracking-tight">
+          Prepare a request to {broker.name}
+        </h1>
+        <p className="text-muted-foreground mt-2">
+          Choose what to ask for and which of your details the request gives the broker. Nothing is
+          sent: the next screen shows the result for you to read, change and send yourself.
+        </p>
+        <p className="text-muted-foreground mt-2 text-sm">{rules.notice}</p>
 
-      {/* What the registry entry says a request to this company cannot do, before anything is prepared. */}
-      {broker.limits.length > 0 && (
-        <div role="note" data-testid="broker-limits" className="mt-4 rounded-lg border p-4 text-sm">
-          <h2 className="font-semibold">Limits</h2>
-          <ul className="mt-1 list-disc space-y-1 pl-5">
-            {broker.limits.map((limit) => (
-              <li key={limit}>{limit}</li>
-            ))}
-          </ul>
-        </div>
-      )}
+        {/* What the registry entry says a request to this company cannot do, before anything is prepared. */}
+        {broker.limits.length > 0 && (
+          <div role="note" data-testid="broker-limits" className="mt-4 rounded-lg border p-4 text-sm">
+            <h2 className="font-semibold">Limits</h2>
+            <ul className="mt-1 list-disc space-y-1 pl-5">
+              {broker.limits.map((limit) => (
+                <li key={limit}>{limit}</li>
+              ))}
+            </ul>
+          </div>
+        )}
 
-      {options.length === 0 || !mailbox ? (
-        <p className="mt-6">There is no request this app can prepare for this broker yet.</p>
-      ) : (
-        <PrepareForm
-          slug={broker.slug}
-          brokerName={broker.name}
-          options={options}
-          name={requestName(profile)}
-          contactEmail={mailbox.value}
-          choices={choices}
-          needs={needs.length > 0 ? listInWords(needs) : null}
-          openDrafts={openDrafts}
-          serverToday={todayIso()}
-        />
-      )}
-    </section>
+        {options.length === 0 || !mailbox ? (
+          <p className="mt-6">There is no request this app can prepare for this broker yet.</p>
+        ) : (
+          <PrepareForm
+            slug={broker.slug}
+            brokerName={broker.name}
+            options={options}
+            name={requestName(profile)}
+            contactEmail={mailbox.value}
+            choices={choices}
+            needs={needs.length > 0 ? listInWords(needs) : null}
+            openDrafts={openDrafts}
+            serverToday={todayIso()}
+          />
+        )}
+      </section>
+    </PersonPage>
   )
 }

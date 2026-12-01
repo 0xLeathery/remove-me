@@ -10,7 +10,7 @@ import {
   getProfileById,
 } from '@/lib/db/repositories/profiles'
 import { getRequestSummary } from '@/lib/db/repositories/requests'
-import { requireProfileForAction } from '@/lib/profile/guard'
+import { getShownPerson, requireMarkForAction, requireProfileForAction } from '@/lib/profile/guard'
 import { removePerson, type RemovePersonFailure } from '@/lib/profile/remove'
 import { MAX_PROFILES, type SaveResult } from '@/lib/profile/types'
 import { fieldErrors, profileInputSchema } from '@/lib/validation/profile'
@@ -23,7 +23,12 @@ import { chooseProfile, requireUnlockedForAction } from '@/lib/vault'
  * One passphrase opens everyone's details, so anyone who has unlocked the
  * vault may switch to, add or remove a person. What these actions guard is
  * that nothing happens by accident or by a stale page: a person is removed
- * only by their first name, and added only to the vault as the page read it.
+ * only by their first name and only from a page rendered for them, and
+ * added only to the vault as the page read it.
+ *
+ * Switching is the one action here that presents no person mark: it names
+ * the person to show by their ID, writes no row, and is how a page that
+ * shows someone else gets back in step.
  */
 
 export interface PeopleState {
@@ -57,7 +62,11 @@ const SECTIONS: Record<string, string> = {
  * page it redirects to has no ID of a person in its address, and nothing is
  * written to a cookie or a file. Every page is marked to be read afresh,
  * so none can show the person who was active before; pages left open in
- * other tabs notice the switch and read themselves again (`VaultWatch`).
+ * other tabs notice the switch and read themselves again (`VaultWatch`),
+ * and whatever they send before they do is refused: the switch gave the
+ * session a new person mark. A "switch" to the person the session already
+ * works on changes nothing and keeps the mark, so no other tab loses what
+ * is typed in it.
  *
  * Form fields:
  * - `profile`: the ID of the profile to switch to.
@@ -73,7 +82,10 @@ export async function switchProfileAction(_previous: PeopleState, formData: Form
 
   const profileId = text(formData.get('profile'))
   const target = profileId.length > 0 ? await getProfileById(guard.vault, profileId) : null
-  if (!target || !(await chooseProfile(target.id))) {
+  // Who is shown now is settled first, so that choosing them again is seen to change nothing.
+  await getShownPerson(guard.vault)
+  const mark = target ? await chooseProfile(target.id) : null
+  if (!target || mark === null) {
     return { error: 'That person is not in this vault. Reload the page to see who is.' }
   }
   revalidatePath('/', 'layout')
@@ -81,8 +93,9 @@ export async function switchProfileAction(_previous: PeopleState, formData: Form
   let destination = SECTIONS[text(formData.get('from'))] ?? '/dashboard'
   const requestId = text(formData.get('request'))
   if (requestId.length > 0) {
-    // Looked up as the person now active: anyone else's request is not found, and is not opened.
-    const person = await requireProfileForAction()
+    // Looked up as the person now active, under the mark of the choice just made:
+    // anyone else's request is not found, and is not opened.
+    const person = await requireProfileForAction(mark)
     const theirs = person.ok && person.profile.id === target.id && getRequestSummary(person.vault, requestId) !== null
     destination = theirs ? `/requests/${requestId}` : '/requests'
   }
@@ -98,9 +111,12 @@ export async function switchProfileAction(_previous: PeopleState, formData: Form
  * @param held how many people the vault held when the page was opened. A
  *   person is added only while it still holds that many, so a button
  *   pressed twice, or the same form in two tabs, adds one person.
+ * @param mark the person mark the page was rendered with. Adding a person
+ *   changes who the session works on, so it is done only from a page that
+ *   is still the session's current one.
  */
-export async function addPersonAction(input: unknown, held: unknown): Promise<SaveResult> {
-  const guard = await requireUnlockedForAction()
+export async function addPersonAction(input: unknown, held: unknown, mark: unknown): Promise<SaveResult> {
+  const guard = await requireMarkForAction(mark)
   if (!guard.ok) return { ok: false, error: guard.error }
 
   if (typeof held !== 'number' || !Number.isInteger(held) || held < 1) {
@@ -146,16 +162,18 @@ const REMOVE_MESSAGES: Record<RemovePersonFailure, string> = {
  * no broker is told anything.
  *
  * The form names nobody: who goes is whoever the session works on, and
- * only when the first name typed is theirs, compared here on the server.
+ * only when the first name typed is theirs, compared here on the server,
+ * and the form came from a page rendered for them (its person mark is the
+ * session's): a page left showing someone else removes nobody.
  * The last person in a vault cannot be removed. Afterwards the session
  * works on the first person who is left, and their dashboard is shown.
  * (A redirect, not an answer for the form to act on: the page the form was
  * on is itself read afresh for the next person, and the form is gone.)
  *
- * Form fields: `firstName`, as typed.
+ * Form fields: `firstName`, as typed, and the page's person mark.
  */
 export async function removePersonAction(_previous: PeopleState, formData: FormData): Promise<PeopleState> {
-  const guard = await requireProfileForAction()
+  const guard = await requireProfileForAction(formData)
   if (!guard.ok) return { error: guard.error }
 
   const result = await removePerson(guard.vault, text(formData.get('firstName')))

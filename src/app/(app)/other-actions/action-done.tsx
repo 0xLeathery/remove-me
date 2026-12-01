@@ -2,6 +2,7 @@
 
 import { useActionState, useState } from 'react'
 import { ScriptFields } from '@/components/forms/script-fields'
+import { PersonField } from '@/components/profile/person-mark'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -47,6 +48,7 @@ export function ActionDone({
         <p role="alert" aria-live="assertive" className="text-destructive text-sm empty:hidden">
           {!clearing ? clearState.error : ''}
         </p>
+        <PersonField answers={[clearing ? null : clearState]} />
       </form>
     )
   }
@@ -74,6 +76,7 @@ export function ActionDone({
       <p role="alert" aria-live="assertive" className="text-destructive mt-2 min-h-5 text-sm">
         {!marking ? markState.error : ''}
       </p>
+      <PersonField answers={[marking ? null : markState]} />
     </form>
   )
 }

@@ -3,6 +3,7 @@
 import { useActionState, useState } from 'react'
 import { Copy, Download } from 'lucide-react'
 import { ScriptFields } from '@/components/forms/script-fields'
+import { PersonField } from '@/components/profile/person-mark'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -163,6 +164,7 @@ export function RegulatorSheet({
                       {!saving && !dirty ? saveState.error : ''}
                     </span>
                   </div>
+                  <PersonField answers={[saving ? null : saveState]} />
                 </ScriptFields>
               </form>
             ) : (
@@ -228,6 +230,7 @@ export function RegulatorSheet({
             <p role="alert" aria-live="assertive" className="text-destructive mt-3 min-h-5 text-sm">
               {!lodging ? lodgeState.error : ''}
             </p>
+            <PersonField answers={[lodging ? null : lodgeState]} />
           </ScriptFields>
         </form>
       )}

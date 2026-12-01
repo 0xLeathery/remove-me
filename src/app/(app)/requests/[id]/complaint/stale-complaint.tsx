@@ -1,6 +1,7 @@
 'use client'
 
 import { useActionState } from 'react'
+import { PersonField } from '@/components/profile/person-mark'
 import { Button } from '@/components/ui/button'
 import { useHydrated } from '@/lib/use-hydrated'
 import { discardComplaintAction, type LetterState } from '../../actions'
@@ -61,6 +62,7 @@ export function StaleComplaint({
       <p role="alert" aria-live="assertive" className="text-destructive mt-2 text-sm empty:hidden">
         {!pending ? state.error : ''}
       </p>
+      <PersonField answers={[pending ? null : state]} />
     </form>
   )
 }

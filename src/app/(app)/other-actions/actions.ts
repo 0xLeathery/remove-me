@@ -30,7 +30,7 @@ function text(value: FormDataEntryValue | null): string {
  * the browser's own date.
  */
 export async function markOneOffDoneAction(_previous: OneOffState, formData: FormData): Promise<OneOffState> {
-  const guard = await requireProfileForAction()
+  const guard = await requireProfileForAction(formData)
   if (!guard.ok) return { error: guard.reason === 'no_profile' ? MESSAGES.no_profile : guard.error }
   const { profile } = guard
 
@@ -50,7 +50,7 @@ export async function markOneOffDoneAction(_previous: OneOffState, formData: For
  * Form fields: `action`.
  */
 export async function clearOneOffDoneAction(_previous: OneOffState, formData: FormData): Promise<OneOffState> {
-  const guard = await requireProfileForAction()
+  const guard = await requireProfileForAction(formData)
   if (!guard.ok) return { error: guard.reason === 'no_profile' ? MESSAGES.no_profile : guard.error }
   const { profile } = guard
 

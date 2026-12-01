@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { PersonPage } from '@/components/profile/person-mark'
 import { Button } from '@/components/ui/button'
 import { formatLongDate } from '@/lib/dates'
 import { requireProfile } from '@/lib/profile/guard'
@@ -237,7 +238,7 @@ function UnverifiedEntries({ entries }: { entries: BrokerEntry[] }) {
 
 export default async function BrokersPage() {
   // First run: no profile yet, so start with the onboarding wizard.
-  const { profile } = await requireProfile()
+  const { profile, mark } = await requireProfile()
 
   // Only entries checked against the company's own site, for the law that
   // applies where the active person lives: two people of one household may
@@ -248,28 +249,30 @@ export default async function BrokersPage() {
   const unverified = listUnverifiedBrokers()
 
   return (
-    <section aria-labelledby="page-heading">
-      <h1 id="page-heading" className="text-2xl font-bold tracking-tight">
-        Brokers
-      </h1>
-      <p className="text-muted-foreground mt-2 max-w-2xl">
-        Companies this app can help you write to. Each contact detail was read from the
-        company&apos;s own site on the date shown. Links open the company&apos;s site in a new
-        tab; this app never contacts a broker itself.
-      </p>
-      {rules && <p className="text-muted-foreground mt-2 text-sm">{rules.notice}</p>}
+    <PersonPage mark={mark}>
+      <section aria-labelledby="page-heading">
+        <h1 id="page-heading" className="text-2xl font-bold tracking-tight">
+          Brokers
+        </h1>
+        <p className="text-muted-foreground mt-2 max-w-2xl">
+          Companies this app can help you write to. Each contact detail was read from the
+          company&apos;s own site on the date shown. Links open the company&apos;s site in a new
+          tab; this app never contacts a broker itself.
+        </p>
+        {rules && <p className="text-muted-foreground mt-2 text-sm">{rules.notice}</p>}
 
-      {brokers.length === 0 ? (
-        <p className="mt-6">No checked broker covers where your profile says you live yet.</p>
-      ) : (
-        <ul className="mt-6 space-y-4">
-          {brokers.map((broker) => (
-            <BrokerItem key={broker.slug} broker={broker} rules={rules} />
-          ))}
-        </ul>
-      )}
+        {brokers.length === 0 ? (
+          <p className="mt-6">No checked broker covers where your profile says you live yet.</p>
+        ) : (
+          <ul className="mt-6 space-y-4">
+            {brokers.map((broker) => (
+              <BrokerItem key={broker.slug} broker={broker} rules={rules} />
+            ))}
+          </ul>
+        )}
 
-      {unverified.length > 0 && <UnverifiedEntries entries={unverified} />}
-    </section>
+        {unverified.length > 0 && <UnverifiedEntries entries={unverified} />}
+      </section>
+    </PersonPage>
   )
 }

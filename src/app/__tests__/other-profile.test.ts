@@ -8,9 +8,18 @@
  * identifier IDs and one-off action. None may read anything of his, and
  * none may change a row of his.
  *
+ * Then the same from the other side: a page that was rendered for one of
+ * them, sending its form once the session works on the other (a tab that
+ * has not noticed a switch, a form left open across one). Every action
+ * that writes for a person is called with the person mark of the page
+ * before the switch, and with no mark at all. Each must answer that the
+ * page was for someone else, and change no row of either of them.
+ *
  * A new server action must be added to one of the three lists below, and a
- * new export of the two repositories to `REPOSITORY` or `NOT_PER_PERSON`:
- * the tests under "the lists above" fail until they are.
+ * new export of the five repositories to `REPOSITORY`, `DETAILS` or
+ * `NOT_PER_PERSON`: the tests under "the lists above" fail until they are.
+ * An action in `ADDRESSED` or `OWN` is called with a stale mark and with
+ * none without being named anywhere else.
  */
 import { readFileSync, readdirSync } from 'node:fs'
 import { join, relative } from 'node:path'
@@ -41,18 +50,15 @@ import {
   actingAs,
   unscoped,
 } from '@/lib/db/repositories/__tests__/helpers'
-import {
-  getContactMailbox,
-  getIdentifiersByIds,
-  listIdentifiers,
-  replaceEmails,
-} from '@/lib/db/repositories/identifiers'
-import { getDoneActions, setActionDone } from '@/lib/db/repositories/one-off-actions'
-import { createProfile, updateProfileName, type Profile } from '@/lib/db/repositories/profiles'
+import * as identifiersRepository from '@/lib/db/repositories/identifiers'
+import * as oneOffRepository from '@/lib/db/repositories/one-off-actions'
+import * as profilesRepository from '@/lib/db/repositories/profiles'
+import type { Profile } from '@/lib/db/repositories/profiles'
 import * as eventsRepository from '@/lib/db/repositories/request-events'
 import * as requestsRepository from '@/lib/db/repositories/requests'
 import { listOneOffActions } from '@/lib/one-off-actions'
 import { getActiveProfile } from '@/lib/profile/guard'
+import { PERSON_CHANGED } from '@/lib/profile/mark'
 import type { ProfileVault } from '@/lib/profile/scope'
 import { listBrokers } from '@/lib/registry'
 import { markComplaintSent, prepareComplaint } from '@/lib/requests/complaint'
@@ -62,7 +68,7 @@ import { prepareAgain } from '@/lib/requests/recheck'
 import { regulatorComplaint } from '@/lib/requests/regulator'
 import { SESSION_COOKIE } from '@/lib/vault'
 import { chooseSessionPerson, createVault, lockVault } from '@/lib/vault/core'
-import { form, jar, revalidated, useTestDataDir, type TestDataDir } from '@/test-support/next-mocks'
+import { form, jar, pageMark, revalidated, useTestDataDir, type TestDataDir } from '@/test-support/next-mocks'
 
 const PASSPHRASE = 'correct horse battery staple'
 const REGISTER = 'do-not-call-register'
@@ -92,6 +98,22 @@ let doneId: string
 let herDraftId: string
 
 const { getRequest, changeRequest } = requestsRepository
+const { getContactMailbox, getIdentifiersByIds, listIdentifiers, replaceEmails } = identifiersRepository
+const { getDoneActions, setActionDone } = oneOffRepository
+const { createProfile, updateProfileName } = profilesRepository
+
+/**
+ * The person mark a call presents as its page's: a string (the session's
+ * own for a page rendered just now, `pageMark()`, or an older one), or
+ * `false` for none.
+ */
+type Sent = string | false
+
+/** The mark as an action that takes arguments is given it. */
+const argument = (person: Sent) => (person === false ? undefined : person)
+
+/** The mark of the pages rendered while Zebediah was the active person, before the switch to Marigold. */
+let hisPagesMark: string
 
 /** The version a page that has just read this request would send back with a write. */
 function version(id: string): string {
@@ -159,36 +181,36 @@ const name = { firstName: 'Changed', middleName: '', lastName: 'Name' }
  * one of Zebediah's, in a state where the same call from him would change
  * it. For Marigold it must answer with an error and change nothing at all.
  */
-const ADDRESSED: Record<string, () => Promise<unknown>> = {
-  'requests/saveDraftAction': () =>
-    requestActions.saveDraftAction({}, form({ id: draftId, subject: 'Changed', body: 'Changed', version: version(draftId) })),
-  'requests/markSentAction': () =>
+const ADDRESSED: Record<string, (person: Sent) => Promise<unknown>> = {
+  'requests/saveDraftAction': (person) =>
+    requestActions.saveDraftAction({}, form({ id: draftId, subject: 'Changed', body: 'Changed', version: version(draftId) }, { person })),
+  'requests/markSentAction': (person) =>
     requestActions.markSentAction(
       {},
-      form({ id: draftId, subject: 'Changed', body: 'Changed', sentDate: TODAY, today: TODAY, version: version(draftId) })
+      form({ id: draftId, subject: 'Changed', body: 'Changed', sentDate: TODAY, today: TODAY, version: version(draftId) }, { person })
     ),
-  'requests/markSubmittedAction': () =>
+  'requests/markSubmittedAction': (person) =>
     requestActions.markSubmittedAction(
       {},
-      form({ id: formDraftId, sentDate: TODAY, today: TODAY, version: version(formDraftId) })
+      form({ id: formDraftId, sentDate: TODAY, today: TODAY, version: version(formDraftId) }, { person })
     ),
-  'requests/discardDraftAction': () => requestActions.discardDraftAction({}, form({ id: draftId })),
-  'requests/updateRecipientAction': () => requestActions.updateRecipientAction({}, form({ id: draftId })),
-  'requests/rewriteLetterAction': () => requestActions.rewriteLetterAction({}, form({ id: draftId, today: TODAY })),
-  'requests/recordReplyAction': () =>
+  'requests/discardDraftAction': (person) => requestActions.discardDraftAction({}, form({ id: draftId }, { person })),
+  'requests/updateRecipientAction': (person) => requestActions.updateRecipientAction({}, form({ id: draftId }, { person })),
+  'requests/rewriteLetterAction': (person) => requestActions.rewriteLetterAction({}, form({ id: draftId, today: TODAY }, { person })),
+  'requests/recordReplyAction': (person) =>
     requestActions.recordReplyAction(
       {},
-      form({ id: sentId, kind: 'acknowledged', date: TODAY, note: 'Changed', today: TODAY })
+      form({ id: sentId, kind: 'acknowledged', date: TODAY, note: 'Changed', today: TODAY }, { person })
     ),
-  'requests/correctSentDateAction': () =>
-    requestActions.correctSentDateAction({}, form({ id: sentId, sentDate: addDays(TODAY, -40), today: TODAY })),
-  'requests/prepareComplaintAction': () => requestActions.prepareComplaintAction({}, form({ id: sentId, today: TODAY })),
-  'requests/saveComplaintAction': () =>
+  'requests/correctSentDateAction': (person) =>
+    requestActions.correctSentDateAction({}, form({ id: sentId, sentDate: addDays(TODAY, -40), today: TODAY }, { person })),
+  'requests/prepareComplaintAction': (person) => requestActions.prepareComplaintAction({}, form({ id: sentId, today: TODAY }, { person })),
+  'requests/saveComplaintAction': (person) =>
     requestActions.saveComplaintAction(
       {},
-      form({ id: complaintId, subject: 'Changed', body: 'Changed', version: version(complaintId) })
+      form({ id: complaintId, subject: 'Changed', body: 'Changed', version: version(complaintId) }, { person })
     ),
-  'requests/markComplaintSentAction': () =>
+  'requests/markComplaintSentAction': (person) =>
     requestActions.markComplaintSentAction(
       {},
       form({
@@ -198,18 +220,18 @@ const ADDRESSED: Record<string, () => Promise<unknown>> = {
         sentDate: TODAY,
         today: TODAY,
         version: version(complaintId),
-      })
+      }, { person })
     ),
-  'requests/updateComplaintRecipientAction': () =>
-    requestActions.updateComplaintRecipientAction({}, form({ id: complaintId })),
-  'requests/discardComplaintAction': () => requestActions.discardComplaintAction({}, form({ id: complaintId })),
-  'requests/saveOutcomeAction': () =>
-    requestActions.saveOutcomeAction({}, form({ id: lodgeableId, outcome: 'Changed', today: TODAY })),
-  'requests/markLodgedAction': () =>
-    requestActions.markLodgedAction({}, form({ id: lodgeableId, date: TODAY, today: TODAY })),
+  'requests/updateComplaintRecipientAction': (person) =>
+    requestActions.updateComplaintRecipientAction({}, form({ id: complaintId }, { person })),
+  'requests/discardComplaintAction': (person) => requestActions.discardComplaintAction({}, form({ id: complaintId }, { person })),
+  'requests/saveOutcomeAction': (person) =>
+    requestActions.saveOutcomeAction({}, form({ id: lodgeableId, outcome: 'Changed', today: TODAY }, { person })),
+  'requests/markLodgedAction': (person) =>
+    requestActions.markLodgedAction({}, form({ id: lodgeableId, date: TODAY, today: TODAY }, { person })),
   // His request that was done 200 days ago: its reminder is his to answer.
-  'requests/prepareAgainAction': () => requestActions.prepareAgainAction({}, form({ id: doneId, today: TODAY })),
-  'requests/dismissRecheckAction': () => requestActions.dismissRecheckAction({}, form({ id: doneId, today: TODAY })),
+  'requests/prepareAgainAction': (person) => requestActions.prepareAgainAction({}, form({ id: doneId, today: TODAY }, { person })),
+  'requests/dismissRecheckAction': (person) => requestActions.dismissRecheckAction({}, form({ id: doneId, today: TODAY }, { person })),
 }
 
 /**
@@ -217,14 +239,14 @@ const ADDRESSED: Record<string, () => Promise<unknown>> = {
  * that is. Each is called for Marigold, with Zebediah's IDs wherever the
  * form has room for one. Her rows may change; his may not.
  */
-const OWN: Record<string, () => Promise<unknown>> = {
-  'brokers/prepareRequestAction': async () => {
+const OWN: Record<string, (person: Sent) => Promise<unknown>> = {
+  'brokers/prepareRequestAction': async (person) => {
     // A broker and kind he has an open draft for, with every detail of his ticked.
-    const fields = form({ slug: 'equifax-marketing-au', kind: 'access', channel: 'email', today: TODAY })
+    const fields = form({ slug: 'equifax-marketing-au', kind: 'access', channel: 'email', today: TODAY }, { person })
     for (const id of await hisIdentifierIds()) fields.append('identifier', id)
     return brokerActions.prepareRequestAction({}, fields)
   },
-  'onboarding/createProfileAction': () =>
+  'onboarding/createProfileAction': (person) =>
     onboardingActions.createProfileAction({
       name,
       formerNames: [],
@@ -232,13 +254,13 @@ const OWN: Record<string, () => Promise<unknown>> = {
       addresses: [],
       phones: [],
       emails: [{ address: 'changed@example.test', isContact: true }],
-    }),
-  'other-actions/markOneOffDoneAction': () =>
-    otherActions.markOneOffDoneAction({}, form({ action: REGISTER, date: addDays(TODAY, -3), today: TODAY })),
+    }, argument(person)),
+  'other-actions/markOneOffDoneAction': (person) =>
+    otherActions.markOneOffDoneAction({}, form({ action: REGISTER, date: addDays(TODAY, -3), today: TODAY }, { person })),
   // He has marked it as done; she has not. Taking "her" mark off must leave his.
-  'other-actions/clearOneOffDoneAction': () => otherActions.clearOneOffDoneAction({}, form({ action: REGISTER })),
+  'other-actions/clearOneOffDoneAction': (person) => otherActions.clearOneOffDoneAction({}, form({ action: REGISTER }, { person })),
   // A third person, added while she is active.
-  'people/addPersonAction': () =>
+  'people/addPersonAction': (person) =>
     peopleActions.addPersonAction(
       {
         name,
@@ -248,31 +270,32 @@ const OWN: Record<string, () => Promise<unknown>> = {
         phones: [],
         emails: [{ address: 'changed@example.test', isContact: true }],
       },
-      2
+      2,
+      argument(person)
     ),
   // It is the active person who goes, whoever the form names: she types her own name and sends his ID.
-  'people/removePersonAction': () =>
-    peopleActions.removePersonAction({}, form({ firstName: 'Marigold', profile: zebediah.id, id: zebediah.id })),
+  'people/removePersonAction': (person) =>
+    peopleActions.removePersonAction({}, form({ firstName: 'Marigold', profile: zebediah.id, id: zebediah.id }, { person })),
   // Switching is allowed to anyone who has unlocked the vault. It changes who is shown and not one row.
-  'people/switchProfileAction': () =>
-    peopleActions.switchProfileAction({}, form({ profile: zebediah.id, from: 'requests', request: herDraftId })),
-  'profile/saveNameAction': () => profileActions.saveNameAction(name),
-  'profile/saveJurisdictionAction': () => profileActions.saveJurisdictionAction({ country: 'AU', region: 'VIC' }),
-  'profile/saveAddressesAction': async () => {
+  'people/switchProfileAction': (person) =>
+    peopleActions.switchProfileAction({}, form({ profile: zebediah.id, from: 'requests', request: herDraftId }, { person })),
+  'profile/saveNameAction': (person) => profileActions.saveNameAction(name, argument(person)),
+  'profile/saveJurisdictionAction': (person) => profileActions.saveJurisdictionAction({ country: 'AU', region: 'VIC' }, argument(person)),
+  'profile/saveAddressesAction': async (person) => {
     const [address] = (await listIdentifiers(unscoped, zebediah.id, 'address')).map((row) => row.id)
-    return profileActions.saveAddressesAction([{ ...SECOND_PERSONA.address, line2: '', line1: '1 Changed Street', id: address }])
+    return profileActions.saveAddressesAction([{ ...SECOND_PERSONA.address, line2: '', line1: '1 Changed Street', id: address }], argument(person))
   },
-  'profile/savePhonesAction': async () => {
+  'profile/savePhonesAction': async (person) => {
     const [phone] = (await listIdentifiers(unscoped, zebediah.id, 'phone')).map((row) => row.id)
-    return profileActions.savePhonesAction([{ id: phone, number: '0491 570 158' }])
+    return profileActions.savePhonesAction([{ id: phone, number: '0491 570 158' }], argument(person))
   },
-  'profile/saveEmailsAction': async () => {
+  'profile/saveEmailsAction': async (person) => {
     const [email] = (await listIdentifiers(unscoped, zebediah.id, 'email')).map((row) => row.id)
-    return profileActions.saveEmailsAction([{ id: email, address: 'changed@example.test', isContact: true }])
+    return profileActions.saveEmailsAction([{ id: email, address: 'changed@example.test', isContact: true }], argument(person))
   },
-  'profile/saveFormerNamesAction': async () => {
+  'profile/saveFormerNamesAction': async (person) => {
     const [formerName] = (await listIdentifiers(unscoped, zebediah.id, 'former_name')).map((row) => row.id)
-    return profileActions.saveFormerNamesAction([{ id: formerName, name: 'Changed Name' }])
+    return profileActions.saveFormerNamesAction([{ id: formerName, name: 'Changed Name' }], argument(person))
   },
 }
 
@@ -348,8 +371,11 @@ beforeEach(async () => {
   hers = actingAs(marigold)
   herDraftId = await prepare(hers, 'quantium-au', 'email')
 
-  // The session works on Marigold from here.
+  // The session works on Marigold from here. A page rendered before this moment was for him.
+  expect((await getActiveProfile(unscoped))?.id).toBe(zebediah.id)
+  hisPagesMark = pageMark()
   expect(chooseSessionPerson(sessionToken, marigold.id)).toBe(true)
+  expect(pageMark()).not.toBe(hisPagesMark)
   expect((await getActiveProfile(unscoped))?.id).toBe(marigold.id)
   revalidated.length = 0
 })
@@ -365,7 +391,7 @@ describe('his requests are his: each of these, called by him, changes one', () =
   it.each(Object.keys(ADDRESSED))('%s', async (label) => {
     chooseSessionPerson(sessionToken, zebediah.id)
     const before = everything()
-    const answer = await answerOf(ADDRESSED[label])
+    const answer = await answerOf(() => ADDRESSED[label](pageMark()))
     expect((answer.result as { error?: string } | undefined)?.error).toBeUndefined()
     expect(everything()).not.toBe(before)
   })
@@ -375,7 +401,7 @@ describe.each(Object.keys(ADDRESSED))('%s, sent by Marigold with one of Zebediah
   it('answers that there is no such request, and changes nothing', async () => {
     const before = everything()
 
-    const answer = await answerOf(ADDRESSED[label])
+    const answer = await answerOf(() => ADDRESSED[label](pageMark()))
 
     // An error, never the request's page, and never the answer of a write that went through.
     expect(answer.redirect).toBeUndefined()
@@ -396,7 +422,7 @@ describe.each(Object.keys(OWN))('%s, sent by Marigold', (label) => {
   it('leaves every row of Zebediah’s as it was, and tells her nothing of his', async () => {
     const before = rowsOf(zebediah)
 
-    const answer = await answerOf(OWN[label])
+    const answer = await answerOf(() => OWN[label](pageMark()))
 
     expect(rowsOf(zebediah)).toBe(before)
     for (const secret of hisAlone()) {
@@ -414,7 +440,7 @@ describe('what she changes is hers', () => {
   it('saves her own name, place and details, with IDs of her own even when the form named his', async () => {
     const hisIds = await hisIdentifierIds()
     for (const label of Object.keys(OWN).filter((key) => key.startsWith('profile/'))) {
-      expect(await OWN[label](), label).toEqual({ ok: true })
+      expect(await OWN[label](pageMark()), label).toEqual({ ok: true })
     }
     const stored = getDb().get<{ jurisdiction: string }>('SELECT jurisdiction FROM profiles WHERE id = ?', marigold.id)
     expect(stored?.jurisdiction).toBe('AU-VIC')
@@ -448,26 +474,116 @@ describe('what she changes is hers', () => {
   })
 
   it('marks the one-off action as done for her, in a row of her own, and takes only her mark off', async () => {
-    expect(await OWN['other-actions/markOneOffDoneAction']()).toEqual({ saved: true })
+    expect(await OWN['other-actions/markOneOffDoneAction'](pageMark())).toEqual({ saved: true })
     expect(await getDoneActions(hers)).toEqual({ [REGISTER]: { doneOn: addDays(TODAY, -3) } })
     expect(await getDoneActions(his)).toEqual({ [REGISTER]: { doneOn: addDays(TODAY, -10) } })
 
-    expect(await OWN['other-actions/clearOneOffDoneAction']()).toEqual({ saved: true })
+    expect(await OWN['other-actions/clearOneOffDoneAction'](pageMark())).toEqual({ saved: true })
     expect(await getDoneActions(hers)).toEqual({})
     expect(await getDoneActions(his)).toEqual({ [REGISTER]: { doneOn: addDays(TODAY, -10) } })
   })
 
   it('does not make her a second profile from the first-run form', async () => {
-    const answer = (await OWN['onboarding/createProfileAction']()) as { ok: boolean }
+    const answer = (await OWN['onboarding/createProfileAction'](pageMark())) as { ok: boolean }
     expect(answer.ok).toBe(false)
     expect(getDb().all('SELECT id FROM profiles')).toHaveLength(2)
   })
 })
 
+/** Actions for a person that present no person mark, and why that is safe. */
+const NEEDS_NO_MARK: Record<string, string> = {
+  'people/switchProfileAction':
+    'names the person to show by their ID and writes no row; it is how a page that shows someone else gets back in step',
+}
+
+/** Every action that writes for the person its page showed: all of the two lists but the one above. */
+const MARKED = [...Object.keys(ADDRESSED), ...Object.keys(OWN)].filter((label) => !(label in NEEDS_NO_MARK))
+
+/** Marked actions that change nothing in this vault even from the right page, and where their own test is. */
+const REFUSED_ANYWAY: Record<string, string> = {
+  'onboarding/createProfileAction':
+    'a profile exists, so the first-run form is refused whatever it sends; its stale and missing mark are tested on an empty vault in onboarding/__tests__/actions.test.ts',
+}
+
+describe('a page that was rendered for someone else', () => {
+  beforeEach(async () => {
+    // She has marked the register too, so that taking her mark off would change a row.
+    await setActionDone(hers, REGISTER, addDays(TODAY, -5))
+  })
+
+  /** The person for whom the call would go through: his requests are his, the rest is the active person's. */
+  function activeFor(label: string): void {
+    if (label in ADDRESSED) chooseSessionPerson(sessionToken, zebediah.id)
+    revalidated.length = 0
+  }
+
+  const call = (label: string, person: Sent) => (ADDRESSED[label] ?? OWN[label])(person)
+
+  // Without this, "nothing changed" below could pass because the call was one that never changes anything.
+  it.each(Object.keys(OWN).filter((label) => MARKED.includes(label) && !(label in REFUSED_ANYWAY)))(
+    '%s, from a page rendered for the active person, changes something',
+    async (label) => {
+      activeFor(label)
+      const before = everything()
+      const answer = await answerOf(() => call(label, pageMark()))
+      expect((answer.result as { error?: string } | undefined)?.error).toBeUndefined()
+      expect(everything()).not.toBe(before)
+    }
+  )
+
+  describe.each(MARKED)('%s', (label) => {
+    it.each([
+      ['the mark of a page rendered before the switch', (): Sent => hisPagesMark],
+      ['a mark that was never the session’s', (): Sent => 'x'.repeat(22)],
+      ['no mark', (): Sent => false],
+    ])('answers that the page was for someone else when it sends %s, and changes no row of either person', async (_what, sent) => {
+      activeFor(label)
+      const before = everything()
+
+      const answer = await answerOf(() => call(label, sent()))
+
+      // Never a redirect into a page, and never the answer of a write that went through.
+      expect(answer.redirect).toBeUndefined()
+      const result = answer.result as { ok?: boolean; error?: string; saved?: boolean; version?: string; stale?: boolean }
+      expect(result.error).toBe(PERSON_CHANGED)
+      expect(result.ok).not.toBe(true)
+      expect(result.saved).toBeUndefined()
+      expect(result.version).toBeUndefined()
+      expect(result.stale).toBeUndefined()
+
+      expect(everything()).toBe(before)
+      expect(revalidated).toEqual([])
+    })
+  })
+
+  it('still switches, and still writes no row, when the switch itself carries a stale mark or none', async () => {
+    for (const sent of [hisPagesMark, false] as const) {
+      chooseSessionPerson(sessionToken, marigold.id)
+      const before = everything()
+      const answer = await answerOf(() => OWN['people/switchProfileAction'](sent))
+      expect(answer.redirect).toBe('/requests')
+      expect((await getActiveProfile(unscoped))?.id).toBe(zebediah.id)
+      expect(everything()).toBe(before)
+    }
+  })
+
+  it('accepts the page again after a “switch” to the person it already shows', async () => {
+    const hersPage = pageMark()
+    const answer = await answerOf(() =>
+      peopleActions.switchProfileAction({}, form({ profile: marigold.id, from: 'profile' }, { person: false }))
+    )
+    expect(answer.redirect).toBe('/profile')
+    // Nothing changed, so her open pages are still hers: no new mark, and their forms are accepted.
+    expect(pageMark()).toBe(hersPage)
+    expect(await OWN['profile/saveNameAction'](hersPage)).toEqual({ ok: true })
+  })
+})
+
 /**
- * Every repository function that reads or writes a request or its history,
- * called with Marigold's handle and one of Zebediah's rows. Each gives the
- * answer it gives for a row that does not exist.
+ * Every repository function that reads or writes a person's rows, called
+ * for Marigold (her handle, or her profile ID where the function takes
+ * one) with one of Zebediah's rows. Each gives the answer it gives for a
+ * row that does not exist, and none changes a row of his.
  */
 const REPOSITORY: Record<string, (hisOwnChangeIsDone: () => void) => Promise<void>> = {
   'requests/getRequest': async () => {
@@ -572,10 +688,111 @@ const REPOSITORY: Record<string, (hisOwnChangeIsDone: () => void) => Promise<voi
       await eventsRepository.appendRequestEvent(hers, { requestId: sentId, type: 'note', occurredAt: TODAY, note: 'Hers' })
     ).toBeNull()
   },
+  'identifiers/listIdentifiers': async () => {
+    const hisIds = await hisIdentifierIds()
+    const mine = await listIdentifiers(hers, marigold.id)
+    expect(mine.map((identifier) => identifier.profileId)).toEqual(Array.from({ length: 3 }, () => marigold.id))
+    for (const identifier of mine) expect(hisIds).not.toContain(identifier.id)
+  },
+  'identifiers/listProfileDetails': async () => {
+    const mine = JSON.stringify(await identifiersRepository.listProfileDetails(hers, marigold.id))
+    expect(mine).toContain('marigold.q@example.test')
+    for (const secret of hisAlone()) expect(mine, secret).not.toContain(secret)
+  },
+  'identifiers/getIdentifiersByIds': async () => {
+    const hisIds = await hisIdentifierIds()
+    expect(hisIds.length).toBeGreaterThan(3)
+    expect(await getIdentifiersByIds(hers, marigold.id, hisIds)).toEqual([])
+  },
+  'identifiers/getContactMailbox': async () => {
+    expect((await getContactMailbox(hers, marigold.id))?.value).toBe('marigold.q@example.test')
+  },
+  // The four writers are given one of his rows' IDs: she gets a row of her own, and his is as it was.
+  'identifiers/replaceEmails': async () => {
+    const [hisEmail] = await listIdentifiers(unscoped, zebediah.id, 'email')
+    const saved = await replaceEmails(hers, marigold.id, [{ id: hisEmail.id, address: 'changed@example.test', isContact: true }])
+    expect(saved.map((row) => row.id)).not.toContain(hisEmail.id)
+  },
+  'identifiers/replacePhones': async () => {
+    const [hisPhone] = await listIdentifiers(unscoped, zebediah.id, 'phone')
+    const saved = await identifiersRepository.replacePhones(hers, marigold.id, [{ id: hisPhone.id, number: '+61491570158' }])
+    expect(saved.map((row) => row.id)).not.toContain(hisPhone.id)
+  },
+  'identifiers/replaceAddresses': async () => {
+    const [hisAddress] = await listIdentifiers(unscoped, zebediah.id, 'address')
+    const saved = await identifiersRepository.replaceAddresses(hers, marigold.id, [
+      { ...SECOND_PERSONA.address, line1: '1 Changed Street', id: hisAddress.id },
+    ])
+    expect(saved.map((row) => row.id)).not.toContain(hisAddress.id)
+  },
+  'identifiers/replaceFormerNames': async () => {
+    const [hisFormerName] = await listIdentifiers(unscoped, zebediah.id, 'former_name')
+    const saved = await identifiersRepository.replaceFormerNames(hers, marigold.id, [
+      { id: hisFormerName.id, name: 'Changed Name' },
+    ])
+    expect(saved.map((row) => row.id)).not.toContain(hisFormerName.id)
+  },
+  'identifiers/sealDrafts': async () => {
+    // Asked to keep his row's ID for a detail of hers: it is not one of her rows, so a new ID is given.
+    const [hisEmail] = await listIdentifiers(unscoped, zebediah.id, 'email')
+    const herIds = new Set((await listIdentifiers(hers, marigold.id)).map((identifier) => identifier.id))
+    const [sealed] = await identifiersRepository.sealDrafts(
+      hers,
+      'email',
+      identifiersRepository.emailDrafts([{ id: hisEmail.id, address: 'changed@example.test', isContact: true }]),
+      herIds
+    )
+    expect(sealed.id).not.toBe(hisEmail.id)
+  },
+  'profiles/updateProfileName': async () => {
+    expect(await updateProfileName(hers, marigold.id, { firstName: 'Changed', lastName: 'Name' })).toBe(true)
+  },
+  'profiles/updateProfileJurisdiction': async () => {
+    expect(profilesRepository.updateProfileJurisdiction(marigold.id, 'AU-VIC')).toBe(true)
+  },
+  'profiles/removeProfile': async () => {
+    // With her handle it is she who goes, with everything of hers, and nothing of his.
+    expect(profilesRepository.removeProfile(hers)).toBe('removed')
+    expect(await profilesRepository.getProfileById(unscoped, marigold.id)).toBeNull()
+    expect((await profilesRepository.listProfiles(unscoped)).map((profile) => profile.id)).toEqual([zebediah.id])
+  },
+  'one-off-actions/getDoneActions': async () => {
+    expect(await getDoneActions(hers)).toEqual({})
+    expect(await getDoneActions(his)).toEqual({ [REGISTER]: { doneOn: addDays(TODAY, -10) } })
+  },
+  'one-off-actions/setActionDone': async () => {
+    await setActionDone(hers, REGISTER, addDays(TODAY, -3))
+    expect(await getDoneActions(hers)).toEqual({ [REGISTER]: { doneOn: addDays(TODAY, -3) } })
+    // Taking hers off again leaves his.
+    await setActionDone(hers, REGISTER, null)
+    expect(await getDoneActions(his)).toEqual({ [REGISTER]: { doneOn: addDays(TODAY, -10) } })
+  },
+  'one-off-actions/removeDoneActions': async () => {
+    await setActionDone(hers, REGISTER, addDays(TODAY, -3))
+    oneOffRepository.removeDoneActions(hers)
+    expect(await getDoneActions(hers)).toEqual({})
+  },
 }
 
-/** Exports of the two repositories that are not one person's, and why. */
+/** Exports of the five repositories that are not one person's, and why. */
 const NOT_PER_PERSON: Record<string, string> = {
+  'identifiers/emailDrafts': 'turns a form’s values into rows to seal: reads nothing and writes nothing',
+  'identifiers/phoneDrafts': 'the same, for phone numbers',
+  'identifiers/addressDrafts': 'the same, for addresses',
+  'identifiers/formerNameDrafts': 'the same, for former names',
+  'identifiers/checkDrafts': 'checks a list against the limits: reads nothing and writes nothing',
+  'identifiers/writeIdentifiers':
+    'writes inside the transaction of `createProfile` or of a `replace…` function, with rows from `sealDrafts`, whose IDs are that profile’s own or new',
+  'profiles/ProfileExistsError': 'an error',
+  'profiles/ProfileLimitError': 'an error',
+  'profiles/ProfilesChangedError': 'an error',
+  'profiles/profileExists': 'whether the vault holds anyone: a count, of readable rows',
+  'profiles/countProfiles': 'how many people the vault holds',
+  'profiles/getFirstProfile': 'who is active when nobody was chosen: the guard’s own lookup',
+  'profiles/listProfiles':
+    'the household’s people, for the header’s list, Settings and “Everyone”: one passphrase opens them all, and anyone who unlocked may switch to anyone',
+  'profiles/getProfileById': 'the guard’s lookup of the person the session chose, and the switch’s check that there is such a person',
+  'profiles/createProfile': 'adds a person; touches nobody else’s rows (people/__tests__, onboarding/__tests__)',
   'requests/FollowedRequestChangedError': 'an error, not a reader: thrown when a draft is hung on a request that is not as it was read',
   'requests/refTokenExists': 'a reference code is unique across the vault, so a new one is checked against everyone’s',
   'requests/listEveryoneSummaries':
@@ -592,25 +809,6 @@ describe('the repositories, asked by Marigold for a row of Zebediah’s', () => 
     await REPOSITORY[label](() => {
       before = rowsOf(zebediah)
     })
-    expect(rowsOf(zebediah)).toBe(before)
-  })
-
-  it('finds none of his details under her profile, and gives her mailbox, not his', async () => {
-    const hisIds = await hisIdentifierIds()
-    expect(hisIds.length).toBeGreaterThan(3)
-    expect(await getIdentifiersByIds(hers, marigold.id, hisIds)).toEqual([])
-    expect((await listIdentifiers(hers, marigold.id)).map((identifier) => identifier.profileId)).toEqual(
-      Array.from({ length: 3 }, () => marigold.id)
-    )
-    expect((await getContactMailbox(hers, marigold.id))?.value).toBe('marigold.q@example.test')
-  })
-
-  it('does not take over a row of his when her details are replaced under his row’s ID', async () => {
-    const before = rowsOf(zebediah)
-    const [hisEmail] = await listIdentifiers(unscoped, zebediah.id, 'email')
-    const saved = await replaceEmails(hers, marigold.id, [{ id: hisEmail.id, address: 'changed@example.test', isContact: true }])
-    expect(saved).toHaveLength(1)
-    expect(saved[0].id).not.toBe(hisEmail.id)
     expect(rowsOf(zebediah)).toBe(before)
   })
 
@@ -645,8 +843,14 @@ describe('the lists above', () => {
     expect(exported.sort()).toEqual([...Object.keys(ADDRESSED), ...Object.keys(OWN), ...WHOLE_VAULT].sort())
   })
 
-  it('name every function of the requests and request-events repositories', () => {
-    const exported = Object.entries({ requests: requestsRepository, 'request-events': eventsRepository }).flatMap(
+  it('name every function of the repositories that hold a person’s rows', () => {
+    const exported = Object.entries({
+      requests: requestsRepository,
+      'request-events': eventsRepository,
+      identifiers: identifiersRepository,
+      profiles: profilesRepository,
+      'one-off-actions': oneOffRepository,
+    }).flatMap(
       ([module, exports]) =>
         Object.entries(exports)
           .filter(([, value]) => typeof value === 'function')
@@ -678,6 +882,42 @@ describe('where a handle for one person’s rows may be made', () => {
     // `scope.ts` defines it. A page or an action that built its own handle
     // from an ID out of a form or a URL would undo everything tested above.
     expect(callers.sort()).toEqual(['lib/profile/guard.ts', 'lib/profile/scope.ts'])
+  })
+
+  it('is given to an action only with the page’s person mark: the plain guard is called in a named few places', () => {
+    const root = join(process.cwd(), 'src')
+    const calls = sources(root).flatMap((path) => {
+      const count = readFileSync(path, 'utf8').match(/\bawait requireUnlockedForAction\(/g)?.length ?? 0
+      return count > 0 ? [`${relative(root, path)}: ${count}`] : []
+    })
+    // `requireUnlockedForAction` checks the session and no mark. An action that
+    // writes for the active person must not start with it: it starts with
+    // `requireProfileForAction` or `requireMarkForAction`, whose mark is a
+    // required parameter. The callers below are the two mark guards
+    // themselves, the switch (see NEEDS_NO_MARK), and the actions about the
+    // vault as a whole (see WHOLE_VAULT).
+    expect(calls.sort()).toEqual([
+      'app/(app)/people/actions.ts: 1',
+      'app/(app)/settings/actions.ts: 3',
+      'app/setup/actions.ts: 2',
+      'lib/profile/guard.ts: 2',
+      // The example in the file's own header.
+      'lib/vault/index.ts: 1',
+    ])
+  })
+
+  it('reaches the forms of every page that has a person guard', () => {
+    const root = join(process.cwd(), 'src')
+    const pages = sources(join(root, 'app')).filter((path) =>
+      /\bawait (requireProfile|requirePersonMark)\(\)/.test(readFileSync(path, 'utf8'))
+    )
+    expect(pages.length).toBeGreaterThan(10)
+    for (const path of pages) {
+      const source = readFileSync(path, 'utf8')
+      // The guard's mark is taken, and handed to the page's forms.
+      expect(source, relative(root, path)).toMatch(/\bmark\b[^\n]*= await (requireProfile|requirePersonMark)\(\)/)
+      expect(source, relative(root, path)).toContain('<PersonPage mark={mark}>')
+    }
   })
 
   it('never reads the requests table outside the two repositories', () => {

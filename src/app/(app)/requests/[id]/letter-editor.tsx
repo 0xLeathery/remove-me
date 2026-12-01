@@ -1,6 +1,7 @@
 'use client'
 
 import { useActionState, useState } from 'react'
+import { PersonField } from '@/components/profile/person-mark'
 import { ScriptFields } from '@/components/forms/script-fields'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -205,6 +206,7 @@ export function LetterEditor({
         </div>
 
         {stale?.error && <ChangedElsewhere message={stale.error} />}
+        <PersonField answers={busy ? [] : [saveState, sentState]} />
 
         {recipientEmail && (
           <MailActions to={recipientEmail} refToken={refToken} subject={subject} body={body} what={variant} />

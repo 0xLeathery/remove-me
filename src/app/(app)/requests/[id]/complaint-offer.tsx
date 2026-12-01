@@ -3,6 +3,7 @@
 import { useActionState, useState } from 'react'
 import Link from 'next/link'
 import { ScriptFields } from '@/components/forms/script-fields'
+import { PersonField } from '@/components/profile/person-mark'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
@@ -201,6 +202,7 @@ export function ComplaintOffer({
         <p role="alert" aria-live="assertive" className="text-destructive mt-3 min-h-5 text-sm">
           {!pending ? state.error : ''}
         </p>
+        <PersonField answers={[pending ? null : state]} />
       </ScriptFields>
     </form>
   )

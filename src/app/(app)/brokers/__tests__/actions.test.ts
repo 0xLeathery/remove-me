@@ -12,7 +12,7 @@ import { createProfile } from '@/lib/db/repositories/profiles'
 import { getRequest, listRequestSummaries } from '@/lib/db/repositories/requests'
 import { SESSION_COOKIE } from '@/lib/vault'
 import { createVault, lockVault } from '@/lib/vault/core'
-import { jar, useTestDataDir, type TestDataDir } from '@/test-support/next-mocks'
+import { form as pageForm, jar, useTestDataDir, type TestDataDir } from '@/test-support/next-mocks'
 import { FIXTURE_BROKER, useFixtureRegistry, type FixtureRegistry } from '@/test-support/registry'
 import { prepareRequestAction } from '../actions'
 
@@ -40,9 +40,9 @@ afterEach(() => {
   data.cleanup()
 })
 
-/** The form as the browser posts it. A field may appear more than once. */
+/** The form as the browser posts it, from a page rendered just now. A field may appear more than once. */
 function posted(fields: Record<string, string | string[]>): FormData {
-  const form = new FormData()
+  const form = pageForm({})
   for (const [name, value] of Object.entries(fields)) {
     for (const item of Array.isArray(value) ? value : [value]) form.append(name, item)
   }

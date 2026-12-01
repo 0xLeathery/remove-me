@@ -1,6 +1,7 @@
 'use client'
 
 import { useActionState, useState } from 'react'
+import { PersonField } from '@/components/profile/person-mark'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -61,6 +62,7 @@ export function CorrectSentDate({ id, sentAt, serverToday }: { id: string; sentA
       <p role="alert" aria-live="assertive" className="text-destructive mt-3 min-h-5 text-sm">
         {!pending ? state.error : ''}
       </p>
+      <PersonField answers={[pending ? null : state]} />
     </form>
   )
 }

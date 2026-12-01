@@ -12,6 +12,7 @@ import {
   PhoneList,
   PlaceSummary,
 } from '@/components/profile/details'
+import { PersonChangedReload, usePersonMark } from '@/components/profile/person-mark'
 import { Button } from '@/components/ui/button'
 import { noteDocumentLeaving } from '@/components/vault/browser-state'
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -62,12 +63,16 @@ export function ReviewStep({
   const { entries, setStep, reset } = useWizardStore()
   const [saving, startTransition] = useTransition()
   const [problems, setProblems] = useState<string[]>([])
+  // The page's person mark: the save is refused once the session has moved on from this page.
+  const mark = usePersonMark()
 
   const save = () => {
     setProblems([])
     startTransition(async () => {
       // The first profile of the vault, or one more person beside those it holds.
-      const result = adding ? await addPersonAction(entries, adding.held) : await createProfileAction(entries)
+      const result = adding
+        ? await addPersonAction(entries, adding.held, mark)
+        : await createProfileAction(entries, mark)
       if (result.ok) {
         // Saved: leave without the "unsaved entries" prompt, by a full page
         // load so that nothing typed into the wizard stays in the tab's memory.
@@ -116,6 +121,7 @@ export function ReviewStep({
           <p key={problem}>{problem}</p>
         ))}
       </div>
+      <PersonChangedReload answers={problems.map((error) => ({ error }))} />
 
       <div className="flex justify-between pt-2">
         <Button type="button" variant="outline" onClick={() => setStep(5)} disabled={saving}>

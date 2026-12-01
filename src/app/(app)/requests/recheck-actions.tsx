@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { useActionState } from 'react'
 import { ScriptFields } from '@/components/forms/script-fields'
+import { PersonChangedReload, PersonField } from '@/components/profile/person-mark'
 import { Button } from '@/components/ui/button'
 import { useToday } from '@/lib/use-today'
 import { dismissRecheckAction, prepareAgainAction, type LetterState } from './actions'
@@ -47,6 +48,7 @@ export function RecheckActions({
         <form action={prepareAction}>
           <input type="hidden" name="id" value={id} />
           <input type="hidden" name="today" value={today} />
+          <PersonField />
           <Button type="submit" size="sm" disabled={busy} aria-label={`Prepare a new request: ${brokerName}, ${refToken}`}>
             {preparing ? 'Preparing…' : 'Prepare a new request'}
           </Button>
@@ -54,6 +56,7 @@ export function RecheckActions({
         <form action={dismissAction}>
           <input type="hidden" name="id" value={id} />
           <input type="hidden" name="today" value={today} />
+          <PersonField />
           <Button
             type="submit"
             size="sm"
@@ -80,6 +83,7 @@ export function RecheckActions({
           )}
         </p>
       )}
+      <PersonChangedReload answers={busy ? [] : [prepared, dismissed]} />
     </ScriptFields>
   )
 }
