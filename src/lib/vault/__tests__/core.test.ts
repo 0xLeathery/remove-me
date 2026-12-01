@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { closeDb, getDb, getDbPath } from '@/lib/db'
 import {
   IDLE_LOCK_DEFAULT_SECONDS,
@@ -261,6 +261,64 @@ describe('idle auto-lock', () => {
     expect(vaultStatus(undefined, start + idleLimitMs() - 1000)).toBe('locked')
     expect(vaultStatus('guess', start + idleLimitMs() - 500)).toBe('locked')
     expect(vaultStatus(sessionToken, start + idleLimitMs() + 1000)).toBe('locked')
+  })
+})
+
+describe('idle auto-lock with no further request', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    process.env.REMOVE_ME_IDLE_LOCK_SECONDS = '60'
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('drops the key at the limit by itself', async () => {
+    await createVault(PASSPHRASE, FAST)
+    vi.advanceTimersByTime(59_000)
+    await expect(seal('profiles', 'p1', PERSONA)).resolves.toMatch(/^s1\./)
+    vi.advanceTimersByTime(1_500)
+    // Nobody asked for the status: the key went on its own.
+    await expect(seal('profiles', 'p1', PERSONA)).rejects.toBeInstanceOf(VaultLockedError)
+  })
+
+  it('counts the limit from the last activity, not from the unlock', async () => {
+    const { sessionToken } = await createVault(PASSPHRASE, FAST)
+    vi.advanceTimersByTime(40_000)
+    expect(vaultStatus(sessionToken)).toBe('unlocked')
+    vi.advanceTimersByTime(40_000)
+    await expect(seal('profiles', 'p1', PERSONA)).resolves.toMatch(/^s1\./)
+    vi.advanceTimersByTime(21_000)
+    await expect(seal('profiles', 'p1', PERSONA)).rejects.toBeInstanceOf(VaultLockedError)
+  })
+
+  it('starts again for a new session after a lock', async () => {
+    await createVault(PASSPHRASE, FAST)
+    vi.advanceTimersByTime(50_000)
+    lockVault()
+    await unlockVault({ passphrase: PASSPHRASE })
+    vi.advanceTimersByTime(50_000)
+    // The first session's timer would have fired by now; it must not lock the second.
+    await expect(seal('profiles', 'p1', PERSONA)).resolves.toMatch(/^s1\./)
+    vi.advanceTimersByTime(11_000)
+    await expect(seal('profiles', 'p1', PERSONA)).rejects.toBeInstanceOf(VaultLockedError)
+  })
+})
+
+describe('the idle timer', () => {
+  it('does not keep the server process alive', async () => {
+    const spy = vi.spyOn(globalThis, 'setTimeout')
+    try {
+      await createVault(PASSPHRASE, FAST)
+      const timers = spy.mock.results
+        .map((result) => result.value as NodeJS.Timeout)
+        .filter((timer) => typeof timer?.hasRef === 'function')
+      expect(timers.length).toBeGreaterThan(0)
+      expect(timers.every((timer) => !timer.hasRef())).toBe(true)
+    } finally {
+      spy.mockRestore()
+    }
   })
 })
 

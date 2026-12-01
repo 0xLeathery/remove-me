@@ -13,6 +13,8 @@
  * - While unlocked, the DEK lives in server memory as a non-extractable
  *   `CryptoKey` on `globalThis`, next to a hash of the session token and the
  *   time of the last request from that session.
+ * - The key is dropped after the idle limit: by the next request that looks
+ *   (`vaultStatus`, `sessionTimeLeftMs`), or by a timer when none comes.
  */
 import 'server-only'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
@@ -74,6 +76,8 @@ interface UnlockedState {
   sessionTokenHash: Buffer
   /** Time of the last request that presented the session token (ms). */
   lastActivity: number
+  /** Drops the key at the idle limit when no request comes to do it. */
+  idleTimer?: NodeJS.Timeout
 }
 
 const SLOT = Symbol.for('remove-me.vault')
@@ -124,15 +128,37 @@ function passphraseIsAcceptable(passphrase: string): boolean {
   return length >= PASSPHRASE_MIN_LENGTH && length <= PASSPHRASE_MAX_LENGTH
 }
 
+/**
+ * Arranges for the key to be dropped once `state` has been idle for the
+ * limit, even if no request ever arrives to notice. Activity does not reset
+ * the timer; when it fires early it sets itself again for the time left.
+ * The timer is unref'd, so it never keeps the server process alive.
+ */
+function scheduleIdleLock(state: UnlockedState, delayMs: number = idleLimitMs()): void {
+  clearTimeout(state.idleTimer)
+  state.idleTimer = setTimeout(() => {
+    // A newer session has its own timer.
+    if (store[SLOT] !== state) return
+    const left = idleLimitMs() - (Date.now() - state.lastActivity)
+    if (left <= 0) lockVault()
+    else scheduleIdleLock(state, left)
+    // Node treats a delay above 2^31 - 1 ms as 1 ms.
+  }, Math.min(delayMs, 2 ** 31 - 1))
+  state.idleTimer.unref()
+}
+
 /** Starts a session on an unlocked key, replacing any earlier session. */
 function startSession(dek: CryptoKey, keyVersion: number): string {
   const sessionToken = randomBytes(32).toString('base64url')
-  store[SLOT] = {
+  clearTimeout(store[SLOT]?.idleTimer)
+  const state: UnlockedState = {
     dek,
     keyVersion,
     sessionTokenHash: hashToken(sessionToken),
     lastActivity: Date.now(),
   }
+  store[SLOT] = state
+  scheduleIdleLock(state)
   return sessionToken
 }
 
@@ -275,6 +301,7 @@ export async function unlockVault(
 
 /** Forgets the key and the session. Safe to call when already locked. */
 export function lockVault(): void {
+  clearTimeout(store[SLOT]?.idleTimer)
   delete store[SLOT]
 }
 
