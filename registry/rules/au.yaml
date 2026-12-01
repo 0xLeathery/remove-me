@@ -12,7 +12,10 @@
 # or the response does not resolve the complaint, a complaint can be lodged
 # with the OAIC in writing, through its online form (form_url). The two
 # source pages were read on read_on. The app lodges nothing: it lays out
-# what the form asks for, for the person to paste in.
+# what the form asks for, for the person to paste in. schemes_url is the
+# one of those pages the app links to beside its sentence about other
+# dispute schemes (the page it has linked there since M3; which of the two
+# pages carries that sentence has not been checked by anyone).
 #
 # one_off_actions: things a person can do once, outside any request. Each
 # says where it was read and when, like a broker's contact details.
@@ -39,6 +42,7 @@ regulator_complaint:
   source_urls:
     - https://www.oaic.gov.au/privacy/privacy-complaints/complain-to-an-organisation-or-agency
     - https://www.oaic.gov.au/privacy/privacy-complaints/lodge-a-privacy-complaint-with-us
+  schemes_url: https://www.oaic.gov.au/privacy/privacy-complaints/lodge-a-privacy-complaint-with-us
   read_on: 2026-12-01
 one_off_actions:
   - id: do-not-call-register

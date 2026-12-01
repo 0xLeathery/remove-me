@@ -336,6 +336,7 @@ describe('rulePackSchema', () => {
       'https://www.oaic.gov.au/privacy/privacy-complaints/complain-to-an-organisation-or-agency',
       'https://www.oaic.gov.au/privacy/privacy-complaints/lodge-a-privacy-complaint-with-us',
     ],
+    schemes_url: 'https://www.oaic.gov.au/privacy/privacy-complaints/lodge-a-privacy-complaint-with-us',
     read_on: '2026-12-01',
   }
   const action = {
@@ -389,6 +390,21 @@ describe('rulePackSchema', () => {
     expect(rulePackSchema.safeParse({ ...rules, regulator_complaint: unnamed }).success).toBe(false)
   })
 
+  it('wants the page about other dispute schemes named in a field of its own, as one of the pages that were read', () => {
+    const pack = (value: Record<string, unknown>) => rulePackSchema.safeParse({ ...rules, regulator_complaint: value })
+    expect(pack(regulator_complaint).success).toBe(true)
+
+    const unnamed: Record<string, unknown> = { ...regulator_complaint }
+    delete unnamed.schemes_url
+    expect(pack(unnamed).success).toBe(false)
+    expect(pack({ ...regulator_complaint, schemes_url: 'http://www.oaic.gov.au/privacy' }).success).toBe(false)
+    // A page nobody recorded as read cannot be linked as the source of what the app says.
+    expect(pack({ ...regulator_complaint, schemes_url: 'https://www.oaic.gov.au/some-other-page' }).success).toBe(false)
+    // Which page it is no longer depends on the order the pages are listed in.
+    const reordered = { ...regulator_complaint, source_urls: [...regulator_complaint.source_urls].reverse() }
+    expect(pack(reordered).data?.regulator_complaint?.schemes_url).toBe(regulator_complaint.schemes_url)
+  })
+
   it('wants every one-off action to say where it was read and when, and no ID twice', () => {
     for (const field of ['id', 'title', 'summary', 'link', 'source_url', 'read_on']) {
       const partial: Record<string, unknown> = { ...action }
@@ -421,6 +437,7 @@ describe('the Australian rule pack as shipped', () => {
         'https://www.oaic.gov.au/privacy/privacy-complaints/complain-to-an-organisation-or-agency',
         'https://www.oaic.gov.au/privacy/privacy-complaints/lodge-a-privacy-complaint-with-us',
       ],
+      schemes_url: 'https://www.oaic.gov.au/privacy/privacy-complaints/lodge-a-privacy-complaint-with-us',
       read_on: '2026-12-01',
     })
   })

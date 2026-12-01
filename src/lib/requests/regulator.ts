@@ -41,6 +41,8 @@ export type RegulatorSheet =
       formUrl: string
       /** The regulator's pages this follows, and the day they were read. */
       sourceUrls: string[]
+      /** The one of them linked beside the sentence about other dispute schemes. */
+      schemesUrl: string
       readOn: string
       /** What the page says around the sections. */
       notes: { rule: string; lodgesNothing: string; withdraw: string; schemes: string }
@@ -122,6 +124,7 @@ export async function regulatorComplaint(vault: UnlockedVault, id: string, today
     regulator: regulator.short_name,
     formUrl: regulator.form_url,
     sourceUrls: regulator.source_urls,
+    schemesUrl: regulator.schemes_url,
     readOn: regulator.read_on,
     notes: template.notes(complaint.responseDays),
     responseDays: complaint.responseDays,

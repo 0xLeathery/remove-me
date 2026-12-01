@@ -221,17 +221,28 @@ export type OneOffAction = z.infer<typeof oneOffActionSchema>
  * How a complaint reaches the regulator. The app prepares text for the
  * person to put into the regulator's own form; it lodges nothing.
  */
-export const regulatorComplaintSchema = z.strictObject({
-  /** What the regulator is called for short, for example in a button. */
-  short_name: text,
-  /** The template that lays out what the regulator's form asks for. */
-  template: text,
-  /** The regulator's own online complaint form. */
-  form_url: httpsUrl,
-  /** The regulator's pages that say what a complaint needs and when one can be made, and the day they were read. */
-  source_urls: z.array(httpsUrl).min(1),
-  read_on: isoDate,
-})
+export const regulatorComplaintSchema = z
+  .strictObject({
+    /** What the regulator is called for short, for example in a button. */
+    short_name: text,
+    /** The template that lays out what the regulator's form asks for. */
+    template: text,
+    /** The regulator's own online complaint form. */
+    form_url: httpsUrl,
+    /** The regulator's pages that say what a complaint needs and when one can be made, and the day they were read. */
+    source_urls: z.array(httpsUrl).min(1),
+    /**
+     * The one of those pages the app links to where it says that another
+     * dispute scheme may have to be tried first. Named here, so that the
+     * link does not depend on the order `source_urls` are listed in.
+     */
+    schemes_url: httpsUrl,
+    read_on: isoDate,
+  })
+  .refine((value) => value.source_urls.includes(value.schemes_url), {
+    path: ['schemes_url'],
+    message: 'schemes_url must be one of source_urls: the app links only to a page that was read',
+  })
 export type RegulatorComplaint = z.infer<typeof regulatorComplaintSchema>
 
 const COMPLAINT_FIELDS = [

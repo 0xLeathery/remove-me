@@ -64,7 +64,7 @@ async function regulatorPage(vault: UnlockedVault, id: string) {
         <p>
           {sheet.notes.schemes}{' '}
           <a
-            href={sheet.sourceUrls[sheet.sourceUrls.length - 1]}
+            href={sheet.schemesUrl}
             target="_blank"
             rel="noreferrer noopener"
             data-testid="schemes-link"

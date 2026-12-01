@@ -174,6 +174,7 @@ describe('regulatorComplaint', () => {
       lodged: false,
       regulator: 'OAIC',
       formUrl: 'https://webform.oaic.gov.au/prod?entitytype=Complaint&layoutcode=ComplaintWF',
+      schemesUrl: 'https://www.oaic.gov.au/privacy/privacy-complaints/lodge-a-privacy-complaint-with-us',
       responseDays: 30,
       ref: request.refToken,
     })
