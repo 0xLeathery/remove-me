@@ -61,9 +61,12 @@ describe('listOneOffActions', () => {
 
 describe('markOneOffDoneAction', () => {
   it('records the day, sealed, and shows it again after the vault was locked and unlocked', async () => {
-    const yesterday = addDays(TODAY, -1)
-    expect(await markOneOffDoneAction({}, done({ date: yesterday }))).toEqual({ saved: true })
-    expect(await listOneOffActions(vault, profile)).toMatchObject([{ doneOn: yesterday }])
+    // A day that no timestamp of this run can hold. The file's own timestamps
+    // are in UTC, so "yesterday" where the tests run is, for part of every
+    // day, the date they carry: the check below then found it and failed.
+    const theDay = addDays(TODAY, -40)
+    expect(await markOneOffDoneAction({}, done({ date: theDay }))).toEqual({ saved: true })
+    expect(await listOneOffActions(vault, profile)).toMatchObject([{ doneOn: theDay }])
     expect(revalidated).toContain('/other-actions')
 
     // One row, and nothing in it or in the file says which action or when.
@@ -78,11 +81,11 @@ describe('markOneOffDoneAction', () => {
     lockVault()
     closeDb()
     const bytes = readFileSync(getDbPath())
-    for (const secret of [REGISTER, 'do-not-call', yesterday]) {
+    for (const secret of [REGISTER, 'do-not-call', theDay]) {
       expect(containsText(bytes, secret), secret).toBe(false)
     }
     expect(await unlockVault({ passphrase: PASSPHRASE })).not.toBeNull()
-    expect(await getDoneActions(vault)).toEqual({ [REGISTER]: { doneOn: yesterday } })
+    expect(await getDoneActions(vault)).toEqual({ [REGISTER]: { doneOn: theDay } })
   })
 
   it('takes a later date in place of the first', async () => {
