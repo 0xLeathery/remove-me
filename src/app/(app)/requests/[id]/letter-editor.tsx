@@ -7,14 +7,20 @@ import { Label } from '@/components/ui/label'
 import { noteTyping } from '@/components/vault/activity'
 import { useUnsavedWarning } from '@/components/vault/unsaved-warning'
 import { letterText } from '@/lib/requests/letter-text'
+import { wordingChanged } from '@/lib/requests/wording'
 import { useToday } from '@/lib/use-today'
 import { markSentAction, saveDraftAction, type LetterState } from '../actions'
 import { CopyLetterButton } from './copy-letter-button'
+import { WordingNotice } from './wording-notice'
 
 interface LetterEditorProps {
   id: string
   subject: string
   body: string
+  /** The body as the template wrote it. Absent on requests made before it was recorded. */
+  templateBody?: string
+  /** What may be said about the wording while the body is still the template's. */
+  wording: { checked: boolean; checkedOn?: string; notice?: string }
   /** The server's date, as `YYYY-MM-DD`. Used until the browser's own date is known. */
   serverToday: string
 }
@@ -29,7 +35,14 @@ const initialState: LetterState = {}
  * does not close the vault under an unfinished edit (`noteTyping`), and
  * leaving the page with unsaved edits asks first (`useUnsavedWarning`).
  */
-export function LetterEditor({ id, subject: initialSubject, body: initialBody, serverToday }: LetterEditorProps) {
+export function LetterEditor({
+  id,
+  subject: initialSubject,
+  body: initialBody,
+  templateBody,
+  wording,
+  serverToday,
+}: LetterEditorProps) {
   const [saveState, saveAction, saving] = useActionState(saveDraftAction, initialState)
   const [sentState, sentAction, marking] = useActionState(markSentAction, initialState)
   const [subject, setSubject] = useState(initialSubject)
@@ -53,6 +66,13 @@ export function LetterEditor({ id, subject: initialSubject, body: initialBody, s
     <form className="mt-6 space-y-6" onSubmit={() => setDirty(false)}>
       <input type="hidden" name="id" value={id} />
       <input type="hidden" name="today" value={today} />
+
+      {/* Follows the text box as it is typed in: one changed word and the claim is withdrawn. */}
+      <WordingNotice
+        state={wordingChanged(body, templateBody) ? 'changed' : wording.checked ? 'checked' : 'unchecked'}
+        checkedOn={wording.checkedOn}
+        notice={wording.notice}
+      />
 
       <div className="space-y-2">
         <Label htmlFor="subject">Subject</Label>

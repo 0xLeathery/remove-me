@@ -2,16 +2,18 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { Badge } from '@/components/ui/badge'
 import { formatLongDate, todayIso } from '@/lib/dates'
+import { getProfileById } from '@/lib/db/repositories/profiles'
 import { getRequest } from '@/lib/db/repositories/requests'
-import { brokerName, getRulePack } from '@/lib/registry'
+import { brokerName, getRulePack, regimeOf } from '@/lib/registry'
 import { disclosedDetails } from '@/lib/requests/disclosed'
 import { isOverdue } from '@/lib/requests/due'
 import { STATUS_LABELS, channelLabel, kindLabel } from '@/lib/requests/labels'
-import { getTemplate } from '@/lib/requests/templates'
+import { wordingChanged, wordingChecked } from '@/lib/requests/wording'
 import { requireUnlocked } from '@/lib/vault'
 import { DiscardDraft } from './discard-draft'
 import { LetterEditor } from './letter-editor'
 import { SentLetter } from './sent-letter'
+import { WordingNotice } from './wording-notice'
 
 export const metadata = { title: 'Request | remove-me' }
 
@@ -22,10 +24,13 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
   const request = await getRequest(vault, id)
   if (!request) notFound()
 
-  const template = getTemplate(request.templateId)
-  const rules = getRulePack('AU')
+  const profile = await getProfileById(vault, request.profileId)
+  const rules = profile ? getRulePack(regimeOf(profile.jurisdiction)) : null
   const today = todayIso()
-  const wordingVerified = (template?.wordingVerified ?? false) && (rules?.wording_verified ?? false)
+  // The notice follows the template version that wrote this request, not
+  // whatever the template says today.
+  const checked = wordingChecked(request, rules)
+  const checkedOn = rules?.wording_checked_on ? formatLongDate(rules.wording_checked_on) : undefined
   const overdue = isOverdue(request, today)
   const disclosed = await disclosedDetails(vault, request)
 
@@ -104,24 +109,6 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
         </p>
       </div>
 
-      {wordingVerified ? (
-        <p role="note" data-testid="wording-notice" className="text-muted-foreground mt-6 max-w-2xl rounded-lg border p-4 text-sm">
-          The wording was checked against the regulator&apos;s published text
-          {rules?.wording_checked_on ? ` on ${formatLongDate(rules.wording_checked_on)}` : ''}. It has not been
-          reviewed by a lawyer. Read it before you send it and change anything that does not fit.{' '}
-          {rules?.notice}
-        </p>
-      ) : (
-        <p
-          role="note"
-          data-testid="draft-wording-notice"
-          className="mt-6 max-w-2xl rounded-lg border border-yellow-300 bg-yellow-50 p-4 text-sm text-yellow-900 dark:border-yellow-800 dark:bg-yellow-950 dark:text-yellow-100"
-        >
-          <strong>Draft wording, not yet checked against the legislation.</strong> Read it before
-          you send it and change anything that does not fit. {rules?.notice}
-        </p>
-      )}
-
       {request.letter.recipient.email && (
         <div className="mt-6 text-sm">
           <p className="text-muted-foreground text-xs tracking-wide uppercase">Email it to</p>
@@ -142,11 +129,33 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
 
       {request.status === 'draft' ? (
         <>
-          <LetterEditor id={request.id} subject={request.letter.subject} body={request.letter.body} serverToday={today} />
+          <LetterEditor
+            id={request.id}
+            subject={request.letter.subject}
+            body={request.letter.body}
+            templateBody={request.letter.templateBody}
+            wording={{ checked, checkedOn, notice: rules?.notice }}
+            serverToday={today}
+          />
           <DiscardDraft id={request.id} />
         </>
       ) : (
-        <SentLetter subject={request.letter.subject} body={request.letter.body} />
+        <>
+          <div className="mt-6">
+            <WordingNotice
+              state={
+                wordingChanged(request.letter.body, request.letter.templateBody)
+                  ? 'changed'
+                  : checked
+                    ? 'checked'
+                    : 'unchecked'
+              }
+              checkedOn={checkedOn}
+              notice={rules?.notice}
+            />
+          </div>
+          <SentLetter subject={request.letter.subject} body={request.letter.body} />
+        </>
       )}
     </section>
   )
