@@ -147,8 +147,16 @@ export async function unlock(
   return true
 }
 
-/** Clears the key from memory and removes the session cookie. Call from a server action only. */
+/**
+ * Locks the vault for the current session: clears the key from memory and
+ * removes the session cookie. A request that does not hold the session only
+ * loses its own (stale) cookie; it cannot lock someone else's session.
+ * Call from a server action only.
+ *
+ * To clear the key unconditionally (for example before deleting the data
+ * directory), use `lockVault()`.
+ */
 export async function lock(): Promise<void> {
-  lockVault()
+  if ((await getVaultStatus()) === 'unlocked') lockVault()
   ;(await cookies()).delete(SESSION_COOKIE)
 }

@@ -156,6 +156,15 @@ describe('unlock and lock', () => {
     await expect(requireUnlocked()).rejects.toThrow('REDIRECT:/unlock')
   })
 
+  it('lock from a browser without the session leaves the real session alone', async () => {
+    await setUpVault(PASSPHRASE)
+    const token = jar.get('rm_session')
+    jar.clear()
+    await lock()
+    if (token) jar.set('rm_session', token)
+    expect(await getVaultStatus()).toBe('unlocked')
+  })
+
   it('a handle stops working once the vault is locked', async () => {
     await setUpVault(PASSPHRASE)
     const vault = await requireUnlocked()
