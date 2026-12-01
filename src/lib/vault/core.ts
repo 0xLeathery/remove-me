@@ -9,7 +9,9 @@
  * - A random 32-byte data key (DEK) seals every row. It is stored only in
  *   wrapped form: once under a key derived from the passphrase (scrypt) and
  *   once under a key derived from the recovery key. Opening the wrapper is
- *   the passphrase check; no other verifier is stored.
+ *   the passphrase check; no other verifier is stored. Changing the
+ *   passphrase, or making a new recovery key, replaces one wrapped copy and
+ *   leaves the other and every row as they were.
  * - While unlocked, the DEK lives in server memory as a non-extractable
  *   `CryptoKey` on `globalThis`, next to a hash of the session token and the
  *   time of the last request from that session.
@@ -298,26 +300,42 @@ function parseWrapped(json: string): EncryptedData | null {
   return null
 }
 
+/**
+ * The raw data key out of one of its wrapped copies, or `null` when the key
+ * given does not open it. The caller overwrites the bytes once used.
+ */
+async function openWrapped(wrappedJson: string, kek: CryptoKey, context: string): Promise<Uint8Array | null> {
+  const wrapped = parseWrapped(wrappedJson)
+  if (!wrapped) return null
+  try {
+    return await decryptBytes(wrapped, kek, context)
+  } catch {
+    // Wrong passphrase or recovery key, or a damaged file.
+    return null
+  }
+}
+
 async function unwrapDek(
   wrappedJson: string,
   kek: CryptoKey,
   context: string
 ): Promise<CryptoKey | null> {
-  const wrapped = parseWrapped(wrappedJson)
-  if (!wrapped) return null
-  let rawDek: Uint8Array
-  try {
-    rawDek = await decryptBytes(wrapped, kek, context)
-  } catch {
-    // Wrong passphrase or recovery key, or a damaged file.
-    return null
-  }
+  const rawDek = await openWrapped(wrappedJson, kek, context)
+  if (!rawDek) return null
   try {
     return await importAesKey(rawDek)
   } catch {
     return null
   } finally {
     rawDek.fill(0)
+  }
+}
+
+function readKdfParams(meta: VaultMetaRow): KdfParams | null {
+  try {
+    return parseKdfParams(JSON.parse(meta.kdf_params))
+  } catch {
+    return null
   }
 }
 
@@ -338,10 +356,7 @@ export async function unlockVault(
   let dek: CryptoKey | null = null
 
   if ('passphrase' in secret) {
-    let params: KdfParams | null = null
-    try {
-      params = parseKdfParams(JSON.parse(meta.kdf_params))
-    } catch {}
+    const params = readKdfParams(meta)
     if (!params) return null
     // Measured as at setup, so a passphrase setup accepted is never turned away here.
     if (passphraseLength(secret.passphrase, params.normalisation) > PASSPHRASE_MAX_LENGTH) return null
@@ -364,6 +379,194 @@ export async function unlockVault(
 
   if (!dek) return null
   return { sessionToken: startSession(dek, meta.key_version) }
+}
+
+/** Why a passphrase change or a new recovery key did not happen. Nothing was changed. */
+export type RekeyFailure =
+  | 'no_vault'
+  | 'wrong_passphrase'
+  /** `vault_meta` was changed by someone else between the check and the write. */
+  | 'changed_meanwhile'
+
+interface OpenedWithPassphrase {
+  /** The raw data key. Overwrite it once used. */
+  rawDek: Uint8Array
+  params: KdfParams
+  salt: Uint8Array
+}
+
+/**
+ * Opens the data key with the passphrase, by the same serialised key
+ * derivation an unlock uses. `null` when the passphrase is wrong.
+ */
+async function openWithPassphrase(meta: VaultMetaRow, passphrase: string): Promise<OpenedWithPassphrase | null> {
+  const params = readKdfParams(meta)
+  if (!params) return null
+  if (passphraseLength(passphrase, params.normalisation) > PASSPHRASE_MAX_LENGTH) return null
+
+  const salt = new Uint8Array(Buffer.from(meta.salt, 'base64'))
+  const kek = await derivePassphraseKek(passphrase, salt, params, params.normalisation)
+  const rawDek = await openWrapped(meta.wrapped_dek, kek, wrapContext('wrapped_dek', meta.key_version))
+  return rawDek ? { rawDek, params, salt } : null
+}
+
+/**
+ * Proves that a freshly made wrap gives back the data key, before it
+ * replaces the one that works.
+ *
+ * @throws when it does not
+ */
+async function assertOpens(wrappedJson: string, kek: CryptoKey, context: string, rawDek: Uint8Array): Promise<void> {
+  const opened = await openWrapped(wrappedJson, kek, context)
+  const same = opened !== null && opened.length === rawDek.length && timingSafeEqual(opened, rawDek)
+  opened?.fill(0)
+  if (!same) throw new Error('The new wrapped key does not open. Nothing was changed.')
+}
+
+/**
+ * Replaces one wrapped copy of the data key, in one transaction.
+ *
+ * The write happens only while the row still holds both copies exactly as
+ * they were read, and is rolled back unless the row then holds the new copy
+ * beside the other one untouched. So the vault always has a passphrase wrap
+ * and a recovery wrap that were each seen to open.
+ *
+ * @returns false when the row had changed since it was read (nothing written)
+ */
+function replaceWrap(
+  meta: VaultMetaRow,
+  column: 'wrapped_dek' | 'recovery_wrapped_dek',
+  wrappedJson: string,
+  inSameTransaction: (now: string) => void
+): boolean {
+  const db = getDb()
+  const other = column === 'wrapped_dek' ? 'recovery_wrapped_dek' : 'wrapped_dek'
+  return db.transaction(() => {
+    const result = db.run(
+      `UPDATE vault_meta SET ${column} = ?
+        WHERE id = 1 AND wrapped_dek = ? AND recovery_wrapped_dek = ? AND salt = ? AND key_version = ?`,
+      wrappedJson,
+      meta.wrapped_dek,
+      meta.recovery_wrapped_dek,
+      meta.salt,
+      meta.key_version
+    )
+    if (result.changes !== 1) return false
+
+    inSameTransaction(new Date().toISOString())
+
+    const stored = readMeta()
+    if (
+      !stored ||
+      stored[column] !== wrappedJson ||
+      stored[other] !== meta[other] ||
+      stored.salt !== meta.salt ||
+      stored.key_version !== meta.key_version
+    ) {
+      throw new Error('vault_meta does not hold what was written. Nothing was changed.')
+    }
+    return true
+  })
+}
+
+/**
+ * Changes the passphrase: the data key is wrapped again under a key derived
+ * from the new passphrase. No row is re-encrypted, the recovery key's copy
+ * is not touched, and whoever is unlocked stays unlocked.
+ *
+ * - The salt stays. This design has one salt for both wrapped copies, and
+ *   the recovery key's copy cannot be made again without the recovery key.
+ * - The new wrap is opened with a second, separate derivation from the new
+ *   passphrase before it replaces the old one.
+ * - The new passphrase is normalised by the rule the vault records (NFKC).
+ *
+ * @throws WeakPassphraseError when the new passphrase is too short, too long or only whitespace
+ */
+export async function changePassphrase(
+  current: string,
+  next: string
+): Promise<{ ok: true } | { ok: false; reason: RekeyFailure | 'unchanged' }> {
+  const problem = passphraseProblem(next)
+  if (problem) throw new WeakPassphraseError(problem)
+
+  const meta = readMeta()
+  if (!meta || meta.kdf !== KDF_NAME) return { ok: false, reason: 'no_vault' }
+
+  const opened = await openWithPassphrase(meta, current)
+  if (!opened) return { ok: false, reason: 'wrong_passphrase' }
+  const { rawDek, params, salt } = opened
+
+  try {
+    const form = params.normalisation
+    if (normalisePassphrase(next, form) === normalisePassphrase(current, form)) {
+      return { ok: false, reason: 'unchanged' }
+    }
+
+    const context = wrapContext('wrapped_dek', meta.key_version)
+    const kek = await derivePassphraseKek(next, salt, params, form)
+    const wrappedJson = JSON.stringify(await encryptBytes(rawDek, kek, context))
+    await assertOpens(wrappedJson, await derivePassphraseKek(next, salt, params, form), context, rawDek)
+
+    const done = replaceWrap(meta, 'wrapped_dek', wrappedJson, () => {
+      // The same settings, with the normalisation rule written out (a vault
+      // made before it was recorded has none).
+      getDb().run('UPDATE vault_meta SET kdf_params = ? WHERE id = 1', JSON.stringify(params))
+    })
+    return done ? { ok: true } : { ok: false, reason: 'changed_meanwhile' }
+  } finally {
+    rawDek.fill(0)
+  }
+}
+
+/**
+ * Makes a new recovery key and replaces the recovery key's copy of the data
+ * key with one wrapped under it. The old recovery key stops working; the
+ * passphrase's copy is not touched.
+ *
+ * The vault records that the new key has not been confirmed as saved
+ * (`recoveryKeyPending`) in the same transaction.
+ *
+ * @returns the new recovery key (show it once; it is not stored)
+ */
+export async function replaceRecoveryKey(
+  passphrase: string
+): Promise<{ ok: true; recoveryKey: string } | { ok: false; reason: RekeyFailure }> {
+  const meta = readMeta()
+  if (!meta || meta.kdf !== KDF_NAME) return { ok: false, reason: 'no_vault' }
+
+  const opened = await openWithPassphrase(meta, passphrase)
+  if (!opened) return { ok: false, reason: 'wrong_passphrase' }
+  const { rawDek, salt } = opened
+  const recovery = generateRecoveryKey()
+
+  try {
+    const context = wrapContext('recovery_wrapped_dek', meta.key_version)
+    const kek = await deriveRecoveryKek(recovery.bytes, salt)
+    const wrappedJson = JSON.stringify(await encryptBytes(rawDek, kek, context))
+
+    // Checked from the text the person is about to be shown, read back the
+    // way an unlock would read it.
+    const typed = parseRecoveryKey(recovery.text)
+    if (!typed) throw new Error('The new recovery key does not read back. Nothing was changed.')
+    try {
+      await assertOpens(wrappedJson, await deriveRecoveryKek(typed, salt), context, rawDek)
+    } finally {
+      typed.fill(0)
+    }
+
+    const done = replaceWrap(meta, 'recovery_wrapped_dek', wrappedJson, (now) => {
+      getDb().run(
+        `INSERT INTO settings (key, value, updated_at) VALUES (?, '1', ?)
+         ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+        RECOVERY_PENDING_KEY,
+        now
+      )
+    })
+    return done ? { ok: true, recoveryKey: recovery.text } : { ok: false, reason: 'changed_meanwhile' }
+  } finally {
+    rawDek.fill(0)
+    recovery.bytes.fill(0)
+  }
 }
 
 /** Forgets the key and the session. Safe to call when already locked. */

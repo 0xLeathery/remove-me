@@ -20,8 +20,9 @@
  * - Seal and open only through the handle a guard returns. The row ID must
  *   exist before sealing (use `crypto.randomUUID()`), because the sealed
  *   value is bound to `table:rowId:keyVersion`.
- * - Nothing here ever logs or returns a secret except `setUpVault`, which
- *   returns the recovery key exactly once.
+ * - Nothing here ever logs or returns a secret except `setUpVault` and
+ *   `replaceRecoveryKey`, each of which returns a new recovery key exactly
+ *   once.
  * - These guards are the gate. The browser adds a second layer on top (see
  *   `src/components/vault/vault-watch.tsx`): it moves a page that is no
  *   longer unlocked to the unlock screen, and drops what the tab remembers.
@@ -47,13 +48,15 @@ export {
   VaultExistsError,
   VaultLockedError,
   WeakPassphraseError,
+  changePassphrase,
   confirmRecoveryKey,
   lockVault,
   passphraseProblem,
   recoveryKeyPending,
+  replaceRecoveryKey,
   vaultExists,
 } from './core'
-export type { PassphraseProblem, SealedTable, VaultStatus } from './core'
+export type { PassphraseProblem, RekeyFailure, SealedTable, VaultStatus } from './core'
 
 export const SESSION_COOKIE = 'rm_session'
 
