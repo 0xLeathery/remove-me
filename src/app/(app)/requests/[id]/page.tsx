@@ -30,6 +30,7 @@ import { DiscardDraft } from './discard-draft'
 import { LetterEditor } from './letter-editor'
 import { OverdueBadge } from './overdue-badge'
 import { RecipientNotice } from './recipient-notice'
+import { RegulatorOffer } from './regulator-offer'
 import { ReplyForm } from './reply-form'
 import { SentLetter } from './sent-letter'
 import { Timeline } from './timeline'
@@ -331,21 +332,33 @@ export default async function RequestPage({ params }: { params: Promise<{ id: st
   const broker = getBroker(request.brokerSlug)
   const complaintDays = rules?.complaint_response_days
   const nextBlock = rules && complaintDays && (
-    <ComplaintOffer
-      // A reason typed for a complaint belongs to the request as it stood then.
-      key={events.length}
-      id={request.id}
-      brokerName={name}
-      standing={standing}
-      hasDraft={Boolean(request.letter.complaint) && request.complaintSentAt === null}
-      needsReason={complaintNeedsReason(standing.events)}
-      hasAddress={complaintRecipient(request, broker) !== null}
-      policyUrl={broker && isVerified(broker) ? broker.verification.source_url : null}
-      regulator={rules.regulator}
-      responseDays={complaintDays}
-      reasonMaxLength={REASON_MAX_LENGTH}
-      serverToday={today}
-    />
+    <>
+      <ComplaintOffer
+        // A reason typed for a complaint belongs to the request as it stood then.
+        key={events.length}
+        id={request.id}
+        brokerName={name}
+        standing={standing}
+        hasDraft={Boolean(request.letter.complaint) && request.complaintSentAt === null}
+        needsReason={complaintNeedsReason(standing.events)}
+        hasAddress={complaintRecipient(request, broker) !== null}
+        policyUrl={broker && isVerified(broker) ? broker.verification.source_url : null}
+        regulator={rules.regulator}
+        responseDays={complaintDays}
+        reasonMaxLength={REASON_MAX_LENGTH}
+        serverToday={today}
+      />
+      {rules.regulator_complaint && (
+        <RegulatorOffer
+          id={request.id}
+          brokerName={name}
+          standing={standing}
+          regulator={rules.regulator_complaint.short_name}
+          regulatorName={rules.regulator}
+          serverToday={today}
+        />
+      )}
+    </>
   )
 
   return (

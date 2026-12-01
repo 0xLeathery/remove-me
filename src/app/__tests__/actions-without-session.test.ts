@@ -31,7 +31,7 @@ import { FULL_PROFILE, PERSONA, vault } from '@/lib/db/repositories/__tests__/he
 import { createProfile } from '@/lib/db/repositories/profiles'
 import { changeRequest, getRequest } from '@/lib/db/repositories/requests'
 import { listBrokers } from '@/lib/registry'
-import { prepareComplaint } from '@/lib/requests/complaint'
+import { markComplaintSent, prepareComplaint } from '@/lib/requests/complaint'
 import { markSent, prepareRequest } from '@/lib/requests/prepare'
 import { SESSION_COOKIE } from '@/lib/vault'
 import { createVault, lockVault, vaultStatus } from '@/lib/vault/core'
@@ -45,6 +45,8 @@ let formRequestId: string
 let sentRequestId: string
 /** Another overdue request, with a complaint prepared and not yet sent. */
 let complaintRequestId: string
+/** A request whose complaint was sent 35 days ago: the regulator's complaint can be prepared. */
+let lodgeableRequestId: string
 
 const name = { firstName: 'Changed', middleName: '', lastName: 'Name' }
 const address = { ...PERSONA.address, line2: '', line1: '1 Changed Street' }
@@ -104,6 +106,10 @@ const ACTIONS: Record<string, () => Promise<unknown>> = {
       form({ id: complaintRequestId, subject: 'Changed', body: 'Changed', sentDate: todayIso(), today: todayIso() })
     ),
   'requests/discardComplaintAction': () => requestActions.discardComplaintAction({}, form({ id: complaintRequestId })),
+  'requests/saveOutcomeAction': () =>
+    requestActions.saveOutcomeAction({}, form({ id: lodgeableRequestId, outcome: 'Changed', today: todayIso() })),
+  'requests/markLodgedAction': () =>
+    requestActions.markLodgedAction({}, form({ id: lodgeableRequestId, date: todayIso(), today: todayIso() })),
   // The draft's address is changed in `beforeEach`, so a call let through would rewrite it.
   'requests/updateRecipientAction': () => requestActions.updateRecipientAction({}, form({ id: requestId })),
   'settings/deleteEverythingAction': () =>
@@ -154,6 +160,11 @@ beforeEach(async () => {
   await markSent(vault, complaintRequestId, { sentDate: addDays(todayIso(), -45) }, clock)
   const complaint = await prepareComplaint(vault, complaintRequestId, {}, clock)
   if (!complaint.ok) throw new Error(complaint.reason)
+  lodgeableRequestId = await prepare('contactout-au', 'email')
+  await markSent(vault, lodgeableRequestId, { sentDate: addDays(todayIso(), -90) }, clock)
+  await prepareComplaint(vault, lodgeableRequestId, {}, clock)
+  const complained = await markComplaintSent(vault, lodgeableRequestId, { sentDate: addDays(todayIso(), -35) }, clock)
+  if (!complained.ok) throw new Error(complained.reason)
   revalidated.length = 0
 })
 

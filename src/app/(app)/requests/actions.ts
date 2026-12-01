@@ -17,6 +17,7 @@ import {
 import { DEVICE_DATE_MESSAGE } from '@/lib/requests/messages'
 import { markSent, type Clock, type MarkSentFailure } from '@/lib/requests/prepare'
 import { updateRecipient, type UpdateRecipientResult } from '@/lib/requests/recipient'
+import { OUTCOME_MAX_LENGTH, markLodged, saveOutcome, type LodgedFailure } from '@/lib/requests/regulator'
 import {
   NOTE_MAX_LENGTH,
   correctSentDate,
@@ -133,10 +134,22 @@ const COMPLAINT_SENT_MESSAGES: Record<ComplaintSentFailure, string> = {
   empty_body: 'The complaint is empty.',
 }
 
+const NOT_READY =
+  'The complaint for the regulator can be prepared only once your complaint to the organisation has been sent and its reply is overdue or was a refusal.'
+
+const LODGED_MESSAGES: Record<LodgedFailure, string> = {
+  not_found: 'That request no longer exists.',
+  not_ready: `${NOT_READY} ${STALE_PAGE}`,
+  invalid_date: 'Enter the date you lodged it.',
+  future_date: 'The date cannot be in the future.',
+  before_complaint: 'The date cannot be before you sent your complaint to the organisation.',
+}
+
 /** The pages that show where a request stands. */
 function revalidateRequest(id: string): void {
   revalidatePath(`/requests/${id}`)
   revalidatePath(`/requests/${id}/complaint`)
+  revalidatePath(`/requests/${id}/regulator`)
   revalidatePath('/requests')
   revalidatePath('/dashboard')
 }
@@ -407,6 +420,60 @@ export async function discardComplaintAction(_previous: LetterState, formData: F
   if (!id.success || !(await discardComplaint(guard.vault, id.data))) {
     return { error: 'Only a complaint that has not been sent can be discarded, and this is not one.' }
   }
+
+  revalidateRequest(id.data)
+  redirect(`/requests/${id.data}`)
+}
+
+/**
+ * Saves the outcome the person wants, in their own words, for the
+ * regulator's complaint form. Emptied, it goes back to the default wording.
+ *
+ * Form fields: `id`, `outcome`, and `today`, the browser's own date.
+ */
+export async function saveOutcomeAction(_previous: LetterState, formData: FormData): Promise<LetterState> {
+  const guard = await requireUnlockedForAction()
+  if (!guard.ok) return { error: guard.error }
+
+  const id = idSchema.safeParse(formData.get('id'))
+  if (!id.success) return { error: LODGED_MESSAGES.not_found }
+
+  const clock = readClock(formData)
+  if (!clock) return { error: DEVICE_DATE_MESSAGE }
+
+  const result = await saveOutcome(guard.vault, id.data, text(formData.get('outcome')), clock)
+  if (!result.ok) {
+    return {
+      error:
+        result.reason === 'too_long'
+          ? `Keep the outcome to ${OUTCOME_MAX_LENGTH.toLocaleString('en-AU')} characters.`
+          : LODGED_MESSAGES[result.reason],
+    }
+  }
+
+  revalidatePath(`/requests/${id.data}/regulator`)
+  return { saved: true }
+}
+
+/**
+ * "I've lodged it": records the day the person lodged their complaint
+ * with the regulator themselves, and shows the request, now escalated.
+ * The app lodges nothing.
+ *
+ * Form fields: `id`, `date`, and `today`, the browser's own date.
+ */
+export async function markLodgedAction(_previous: LetterState, formData: FormData): Promise<LetterState> {
+  const guard = await requireUnlockedForAction()
+  if (!guard.ok) return { error: guard.error }
+
+  const id = idSchema.safeParse(formData.get('id'))
+  if (!id.success) return { error: LODGED_MESSAGES.not_found }
+
+  const clock = readClock(formData)
+  if (!clock) return { error: DEVICE_DATE_MESSAGE }
+
+  const result = await markLodged(guard.vault, id.data, { date: text(formData.get('date')) }, clock)
+  if (!result.ok) return { error: LODGED_MESSAGES[result.reason] }
 
   revalidateRequest(id.data)
   redirect(`/requests/${id.data}`)

@@ -21,12 +21,14 @@ import {
   discardComplaintAction,
   discardDraftAction,
   markComplaintSentAction,
+  markLodgedAction,
   markSentAction,
   markSubmittedAction,
   prepareComplaintAction,
   recordReplyAction,
   saveComplaintAction,
   saveDraftAction,
+  saveOutcomeAction,
   updateRecipientAction,
 } from '../actions'
 
@@ -432,6 +434,64 @@ describe('the complaint to the organisation', () => {
     await redirectOf(prepareComplaintAction({}, about()))
     expect(await redirectOf(discardComplaintAction({}, about()))).toBe(`REDIRECT:/requests/${letterId}`)
     expect(await complaint()).toBeUndefined()
+    expect((await getRequest(vault, letterId))?.status).toBe('sent')
+  })
+})
+
+describe('the complaint to the regulator', () => {
+  /** Request sent 80 days ago; complaint sent 31 days ago, so its answer is one day late. */
+  const SENT = addDays(TODAY, -80)
+  const COMPLAINED = addDays(TODAY, -31)
+  const about = (fields: Record<string, string> = {}) => form({ id: letterId, today: TODAY, date: TODAY, ...fields })
+
+  async function complain(sentDate: string): Promise<void> {
+    await redirectOf(markSentAction({}, wording({ sentDate: SENT })))
+    await redirectOf(prepareComplaintAction({}, form({ id: letterId, today: TODAY })))
+    await redirectOf(
+      markComplaintSentAction({}, form({ id: letterId, subject: 'S', body: 'B', today: TODAY, sentDate }))
+    )
+    revalidated.length = 0
+  }
+
+  it('is recorded as lodged once the complaint is overdue: the request is then escalated', async () => {
+    await complain(COMPLAINED)
+    expect(await redirectOf(markLodgedAction({}, about()))).toBe(`REDIRECT:/requests/${letterId}`)
+    expect((await getRequest(vault, letterId))?.status).toBe('escalated')
+    expect((await listRequestEvents(vault, letterId)).at(-1)).toMatchObject({ type: 'escalated', occurredAt: TODAY })
+    expect(revalidated).toEqual(expect.arrayContaining(['/dashboard', `/requests/${letterId}`]))
+  })
+
+  it('is refused before the complaint is overdue', async () => {
+    await complain(addDays(TODAY, -30))
+    expect((await markLodgedAction({}, about())).error).toMatch(/only once your complaint to the organisation has been sent/i)
+    expect((await saveOutcomeAction({}, about({ outcome: 'Mine.' }))).error).toMatch(/only once your complaint/i)
+    const request = await getRequest(vault, letterId)
+    expect(request?.status).toBe('sent')
+    expect(request?.letter).not.toHaveProperty('regulatorOutcome')
+  })
+
+  it('is ready at once when the organisation refuses the complaint', async () => {
+    await complain(addDays(TODAY, -5))
+    await recordReplyAction({}, form({ id: letterId, kind: 'refused', date: TODAY, today: TODAY }))
+    expect(await redirectOf(markLodgedAction({}, about()))).toBe(`REDIRECT:/requests/${letterId}`)
+    expect((await getRequest(vault, letterId))?.status).toBe('escalated')
+  })
+
+  it('keeps the outcome the person wants, within a limit', async () => {
+    await complain(COMPLAINED)
+    expect(await saveOutcomeAction({}, about({ outcome: 'An apology, in writing.' }))).toEqual({ saved: true })
+    expect((await getRequest(vault, letterId))?.letter.regulatorOutcome).toBe('An apology, in writing.')
+    expect((await saveOutcomeAction({}, about({ outcome: 'x'.repeat(2001) }))).error).toMatch(/2,000 characters/)
+    expect(revalidated).toContain(`/requests/${letterId}/regulator`)
+  })
+
+  it('refuses a date that cannot be right, a request that is not there and a device date that is off', async () => {
+    await complain(COMPLAINED)
+    expect((await markLodgedAction({}, about({ date: addDays(TODAY, 3) }))).error).toMatch(/future/i)
+    expect((await markLodgedAction({}, about({ date: addDays(COMPLAINED, -1) }))).error).toMatch(/before you sent your complaint/i)
+    expect((await markLodgedAction({}, about({ date: '' }))).error).toMatch(/enter the date/i)
+    expect((await markLodgedAction({}, about({ id: 'missing' }))).error).toMatch(/no longer exists/i)
+    expect((await markLodgedAction({}, about({ today: '' }))).error).toMatch(/date on this device/i)
     expect((await getRequest(vault, letterId))?.status).toBe('sent')
   })
 })
