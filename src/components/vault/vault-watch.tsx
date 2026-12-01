@@ -31,9 +31,10 @@ const HIDDEN_ATTRIBUTE = 'data-vault-hidden'
 type Answer =
   /**
    * The server confirms the session, with the time left before the idle
-   * lock and the mark of whose profile the session works on now.
+   * lock and the mark of whose profile the session works on now (`null`
+   * when the answer carries none: then there is nothing to compare).
    */
-  | { kind: 'unlocked'; leftMs: number; person: string }
+  | { kind: 'unlocked'; leftMs: number; person: string | null }
   /** The server says the vault is not unlocked for this browser. */
   | { kind: 'locked' }
   /** No usable answer: the request failed, timed out, or came back as something else. */
@@ -52,12 +53,12 @@ async function askStatus(): Promise<Answer> {
     })
     if (!response.ok) return { kind: 'none' }
     const answer = (await response.json()) as { state?: unknown; idleRemainingMs?: unknown; person?: unknown }
-    if (
-      answer.state === 'unlocked' &&
-      typeof answer.idleRemainingMs === 'number' &&
-      typeof answer.person === 'string'
-    ) {
-      return { kind: 'unlocked', leftMs: answer.idleRemainingMs, person: answer.person }
+    if (answer.state === 'unlocked' && typeof answer.idleRemainingMs === 'number') {
+      return {
+        kind: 'unlocked',
+        leftMs: answer.idleRemainingMs,
+        person: typeof answer.person === 'string' ? answer.person : null,
+      }
     }
     if (answer.state === 'locked') return { kind: 'locked' }
     return { kind: 'none' }
@@ -181,7 +182,9 @@ export function VaultWatch({
       }
 
       // Not while this tab's own switch is on its way: its new page is coming.
-      if (answer.person !== shownPerson.current && !isPersonSwitching()) return readAgain()
+      if (answer.person !== null && answer.person !== shownPerson.current && !isPersonSwitching()) {
+        return readAgain()
+      }
 
       unanswered = 0
       setUnreachable(false)
