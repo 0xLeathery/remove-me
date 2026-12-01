@@ -1,6 +1,18 @@
 # registry/rules/au.yaml
 # response_days: OAIC guidance (APP Guidelines, chapter 7) is that a
 # "reasonable period" under APP 7.7 is generally no more than 30 days.
+#
+# complaint_response_days: the OAIC says to complain to the organisation
+# first, in writing, and to give it at least 30 days (complaint_source_url).
+#
+# regulator_complaint: if the organisation does not respond within 30 days,
+# or the response does not resolve the complaint, a complaint can be lodged
+# with the OAIC in writing, through its online form (form_url). The two
+# source pages were read on read_on. The app lodges nothing: it lays out
+# what the form asks for, for the person to paste in.
+#
+# one_off_actions: things a person can do once, outside any request. Each
+# says where it was read and when, like a broker's contact details.
 regime: AU
 request_kinds: [stop_marketing, source, access, correction]
 response_days: 30
@@ -13,3 +25,26 @@ wording_verified: true
 wording_checked_on: 2026-12-01
 wording_source: https://www.oaic.gov.au/privacy/australian-privacy-principles/read-the-australian-privacy-principles
 notice: This is not legal advice.
+complaint_template: au-complaint
+complaint_response_days: 30
+complaint_source_url: https://www.oaic.gov.au/privacy/privacy-complaints/complain-to-an-organisation-or-agency
+regulator_complaint:
+  short_name: OAIC
+  template: au-oaic-complaint
+  form_url: https://webform.oaic.gov.au/prod?entitytype=Complaint&layoutcode=ComplaintWF
+  source_urls:
+    - https://www.oaic.gov.au/privacy/privacy-complaints/complain-to-an-organisation-or-agency
+    - https://www.oaic.gov.au/privacy/privacy-complaints/lodge-a-privacy-complaint-with-us
+  read_on: 2026-12-01
+one_off_actions:
+  - id: do-not-call-register
+    title: Do Not Call Register
+    summary: >-
+      The Do Not Call Register is run by the ACMA. Registering an Australian
+      number that you use for private or domestic purposes is free, and you
+      do it once: a number stays registered until it is removed. It opts the
+      number out of most unsolicited telemarketing calls. Telemarketers have
+      30 days to recognise a registration.
+    link: https://www.donotcall.gov.au/consumers/register-your-numbers
+    source_url: https://www.donotcall.gov.au/about/about-the-do-not-call-register
+    read_on: 2026-12-01

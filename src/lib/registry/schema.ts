@@ -182,18 +182,85 @@ export function offeredChannels(entry: BrokerEntry): Channel[] {
   return isVerified(entry) ? entry.channels : []
 }
 
-export const rulePackSchema = z.strictObject({
-  regime: text,
-  request_kinds: z.array(requestKindSchema).min(1),
-  response_days: z.number().int().positive(),
-  regulator: text,
-  /** Letter template ID for each request kind that has one. */
-  templates: z.partialRecord(requestKindSchema, text),
-  /** False until the wording has been checked against the legislation. */
-  wording_verified: z.boolean(),
-  /** When the wording was checked, and the published text it was checked against. */
-  wording_checked_on: isoDate.optional(),
-  wording_source: httpsUrl.optional(),
-  notice: text,
+/**
+ * Something a person can do once, outside any request, that the regime
+ * offers (a national opt-out register, for example). Like a broker's
+ * contact details, it says where it was read and when.
+ */
+export const oneOffActionSchema = z.strictObject({
+  /** Names the action in what the app stores about it. Never shown. */
+  id: z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, 'Use lower-case words joined by hyphens'),
+  title: text,
+  /** What it is and what it does, in the words of the page it was read from. */
+  summary: text,
+  /** Where the person does it. The app only links there. */
+  link: httpsUrl,
+  /** The page the summary was read from, and the day. */
+  source_url: httpsUrl,
+  read_on: isoDate,
 })
+export type OneOffAction = z.infer<typeof oneOffActionSchema>
+
+/**
+ * How a complaint reaches the regulator. The app prepares text for the
+ * person to put into the regulator's own form; it lodges nothing.
+ */
+export const regulatorComplaintSchema = z.strictObject({
+  /** What the regulator is called for short, for example in a button. */
+  short_name: text,
+  /** The template that lays out what the regulator's form asks for. */
+  template: text,
+  /** The regulator's own online complaint form. */
+  form_url: httpsUrl,
+  /** The regulator's pages that say what a complaint needs and when one can be made, and the day they were read. */
+  source_urls: z.array(httpsUrl).min(1),
+  read_on: isoDate,
+})
+export type RegulatorComplaint = z.infer<typeof regulatorComplaintSchema>
+
+const COMPLAINT_FIELDS = ['complaint_template', 'complaint_response_days', 'complaint_source_url'] as const
+
+export const rulePackSchema = z
+  .strictObject({
+    regime: text,
+    request_kinds: z.array(requestKindSchema).min(1),
+    response_days: z.number().int().positive(),
+    regulator: text,
+    /** Letter template ID for each request kind that has one. */
+    templates: z.partialRecord(requestKindSchema, text),
+    /** False until the wording has been checked against the legislation. */
+    wording_verified: z.boolean(),
+    /** When the wording was checked, and the published text it was checked against. */
+    wording_checked_on: isoDate.optional(),
+    wording_source: httpsUrl.optional(),
+    notice: text,
+    /**
+     * A written complaint to the organisation, the step before the
+     * regulator: its template, how many days the organisation is given to
+     * answer it, and the regulator's page that gives that time. All three
+     * or none.
+     */
+    complaint_template: text.optional(),
+    complaint_response_days: z.number().int().positive().optional(),
+    complaint_source_url: httpsUrl.optional(),
+    regulator_complaint: regulatorComplaintSchema.optional(),
+    one_off_actions: z
+      .array(oneOffActionSchema)
+      .default([])
+      .refine((actions) => new Set(actions.map((action) => action.id)).size === actions.length, {
+        message: 'Each one-off action needs its own id',
+      }),
+  })
+  .superRefine((pack, context) => {
+    const given = COMPLAINT_FIELDS.filter((field) => pack[field] !== undefined)
+    if (given.length === 0 || given.length === COMPLAINT_FIELDS.length) return
+    for (const field of COMPLAINT_FIELDS) {
+      if (pack[field] !== undefined) continue
+      context.addIssue({
+        code: 'custom',
+        path: [field],
+        message: `Give ${COMPLAINT_FIELDS.join(', ')} together`,
+      })
+    }
+  })
 export type RulePack = z.infer<typeof rulePackSchema>

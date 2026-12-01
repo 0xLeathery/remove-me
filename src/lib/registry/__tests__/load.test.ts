@@ -201,7 +201,10 @@ describe('the registry shipped with the app', () => {
   })
 
   it('holds the Australian rule pack', () => {
-    expect(registry.rules).toEqual([
+    // What it says about complaints, the regulator's form and one-off
+    // actions is pinned in `schema.test.ts`.
+    expect(registry.rules).toHaveLength(1)
+    expect(registry.rules).toMatchObject([
       {
         regime: 'AU',
         request_kinds: ['stop_marketing', 'source', 'access', 'correction'],
