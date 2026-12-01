@@ -7,6 +7,13 @@ import { forbidden, guardRequest, newSecurityHeaders } from '@/lib/security/guar
  * Sec-Fetch-Site headers (see `request-guard.ts`), sets the security
  * headers on whatever is answered (see `headers.ts`), and never touches
  * the vault or the database.
+ *
+ * In production this is the second time the request is checked: the server
+ * runs the same guard before Next.js sees the request at all
+ * (`src/lib/security/front.ts`), because Next.js reads a request's body
+ * before it calls this function. `next dev` has no such front, so there
+ * this is the only check. It stays in both: it is what sets the security
+ * headers, with the nonce, on everything the app answers.
  */
 export function proxy(request: NextRequest) {
   const { policy, headers: responseHeaders } = newSecurityHeaders()

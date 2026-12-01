@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   EVIDENCE_DIR,
@@ -7,6 +7,7 @@ import {
   M3C_FIX_EVIDENCE_DIR,
   M3_EVIDENCE_DIR,
   M3_FIX_EVIDENCE_DIR,
+  M4_EVIDENCE_DIR,
   REPO_ROOT,
 } from './app'
 
@@ -24,9 +25,17 @@ export default function globalSetup() {
   mkdirSync(M3_FIX_EVIDENCE_DIR, { recursive: true })
   mkdirSync(M3C_EVIDENCE_DIR, { recursive: true })
   mkdirSync(M3C_FIX_EVIDENCE_DIR, { recursive: true })
+  mkdirSync(M4_EVIDENCE_DIR, { recursive: true })
 
   if (!existsSync(join(REPO_ROOT, '.next', 'standalone', 'server.js'))) {
     throw new Error('No production build found. Run `npm run e2e`, which builds first.')
+  }
+  // The build's entry point must be the project's own, with the guard in
+  // front of the framework, and not the one `next build` generates: every
+  // spec is then a check through the front.
+  const entry = readFileSync(join(REPO_ROOT, '.next', 'standalone', 'server.js'), 'utf8')
+  if (!entry.includes("require('./front/server/standalone.js')") || entry.includes('start-server')) {
+    throw new Error('The build still has the server.js that `next build` generates. Run `npm run e2e`, which builds first.')
   }
 
   // The built registry must be the shipped one, file for file. The specs

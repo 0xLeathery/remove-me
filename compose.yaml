@@ -4,6 +4,10 @@
 #
 # The vault (one SQLite file) lives in the named volume. Deleting the volume
 # deletes the vault.
+#
+# The app answers only requests whose Host is localhost, 127.0.0.1 or [::1].
+# To reach it by another name (a reverse proxy, another machine), list that
+# name in REMOVE_ME_ALLOWED_HOSTS under `environment` below.
 services:
   remove-me:
     build: .

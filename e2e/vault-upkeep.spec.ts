@@ -358,7 +358,7 @@ test.describe('A-R6: restore outside the proxy', () => {
     const crossSite = { origin: 'https://evil.example', 'sec-fetch-site': 'cross-site' }
     const lines: string[] = [
       'Memory of the server process in MB, read inside it (process.memoryUsage()). "collected" means after the inspector made it collect its garbage twice.',
-      'Each post: 50 MB of zeros with a declared length, Origin https://evil.example, Sec-Fetch-Site: cross-site. The client goes on sending after the 403, as a browser does.',
+      'Each post: 50 MB of zeros with a declared length, Origin https://evil.example, Sec-Fetch-Site: cross-site. The client goes on sending after the 403 for as long as the connection takes it.',
       '',
     ]
     const measured: Record<string, { before: Memory; after: Memory; collected: Memory; posts: Posted[] }> = {}
@@ -382,7 +382,7 @@ test.describe('A-R6: restore outside the proxy', () => {
         }
         expect(readdirSync(app.dataDir), path).toEqual([])
         lines.push(
-          `${path}${path === '/unlock' ? ' (an ordinary route, under the proxy)' : ' (outside the proxy)'}:`,
+          `${path}${path === '/unlock' ? ' (an ordinary route, under the proxy; refused in front of the framework since M4)' : ' (outside the proxy; refused in front of the framework since M4)'}:`,
           `  six posts answered ${posts.map((posted) => posted.status).join(', ')}; megabytes sent when each answer came: ${posts.map((posted) => posted.sentAtAnswer.toFixed(1)).join(', ')}; sent in the end: ${posts.map((posted) => posted.sent.toFixed(0)).join(', ')}`,
           `  before (collected):      rss ${before.rss}, heapUsed ${before.heapUsed}, external ${before.external}, arrayBuffers ${before.arrayBuffers}`,
           `  after six posts:         rss ${after.rss}, heapUsed ${after.heapUsed}, external ${after.external}, arrayBuffers ${after.arrayBuffers}`,
@@ -406,19 +406,17 @@ test.describe('A-R6: restore outside the proxy', () => {
     expect(held(restore)).toBeLessThan(5)
     expect((restore.after.rss - restore.before.rss) / 6).toBeLessThan(8)
 
-    // Next.js says so itself when it has copied a body for the proxy and cut it
-    // off at its limit. It says it for the ordinary route and never for the
-    // restore route: that route's body does not pass the proxy.
+    // An ordinary route, since M4: the guard in front of the framework
+    // answers before Next.js sees the request, so no body is read, none is
+    // copied for the proxy (Next.js says "Request body exceeded" in the log
+    // when it has cut such a copy off; it said it six times here before
+    // M4), and the process does not grow. Before M4 its RSS rose by about
+    // 20 MB a post (`e2e/front.spec.ts` measures it from outside, A-R1).
     const log = readFileSync(app.logPath, 'utf8')
-    expect(log).toContain('Request body exceeded 10MB for /unlock')
-    expect(log).not.toContain('for /setup/restore')
-
-    // An ordinary route: once its garbage is collected the server holds no
-    // more than the one copy of 10 MB Next.js keeps for a request. Its RSS
-    // is recorded in the log, not held to a number here: the server reads
-    // a refused body off the socket to throw it away, and the memory that
-    // passes through is not all given back to the operating system.
-    expect(held(ordinary)).toBeLessThan(15)
+    expect(log).not.toContain('Request body exceeded')
+    expect(held(ordinary)).toBeLessThan(5)
+    expect(ordinary.after.rss - ordinary.before.rss).toBeLessThan(8)
+    for (const posted of [...restore.posts, ...ordinary.posts]) expect(posted.sent).toBeLessThan(10)
   })
 
   test('the backup download arrives whole and as it is, in chunks (the length the route names does not survive Next.js); then everything is deleted', async () => {

@@ -2,7 +2,9 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   // A self-contained server in .next/standalone: what the Docker image and
-  // `npm start` run (see scripts/start.mjs).
+  // `npm start` run (see scripts/start.mjs). `npm run build` replaces the
+  // `server.js` Next.js generates there with the project's own, which runs
+  // Next.js behind a guard (scripts/prepare-standalone.mjs).
   output: "standalone",
   // The broker registry is read from disk at run time, so the build must
   // carry the files along (see src/lib/registry/load.ts).
@@ -33,7 +35,10 @@ const nextConfig: NextConfig = {
   // the proxy (see `config.matcher` in src/proxy.ts) and is read as a
   // stream, so nothing needs more than the default. Measured for M3c: a
   // lower limit changes little, because the server still reads a refused
-  // body off the socket to throw it away (.planning/STATE.md).
+  // body off the socket to throw it away (.planning/STATE.md). Since M4 the
+  // production server refuses such a request before Next.js sees it, and
+  // lets no body over 1 MB through to any address but the restore one
+  // (src/lib/security/front.ts), so this copy is never more than that.
   experimental: {
     agentUpgrade: false,
   },

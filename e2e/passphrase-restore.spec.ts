@@ -603,10 +603,14 @@ test('B-R3: download backup → delete everything → restore on /setup → unlo
   )
 
   // The size is counted as the bytes arrive, whatever the upload says about itself.
+  // Since M4 it is the guard in front of the framework that stops it, at the
+  // same byte and with the same answer; the route then sees the upload end
+  // and removes its working file within the half second the connection is
+  // kept so that the answer arrives.
   const unsized = await postRestoreUnsized(60)
   expect(unsized.status).toBe(413)
   expect(unsized.body).toContain('larger than 50 MB')
-  expect(readdirSync(app.dataDir)).toEqual([])
+  await expect.poll(() => readdirSync(app.dataDir), { timeout: 5000 }).toEqual([])
 
   // The backup.
   await restoreFile(backupPath)

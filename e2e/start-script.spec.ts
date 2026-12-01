@@ -5,10 +5,12 @@
  * the vault.
  */
 import { spawn } from 'node:child_process'
-import { existsSync, readdirSync, writeFileSync } from 'node:fs'
+import { request } from 'node:http'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
-import { HOST, PORT, REPO_ROOT, VERIFIED_BROKERS, evidence, startApp, type AppServer } from './support/app'
+import { HOST, PORT, REPO_ROOT, VERIFIED_BROKERS, evidence, m4Evidence, startApp, type AppServer } from './support/app'
 import { completeOnboarding, setUpVault } from './support/flows'
 
 let app: AppServer
@@ -90,6 +92,71 @@ test('the standalone server run by hand refuses to start when the vault would si
       '$ REMOVE_ME_DATA_DIR=.next/standalone/data/vault node .next/standalone/server.js',
       `exit code ${configured.code}`,
       configured.output.trim(),
+      '',
+    ].join('\n')
+  )
+})
+
+test('M4: the build\'s server.js is the project\'s own; run by hand with nothing said about where to listen, it listens on 127.0.0.1 only, behind its guard', async () => {
+  const standalone = join(REPO_ROOT, '.next', 'standalone')
+  const entry = readFileSync(join(standalone, 'server.js'), 'utf8')
+  // Nothing in the build starts Next.js by itself: its generated server.js is gone.
+  expect(entry).toContain("require('./front/server/standalone.js')")
+  expect(entry).toContain('nodeProblem(process.versions.node)')
+  expect(entry).not.toContain('start-server')
+  for (const file of ['lib/node-floor.js', 'lib/security/front.js', 'lib/security/guard.js', 'lib/security/request-guard.js', 'lib/security/headers.js', 'lib/security/limits.js', 'server/standalone.js', 'next-config.json']) {
+    expect(existsSync(join(standalone, 'front', file)), file).toBe(true)
+  }
+
+  const dataDir = mkdtempSync(join(tmpdir(), 'remove-me-e2e-by-hand-'))
+  const clean: NodeJS.ProcessEnv = { ...process.env }
+  for (const name of Object.keys(clean)) {
+    if (name.startsWith('REMOVE_ME_') || name === 'HOSTNAME') delete clean[name]
+  }
+  const port = PORT + 1
+  const child = spawn(process.execPath, [join(standalone, 'server.js')], {
+    cwd: REPO_ROOT,
+    env: { ...clean, PORT: String(port), REMOVE_ME_DATA_DIR: dataDir },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  let output = ''
+  child.stdout.on('data', (chunk) => (output += chunk))
+  child.stderr.on('data', (chunk) => (output += chunk))
+  try {
+    await expect.poll(() => output, { timeout: 20_000 }).toContain(`remove-me: ready on http://127.0.0.1:${port} (listening on 127.0.0.1)`)
+    const ask = async (path: string) => {
+      const response = await fetch(`http://127.0.0.1:${port}${path}`, { redirect: 'manual' })
+      await response.arrayBuffer()
+      return response
+    }
+    expect((await ask('/healthz')).status).toBe(200)
+    // `fetch` may not set a Host of its own choosing, so the foreign Host is sent by hand.
+    const foreign = await new Promise<number>((resolveStatus, reject) => {
+      const req = request({ host: '127.0.0.1', port, path: '/setup/', headers: { host: 'evil.example' } }, (res) => {
+        res.resume()
+        resolveStatus(res.statusCode ?? 0)
+      })
+      req.on('error', reject)
+      req.end()
+    })
+    expect(foreign).toBe(403)
+    expect((await ask('/setup/')).status).toBe(308)
+  } finally {
+    const exited = new Promise((resolveExit) => child.once('exit', resolveExit))
+    child.kill('SIGTERM')
+    const force = setTimeout(() => child.kill('SIGKILL'), 8000)
+    await exited
+    clearTimeout(force)
+    rmSync(dataDir, { recursive: true, force: true })
+  }
+  // It stops when asked to, as a container needs it to (exit code 143 is "ended by SIGTERM").
+  expect(child.exitCode).toBe(143)
+  writeFileSync(
+    m4Evidence('A-R3-standalone-server-by-hand.log'),
+    [
+      '$ PORT=3918 REMOVE_ME_DATA_DIR=<a temporary folder> node .next/standalone/server.js   (no HOSTNAME)',
+      output.trim(),
+      'GET /healthz: 200. GET /setup/ with Host evil.example: 403. GET /setup/: 308. SIGTERM: exit code 143.',
       '',
     ].join('\n')
   )

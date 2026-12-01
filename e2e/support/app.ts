@@ -8,7 +8,10 @@
  *
  * The server is the production build as shipped (the standalone server, the
  * same one `npm start` and the Docker image run) bound to 127.0.0.1 on a
- * spare port. Only the fake persona below may be typed into it.
+ * spare port. It is started by the start script, so every request of every
+ * spec passes the guard in front of the framework (`src/lib/security/front.ts`,
+ * since M4) before it reaches the app. Only the fake persona below may be
+ * typed into it.
  */
 import { spawn, type ChildProcess } from 'node:child_process'
 import { copyFileSync, cpSync, createWriteStream, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync } from 'node:fs'
@@ -28,6 +31,8 @@ export const M3_FIX_EVIDENCE_DIR = join(M3_EVIDENCE_DIR, 'fix')
 export const M3C_EVIDENCE_DIR = join(REPO_ROOT, '.evidence', 'm3c')
 /** Evidence for the M3c fix round (findings C1, I1 and I3). */
 export const M3C_FIX_EVIDENCE_DIR = join(M3C_EVIDENCE_DIR, 'fix')
+/** Evidence for milestone M4. Earlier milestones' specs keep writing to their own folders. */
+export const M4_EVIDENCE_DIR = join(REPO_ROOT, '.evidence', 'm4')
 export const PORT = Number(process.env.E2E_PORT ?? 3917)
 export const HOST = '127.0.0.1'
 export const BASE_URL = `http://${HOST}:${PORT}`
@@ -146,14 +151,16 @@ export const FIXTURE_FORMS = {
  * the server from it, as it does for `npm start`:
  *
  *   <root>/scripts/start.mjs            a copy of the project's start script
- *   <root>/.next/standalone/server.js   a copy of the built server
+ *   <root>/.next/standalone/server.js   a copy of the built server's entry point
  *   <root>/.next/standalone/registry/   a copy of the built registry, plus the test brokers
  *   <root>/.next/standalone/<the rest>  links to everything else in the build
  *
  * The start script finds the build beside itself (`../.next/standalone`),
  * and the built server reads `registry/` in the folder its `server.js` is
  * in. Both are copies, not links: Node would follow a link back into the
- * project and find the real build.
+ * project and find the real build. The entry point hands its own folder to
+ * the server it loads (`front/`, a link like the rest), so the guard in
+ * front of the framework runs here exactly as it does for `npm start`.
  *
  * @returns the stand-in folder, and the start script inside it
  */
@@ -227,6 +234,11 @@ export function m3cFixEvidence(name: string): string {
   return join(M3C_FIX_EVIDENCE_DIR, name)
 }
 
+/** Path for a screenshot or log of milestone M4, for example `m4Evidence('A-R2-foreign-host-refused.log')`. */
+export function m4Evidence(name: string): string {
+  return join(M4_EVIDENCE_DIR, name)
+}
+
 /** Path for a screenshot or log of the M2 fix round, for example `fixEvidence('I4-a.png')`. */
 export function fixEvidence(name: string): string {
   return join(FIX_EVIDENCE_DIR, name)
@@ -238,6 +250,8 @@ export interface AppServer {
   dataDir: string
   /** Path of the file collecting the server's output. */
   logPath: string
+  /** The process ID of the server running now (it changes with `restart`). */
+  pid(): number
   /** Stops the process and starts a new one on the same data directory. */
   restart(): Promise<void>
   /** Stops the process and deletes the data directory. */
@@ -356,6 +370,11 @@ export async function startApp(options: StartOptions): Promise<AppServer> {
     baseURL: BASE_URL,
     dataDir,
     logPath,
+    pid() {
+      const running: ChildProcess | null = child
+      if (!running?.pid) throw new Error('The server is not running')
+      return running.pid
+    },
     async restart() {
       await halt()
       await start()

@@ -100,6 +100,26 @@ jobs:
           echo "/healthz did not answer 200 (last status: $status)"
           docker compose logs
           exit 1
+      # The image's server.js is the project's own, with its guard in front
+      # of Next.js: a request with a foreign Host is refused (403) and one
+      # with a trailing slash is refused the same way, not redirected.
+      - name: Check that the guard in front of the framework is what answers
+        run: |
+          for path in /setup /setup/ //setup; do
+            status=$(curl --silent --output /dev/null --write-out '%{http_code}' --path-as-is --header 'Host: evil.example' "http://127.0.0.1:3000$path" || true)
+            if [ "$status" != "403" ]; then
+              echo "GET $path with a foreign Host answered $status, not 403"
+              docker compose logs
+              exit 1
+            fi
+          done
+          status=$(curl --silent --output /dev/null --write-out '%{http_code}' --path-as-is http://127.0.0.1:3000/setup/ || true)
+          if [ "$status" != "308" ]; then
+            echo "GET /setup/ from this machine answered $status, not 308"
+            docker compose logs
+            exit 1
+          fi
+          docker compose logs | grep --fixed-strings 'remove-me: ready on http://localhost:3000'
       - name: Check that the server does not run as root
         run: test "$(docker compose exec -T remove-me id -u)" != "0"
       - name: Stop the container
