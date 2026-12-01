@@ -128,3 +128,101 @@ export async function prepareRequest(page: Page, brokerName: string, choices: Pr
   await expect(page).toHaveURL(REQUEST_URL)
   return page.url()
 }
+
+/** A local calendar date `offset` days from today. */
+export function day(offset: number): Date {
+  const now = new Date()
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset)
+}
+
+/** `2026-12-01`, as a date box takes it. */
+export function iso(date: Date): string {
+  const pad = (value: number) => String(value).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+}
+
+/** `1 December 2026`, as the app writes a date. */
+export function long(date: Date): string {
+  return `${date.getDate()} ${date.toLocaleDateString('en-AU', { month: 'long' })} ${date.getFullYear()}`
+}
+
+export interface SentRequest {
+  /** The address of the request's page. */
+  url: string
+  id: string
+  ref: string
+}
+
+/**
+ * Prepares a request and records it as sent (or, for a web form, as
+ * submitted) `daysAgo` days ago. Nothing is sent to anyone: the test only
+ * says it was. To make a request overdue, give 31 or more.
+ *
+ * Ends on the dashboard.
+ */
+export async function sendRequest(
+  page: Page,
+  brokerName: string,
+  choices: PrepareChoices,
+  daysAgo: number
+): Promise<SentRequest> {
+  const url = await prepareRequest(page, brokerName, choices)
+  const ref = (await page.getByTestId('request-ref').innerText()).trim()
+  // A letter is "sent", a broker's web form is "submitted": the page has one date box or the other.
+  const date = page.getByLabel(/^Date (sent|submitted)$/)
+  await expect(date).toBeVisible()
+  const record = page.getByRole('button', { name: /^I’ve (sent|submitted) it$/ })
+  await expect(async () => {
+    await date.fill(iso(day(-daysAgo)), { timeout: 2000 })
+    await record.click({ timeout: 2000 })
+    await expect(page).toHaveURL(/\/dashboard$/, { timeout: 5000 })
+  }).toPass()
+  return { url, id: url.split('/').pop() ?? '', ref }
+}
+
+/**
+ * On a sent request's page: records what happened ("They acknowledged it",
+ * "They refused", ...) `daysAgo` days ago, with an optional note, and waits
+ * for it to appear at the end of the timeline.
+ */
+export async function recordReply(
+  page: Page,
+  what: string,
+  options: { daysAgo?: number; note?: string } = {}
+): Promise<void> {
+  const form = page.locator('form').filter({ has: page.getByText('Record what happened', { exact: true }) })
+  const events = page.getByTestId('timeline-event')
+  const before = await events.count()
+  await expect(form.getByRole('button', { name: 'Record it' })).toBeEnabled()
+  await form.getByRole('radio', { name: new RegExp(`^${what}`) }).check()
+  await form.getByLabel('Date it happened').fill(iso(day(-(options.daysAgo ?? 0))))
+  if (options.note !== undefined) await form.getByLabel('Note (optional)').fill(options.note)
+  await form.getByRole('button', { name: 'Record it' }).click()
+  await expect(events).toHaveCount(before + 1)
+}
+
+/**
+ * On the page of a request that is overdue or was refused: prepares the
+ * complaint to the organisation (with the person's reason, where the page
+ * asks for one) and waits for the complaint's page.
+ */
+export async function prepareComplaint(page: Page, brokerName: string, reason?: string): Promise<void> {
+  const button = page.getByRole('button', { name: `Prepare a complaint to ${brokerName}` })
+  await expect(button).toBeEnabled()
+  if (reason !== undefined) await page.getByLabel('Why their response does not resolve your request').fill(reason)
+  await button.click()
+  await expect(page).toHaveURL(/\/requests\/[0-9a-f-]{36}\/complaint$/)
+  await expect(page.getByRole('heading', { name: `Complaint to ${brokerName}`, exact: true })).toBeVisible()
+}
+
+/**
+ * On a complaint's page: records it as sent `daysAgo` days ago and waits
+ * for the request's page. Nothing is sent to anyone.
+ */
+export async function sendComplaint(page: Page, daysAgo: number): Promise<void> {
+  await expect(async () => {
+    await page.getByLabel('Date sent').fill(iso(day(-daysAgo)), { timeout: 2000 })
+    await page.getByRole('button', { name: 'I’ve sent the complaint' }).click({ timeout: 2000 })
+    await expect(page).toHaveURL(REQUEST_URL, { timeout: 5000 })
+  }).toPass()
+}
