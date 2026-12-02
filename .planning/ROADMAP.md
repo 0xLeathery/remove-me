@@ -5,8 +5,9 @@ Each milestone ends with something a real person can do. One milestone at a time
 - [x] **M0** Cut, baseline, honesty
 - [x] **M1** The proving slice
 - [x] **M2** Australia complete
-- [ ] **M3** Tracking, follow-ups, escalation
+- [x] **M3** Tracking, follow-ups, escalation
 - [ ] **M3b** Other countries
+- [x] **M3c** Household and upkeep
 - [ ] **M4** Ready for strangers
 - [ ] **M5** Opt-in extras
 
@@ -72,23 +73,39 @@ Scope changed on 2026-12-01: other regimes' letters and rule packs moved out to 
 - Registry: structured form fields, verified and unverified entries, `npm run registry:check` in CI, the 59 US seeds converted and hidden as unverified, and an Australian starter set in which every contact detail is read from the broker's own site.
 - **Done when:** a fake Australian persona gets from clone to a correct ready-to-send request for a verified Australian broker in under ten minutes, by each channel, and an invalid registry file fails CI.
 
-## M3: Tracking, follow-ups, guided forms
+## M3: Tracking, replies, complaints and escalation (done 2026-12-01; brief: `briefs/M3-tracking-escalation.md`, findings: `reviews/M3-findings.md`)
 
-- Dashboard: counts by state and a "needs your attention" list.
-- Timeline per request; log a reply by hand (acknowledged, asked for ID, completed, refused).
-- Follow-up letter; escalation pack driven by the rule pack (Australia: an OAIC complaint summary with dates).
-- Guided web-form mode from the registry's steps; re-check reminders; per-country one-off actions (Australia: Do Not Call Register); additional household profiles; change passphrase; encrypted backup restore.
-- **Done when:** with the clock moved past the due date, a sent request shows as overdue with a ready follow-up draft, and backup → delete everything → restore round-trips.
+Gaps: a letter hand-edited or sent from a second tab can differ from the record of what it disclosed; the letter editor and the reply form lose anything typed before the page's scripts load; the upload limit for restore lets a local page make the server hold a lot of memory; someone who got in with the recovery key cannot set a new passphrase.
+
+Scope changed on 2026-12-01: the guided web form was done in M2, and additional household profiles, re-check reminders and recording web forms' fields moved to M3c, to keep this wave reviewable.
+
+- Record replies by hand (acknowledged, asked for something, done, refused, closed); a timeline per request; what a request disclosed is kept as sent.
+- Overdue requests, and the complaint to the organisation that the OAIC requires before it will take a complaint.
+- The OAIC complaint: each thing its form asks for, filled from the timeline, for the person to paste in.
+- Dashboard with counts and a "needs your attention" list; a page of one-off actions (Australia: the Do Not Call Register).
+- Change passphrase, new recovery key, restore from a backup file; a batch of Minor findings from the M2 review.
+- **Done when:** a request sent more than 30 days ago shows as overdue with a complaint ready to send, and backup → delete everything → restore round-trips.
 
 ## M3b: Other countries
 
 - Rule packs and letters for GDPR/UK erasure and objection, CCPA deletion and opt-out, and a generic letter, each checked against the regulator's published text.
 - Verification of the US entries people actually need, promoted from unverified one at a time.
 
-## M4: Ready for strangers
+## M3c: Household and upkeep (done 2026-12-01; brief: `briefs/M3c-household-upkeep.md`, findings: `reviews/M3c-findings.md`)
 
-- README rewrite: quick start, what the tool can and cannot achieve, threat model. `SECURITY.md`. `CONTRIBUTING.md` on adding and verifying a broker. Scheduled link check on registry URLs. Issue template for "this broker changed its process". Licence.
-- **Done when:** someone other than the owner follows the README on a clean machine and sends a request without help.
+Gaps: a large upload the app refuses still costs the server memory on every address but the restore one (deferred to M4); removing a person needs only their first name, with no passphrase prompt; the stated minimum Node version (24.15) has not been run; Lusha's and ZoomInfo's form fields are not recorded.
+
+- Upkeep: the gaps the M3 review left (the record of what a letter disclosed always matching the letter, typing before a page is ready, setting a passphrase from the recovery key, restore without the large body limit).
+- Several people in one vault, each with their own details and requests; a household view of the dashboard.
+- A reminder to check a broker again after a request is finished (brokers re-acquire data).
+- Registry: which kinds of request each channel takes, and the fields of the verified entries' web forms, read from the companies' own forms.
+
+## M4: Ready for strangers (built, checked and CI green on 2026-12-02; brief: `briefs/M4-ready-for-strangers.md`, findings: `reviews/M4-findings.md`; the "done when" below is still open)
+
+- Hardening: a guard in front of the framework (body size, Host and Origin, path normalisation), the Node.js floor checked in CI, a passphrase prompt before a person is removed, and the Minor findings earlier reviews deferred here.
+- Registry upkeep: a scheduled link check that identifies itself honestly, and issue forms for "a broker changed its process" and "add a broker".
+- Documents: the README rewritten for a stranger (quick start, what the tool can and cannot achieve, a short threat model), `SECURITY.md` (the threat model in full), `CONTRIBUTING.md` (adding and verifying a broker).
+- **Done when:** someone other than the owner follows the README on a clean machine and sends a request without help. This needs a real person and stays open until one does.
 
 ## M5: Opt-in extras, chosen after real use
 

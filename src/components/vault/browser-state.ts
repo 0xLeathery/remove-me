@@ -5,7 +5,8 @@
  * the setup and unlock screens).
  *
  * Kept in memory only. Nothing here goes into storage, and the channel
- * between tabs carries one fixed word, never data.
+ * between tabs carries one of two fixed words, never data: not who the
+ * session works on, and not the mark of that choice.
  */
 
 let vaultContentShown = false
@@ -80,22 +81,55 @@ export function onVaultCheckRequested(listener: () => void): () => void {
   }
 }
 
+let switchingPerson = false
+
+/**
+ * Records that this tab has just asked the server to switch person (or
+ * that the answer has arrived). While the answer is on its way the server
+ * already works on the new person and this page still shows the old one:
+ * `VaultWatch` must wait for the new page, not read the old one again.
+ */
+export function notePersonSwitching(switching: boolean): void {
+  switchingPerson = switching
+}
+
+/** Whether this tab's own switch of person is still on its way (see `notePersonSwitching`). */
+export function isPersonSwitching(): boolean {
+  return switchingPerson
+}
+
 const CHANNEL = 'remove-me.vault'
 const CLOSED = 'closed'
+const PERSON = 'person'
+
+function announce(word: string): void {
+  if (typeof BroadcastChannel === 'undefined') return
+  const channel = new BroadcastChannel(CHANNEL)
+  channel.postMessage(word)
+  channel.close()
+}
 
 /**
  * Tells this browser's other tabs that the vault may have closed. They ask
  * the server again; the message itself is not trusted to mean anything.
  */
 export function announceVaultClosed(): void {
-  if (typeof BroadcastChannel === 'undefined') return
-  const channel = new BroadcastChannel(CHANNEL)
-  channel.postMessage(CLOSED)
-  channel.close()
+  announce(CLOSED)
 }
 
 /**
- * Calls `listener` when another tab announces that the vault may have closed.
+ * Tells this browser's other tabs that the session may now work on another
+ * person of the household. They ask the server again, and a tab that shows
+ * someone else reads itself afresh. The message says only that: who it is
+ * now is never sent between tabs.
+ */
+export function announcePersonChanged(): void {
+  announce(PERSON)
+}
+
+/**
+ * Calls `listener` when another tab announces that the vault may have
+ * closed, or that the session may work on another person now.
  *
  * @returns a function that stops listening
  */
@@ -103,7 +137,32 @@ export function onVaultClosedElsewhere(listener: () => void): () => void {
   if (typeof BroadcastChannel === 'undefined') return () => {}
   const channel = new BroadcastChannel(CHANNEL)
   channel.onmessage = (event) => {
-    if (event.data === CLOSED) listener()
+    if (event.data === CLOSED || event.data === PERSON) listener()
   }
   return () => channel.close()
+}
+
+/** Marks the whole page as hidden (see `globals.css`). */
+const HIDDEN_ATTRIBUTE = 'data-vault-hidden'
+
+/**
+ * Takes everything on the page off the screen, or puts it back. The whole
+ * page goes, not just the screen's own content: dialogs and toasts are
+ * rendered outside it, at the end of `<body>`. Only `VaultWatch`'s notice
+ * stays. Nothing is unmounted, so what has been typed is still there
+ * afterwards.
+ */
+export function hidePage(hidden: boolean): void {
+  document.documentElement.toggleAttribute(HIDDEN_ATTRIBUTE, hidden)
+}
+
+/**
+ * Hides the page and reads the whole document again from the server: what
+ * is on the screen is for a person the session no longer works on, and
+ * nothing typed here could be saved for them.
+ */
+export function readDocumentAgain(): void {
+  hidePage(true)
+  noteDocumentLeaving()
+  window.location.reload()
 }

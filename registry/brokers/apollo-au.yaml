@@ -9,13 +9,23 @@ channels:
   - type: email
     address: privacy@apollo.io
   - type: web_form
-    url: https://www.apollo.io/company/privacy-center
+    url: https://www.apollo.io/privacy-policy/remove
+    kinds: [stop_marketing]
+    form_note: The form asks for a work email address and has a CAPTCHA.
+    form_fields:
+      - { label: Work email, value: email, required: true }
+  - type: web_form
+    url: https://www.apollo.io/privacy-policy/information-claim
+    kinds: [access]
+    form_note: The form asks for a work email address and sends a verification code to it. It has a CAPTCHA.
+    form_fields:
+      - { label: Work email, value: email, required: true }
 honours: [stop_marketing, source, access, correction]
 limits:
   - The company's privacy policy describes no process specific to Australia. Whether the Privacy Act 1988 applies to it depends on whether it carries on business in Australia, so it may answer under its own policy instead.
-notes: The company holds business-contact profiles. Its privacy policy says privacy requests can be made through its Privacy Center (the form linked here) or by email to this address, and it links a separate removal page (https://www.apollo.io/privacy-policy/remove). The form's fields have not been recorded.
+notes: The company holds business-contact profiles. Its privacy policy says privacy requests can be made through its Privacy Center or by email to this address. The Privacy Center (https://www.apollo.io/company/privacy-center) links the two forms listed here, one to opt out and have the profile removed, one to ask for access. The Privacy Center page was read only in part and no form for a correction was seen on it, so a correction goes by email.
 verification:
   status: verified
   last_verified: 2026-12-01
   source_url: https://www.apollo.io/privacy-policy
-  method: Read in a browser from the company's own privacy policy (last updated 10 August 2026).
+  method: Read in a browser from the company's own privacy policy (last updated 10 August 2026). The forms' fields were read from the forms themselves the same day; nothing was submitted.

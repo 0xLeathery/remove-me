@@ -145,6 +145,70 @@ describe('checkRegistry', () => {
     }
   })
 
+  it('accepts the made-up brokers the tests use, kinds, note and all', () => {
+    cpSync(join(process.cwd(), 'test-fixtures', 'registry', 'brokers'), join(dir, 'brokers'), { recursive: true })
+    const result = checkRegistry(dir)
+    expect(result.problems).toEqual([])
+    expect(result.brokers).toBe(2)
+  })
+
+  it('reports a channel that takes a kind the entry does not honour', () => {
+    // The entry honours stop-marketing only; its one channel says it takes access as well.
+    write('a-broker.yaml', entry('a-broker', 'a.example.test').replace('    address: PO Box 1', '    address: PO Box 1\n    kinds: [stop_marketing, access]'))
+    const { problems, brokers } = checkRegistry(dir)
+    expect(brokers).toBe(0)
+    expect(problems).toHaveLength(1)
+    expect(problems[0].file).toBe(join(dir, 'brokers', 'a-broker.yaml'))
+    expect(problems[0].problem).toMatch(/channels\[0\]\.kinds/)
+    expect(problems[0].problem).toMatch(/`access`.*`honours` does not list/)
+  })
+
+  it('reports a kind the entry honours that no channel takes, and two web forms that could take the same kind', () => {
+    const forms = (first: string, second: string) =>
+      entry('a-broker', 'a.example.test')
+        .replace('honours: [stop_marketing]', 'honours: [stop_marketing, access]')
+        .replace(
+          '  - type: post\n    address: PO Box 1',
+          [
+            '  - type: web_form',
+            '    url: https://a.example.test/one',
+            first,
+            '  - type: web_form',
+            '    url: https://a.example.test/two',
+            second,
+          ]
+            .filter((line) => line.length > 0)
+            .join('\n')
+        )
+
+    // Each form takes one kind: sound.
+    write('a-broker.yaml', forms('    kinds: [stop_marketing]', '    kinds: [access]'))
+    expect(checkRegistry(dir).problems).toEqual([])
+
+    // Both take stop-marketing, and nothing takes access.
+    write('a-broker.yaml', forms('    kinds: [stop_marketing]', '    kinds: [stop_marketing]'))
+    const { problems } = checkRegistry(dir)
+    expect(problems).toHaveLength(1)
+    expect(problems[0].problem).toMatch(/honours `access`, and no channel takes it/)
+    expect(problems[0].problem).toMatch(/More than one web form could take `stop_marketing`/)
+
+    // Neither says: either could take either kind.
+    write('a-broker.yaml', forms('', ''))
+    expect(checkRegistry(dir).problems[0].problem).toMatch(/More than one web form could take/)
+  })
+
+  it('reports a note about a form that carries a link', () => {
+    write(
+      'a-broker.yaml',
+      entry('a-broker', 'a.example.test').replace(
+        '  - type: post\n    address: PO Box 1',
+        '  - type: web_form\n    url: https://a.example.test/form\n    form_note: See https://a.example.test/help first.'
+      )
+    )
+    expect(checkRegistry(dir).problems[0].problem).toMatch(/form_note/)
+    expect(checkRegistry(dir).problems[0].problem).toMatch(/plain text: no link/)
+  })
+
   it('reports a missing folder', () => {
     rmSync(join(dir, 'rules'), { recursive: true })
     expect(checkRegistry(dir).problems).toEqual([{ file: join(dir, 'rules'), problem: 'the folder is missing' }])
@@ -182,5 +246,21 @@ describe('scripts/registry-check.mjs', () => {
     expect(result.stderr).toContain(join(dir, 'brokers', 'us-unchecked.yaml'))
     expect(result.stderr).toContain('channels')
     expect(result.stderr).toMatch(/Registry check failed: 1 problem/)
+  })
+
+  it('fails on an unverified file with a phone number in its origin, or a web or email address in its name', () => {
+    const base = unverifiedEntry('us-unchecked', 'unchecked.example.test')
+    for (const [field, file] of [
+      ['verification.origin', base.replace('Never checked.', 'Never checked. Call 1-800-555-0100.')],
+      ['name', base.replace('name: Unchecked Broker', 'name: Unchecked Broker (www.unchecked.example.test)')],
+      ['name', base.replace('name: Unchecked Broker', 'name: Unchecked Broker <optout@unchecked.example.test>')],
+    ] as const) {
+      write('us-unchecked.yaml', file)
+      const result = run(dir)
+      expect(result.status, file).toBe(1)
+      expect(result.stderr, file).toContain(join(dir, 'brokers', 'us-unchecked.yaml'))
+      expect(result.stderr, file).toContain(field)
+      expect(result.stderr, file).toMatch(/Registry check failed: 1 problem/)
+    }
   })
 })

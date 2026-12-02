@@ -13,6 +13,7 @@ import { noteTyping } from '@/components/vault/activity'
 import { useUnsavedWarning } from '@/components/vault/unsaved-warning'
 import { entriesResolver } from '@/lib/profile/resolver'
 import type { SaveResult } from '@/lib/profile/types'
+import { PersonChangedReload, usePersonMark } from './person-mark'
 
 interface ProfileCardProps<Values extends FieldValues> {
   title: string
@@ -21,8 +22,12 @@ interface ProfileCardProps<Values extends FieldValues> {
   values: Values
   /** Checks the form in the browser. The server action checks again. */
   schema: z.ZodType<unknown, Values>
-  /** Stores the section. Field errors come back keyed relative to the section's value. */
-  save: (values: Values) => Promise<SaveResult>
+  /**
+   * Stores the section, for the person this page was rendered for: `mark`
+   * is the page's person mark, which the server action must be given.
+   * Field errors come back keyed relative to the section's value.
+   */
+  save: (values: Values, mark: string) => Promise<SaveResult>
   /** The key the section's value sits under in `values`, for example `addresses`. */
   section: Extract<keyof Values, string>
   /** The stored values, read-only. */
@@ -35,6 +40,11 @@ interface ProfileCardProps<Values extends FieldValues> {
  * One section of the profile: shown read-only with an Edit button, or as a
  * form with Save and Cancel. Saving goes through the section's server
  * action; the page then reads the stored values again.
+ *
+ * The card holds what was typed for the person the page showed when it was
+ * opened. Its save carries that page's person mark, so the server stores
+ * nothing once the session works on someone else; and the layout starts
+ * every page afresh on a switch, so an open card does not outlive one.
  *
  * Nothing is logged here: a failure shows a message, never the entries.
  */
@@ -53,6 +63,7 @@ export function ProfileCard<Values extends FieldValues>({
   const [isEditing, setIsEditing] = useState(false)
   const [isSaving, startTransition] = useTransition()
   const [problem, setProblem] = useState<string>()
+  const mark = usePersonMark()
 
   const form = useForm<Values>({
     resolver: entriesResolver(schema),
@@ -78,7 +89,7 @@ export function ProfileCard<Values extends FieldValues>({
     startTransition(async () => {
       let result: SaveResult
       try {
-        result = await save(form.getValues())
+        result = await save(form.getValues(), mark)
       } catch {
         // The entries are personal: say that it failed, and nothing more.
         result = { ok: false, error: 'Could not save. Check that the vault is unlocked and try again.' }
@@ -125,6 +136,7 @@ export function ProfileCard<Values extends FieldValues>({
               <p role="alert" aria-live="assertive" className="text-destructive text-sm empty:hidden">
                 {problem}
               </p>
+              <PersonChangedReload answers={[{ error: problem }]} />
               <div className="flex gap-2 border-t pt-4">
                 <Button type="submit" disabled={isSaving}>
                   {isSaving && <Loader2 className="animate-spin" aria-hidden="true" />}

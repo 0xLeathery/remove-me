@@ -3,8 +3,6 @@
 import { deleteDatabaseFiles } from '@/lib/db'
 import { profileExists } from '@/lib/db/repositories/profiles'
 import {
-  PASSPHRASE_MAX_LENGTH,
-  PASSPHRASE_MIN_LENGTH,
   VaultExistsError,
   WeakPassphraseError,
   confirmRecoveryKey,
@@ -14,19 +12,13 @@ import {
   recoveryKeyPending,
   requireUnlockedForAction,
   setUpVault,
-  type PassphraseProblem,
 } from '@/lib/vault'
+import { PASSPHRASE_PROBLEMS as PROBLEMS } from '@/lib/vault/passphrase-messages'
 
 export interface SetupState {
   error?: string
   /** Present once, in the response to the successful setup. Never stored. */
   recoveryKey?: string
-}
-
-const PROBLEMS: Record<PassphraseProblem, string> = {
-  blank: 'A passphrase cannot be only spaces.',
-  too_short: `Use at least ${PASSPHRASE_MIN_LENGTH} characters.`,
-  too_long: `Use at most ${PASSPHRASE_MAX_LENGTH} characters.`,
 }
 
 /**
@@ -61,8 +53,10 @@ export async function setupAction(_previous: SetupState, formData: FormData): Pr
 export type ConfirmState = { ok: true } | { ok: false; error: string }
 
 /**
- * Records that the user has saved the recovery key (the tick box on the
- * recovery-key screen, or "Keep this vault" after a reload).
+ * Records that the user has saved the recovery key: the tick box on the
+ * recovery-key screen (at setup, or after "Make a new recovery key" in
+ * Settings), "Keep this vault" after a reload, or "I did save it" on the
+ * warning the app shows until then.
  */
 export async function confirmRecoveryKeyAction(): Promise<ConfirmState> {
   const guard = await requireUnlockedForAction()

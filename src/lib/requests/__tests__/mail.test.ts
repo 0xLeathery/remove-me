@@ -63,6 +63,7 @@ describe('mailtoLink', () => {
   it('writes line breaks as CRLF and leaves nothing unescaped that could end a field', () => {
     expect(mailtoLink(TO, 'A & B = C?', 'One\nTwo\r\nThree # four')).toEqual({
       href: `mailto:${TO}?subject=A%20%26%20B%20%3D%20C%3F&body=One%0D%0ATwo%0D%0AThree%20%23%20four`,
+      carriesSubject: true,
       carriesBody: true,
     })
   })
@@ -91,10 +92,47 @@ describe('mailtoLink', () => {
     const link = mailtoLink(TO, SUBJECT, long)
     expect(link).toEqual({
       href: `mailto:${TO}?subject=${encodeURIComponent(SUBJECT)}`,
+      carriesSubject: true,
       carriesBody: false,
     })
     expect(link!.href).not.toMatch(/body=|Banksia|Zebediah|Quartermaine/)
     expect(link!.href.length).toBeLessThanOrEqual(MAILTO_MAX_LENGTH)
+  })
+
+  // The subject can be edited, up to 300 characters, and one character
+  // outside ASCII costs up to nine in a link.
+  it('carries the recipient only when even the link without the body is over the limit', () => {
+    const subject = '\u8acb\u6c42'.repeat(150)
+    expect(`mailto:${TO}?subject=${encodeURIComponent(subject)}`.length).toBeGreaterThan(MAILTO_MAX_LENGTH)
+
+    for (const body of ['', 'Short.', BODY]) {
+      const link = mailtoLink(TO, subject, body)
+      expect(link).toEqual({ href: `mailto:${TO}`, carriesSubject: false, carriesBody: false })
+      expect(link!.href.length).toBeLessThanOrEqual(MAILTO_MAX_LENGTH)
+    }
+  })
+
+  it('checks the link without the body against the same 1,800 characters', () => {
+    const fixed = `mailto:${TO}?subject=`.length
+    const fits = 'x'.repeat(MAILTO_MAX_LENGTH - fixed)
+    const long = 'A letter. '.repeat(300)
+    expect(mailtoLink(TO, fits, long)).toEqual({
+      href: `mailto:${TO}?subject=${fits}`,
+      carriesSubject: true,
+      carriesBody: false,
+    })
+    expect(mailtoLink(TO, fits, long)!.href).toHaveLength(MAILTO_MAX_LENGTH)
+    expect(mailtoLink(TO, `${fits}x`, long)).toEqual({ href: `mailto:${TO}`, carriesSubject: false, carriesBody: false })
+  })
+
+  it('never returns a link over the limit, whatever the subject and body', () => {
+    const subjects = ['S', SUBJECT, 'x'.repeat(300), '\u00e9'.repeat(300), '\u8acb'.repeat(300), '\ud83d\ude42'.repeat(150)]
+    const bodies = ['', 'B', BODY, 'y'.repeat(1700), 'y'.repeat(20_000)]
+    for (const subject of subjects) {
+      for (const body of bodies) {
+        expect(mailtoLink(TO, subject, body)!.href.length).toBeLessThanOrEqual(MAILTO_MAX_LENGTH)
+      }
+    }
   })
 
   // Why the link has to work without the body: the letters do not fit.
@@ -113,7 +151,11 @@ describe('mailtoLink', () => {
       correction: 'You list my street number as 21. It should say 12.',
     })
     const link = mailtoLink(TO, subject, body)
-    expect(link).toEqual({ href: `mailto:${TO}?subject=${encodeURIComponent(subject)}`, carriesBody: false })
+    expect(link).toEqual({
+      href: `mailto:${TO}?subject=${encodeURIComponent(subject)}`,
+      carriesSubject: true,
+      carriesBody: false,
+    })
     // The subject names the request and its reference code, never the person.
     expect(decodeURIComponent(link!.href)).not.toMatch(/Zebediah|Quartermaine|example\.test|street number/)
   })
@@ -173,5 +215,9 @@ describe('emlFileName', () => {
   it('names the file after the reference, which says nothing about the person', () => {
     expect(emlFileName('RM-7F3K2Q')).toBe('request-RM-7F3K2Q.eml')
     expect(emlFileName('../../x y')).toBe('request-xy.eml')
+  })
+
+  it('names a complaint as one', () => {
+    expect(emlFileName('RM-7F3K2Q', 'complaint')).toBe('complaint-RM-7F3K2Q.eml')
   })
 })

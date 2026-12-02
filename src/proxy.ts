@@ -1,58 +1,27 @@
 import { NextResponse, type NextRequest } from 'next/server'
-import { contentSecurityPolicy, newNonce, securityHeaders } from '@/lib/security/headers'
-import { checkRequest, readAllowedHosts, type AllowedHost, type Scheme } from '@/lib/security/request-guard'
-
-let cachedList: { value: string | undefined; hosts: AllowedHost[] } | undefined
-
-/** `REMOVE_ME_ALLOWED_HOSTS`, parsed once (unusable entries are reported at startup, see `src/instrumentation.ts`). */
-function allowedHosts(): AllowedHost[] {
-  const value = process.env.REMOVE_ME_ALLOWED_HOSTS
-  if (!cachedList || cachedList.value !== value) {
-    cachedList = { value, hosts: readAllowedHosts(value).hosts }
-  }
-  return cachedList.hosts
-}
+import { forbidden, guardRequest, newSecurityHeaders } from '@/lib/security/guard'
 
 /**
- * The scheme the browser used. A reverse proxy that terminates TLS must say
- * so with `X-Forwarded-Proto`, or posts from its https pages are refused.
- */
-function schemeOf(request: NextRequest): Scheme {
-  const forwarded = request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase()
-  if (forwarded === 'https' || forwarded === 'http') return forwarded
-  return request.nextUrl.protocol === 'https:' ? 'https' : 'http'
-}
-
-/**
- * Runs before every request, including static files. Stateless: it checks
- * the Host, Origin and Sec-Fetch-Site headers (see `request-guard.ts`), sets
- * the security headers on whatever is answered (see `headers.ts`), and never
- * touches the vault or the database.
+ * Runs before every request, including static files, with one exception
+ * (see `config` below). Stateless: it checks the Host, Origin and
+ * Sec-Fetch-Site headers (see `request-guard.ts`), sets the security
+ * headers on whatever is answered (see `headers.ts`), and never touches
+ * the vault or the database.
+ *
+ * In production this is the second time the request is checked: the server
+ * runs the same guard before Next.js sees the request at all
+ * (`src/lib/security/front.ts`), because Next.js reads a request's body
+ * before it calls this function. `next dev` has no such front, so there
+ * this is the only check. It stays in both: it is what sets the security
+ * headers, with the nonce, on everything the app answers.
  */
 export function proxy(request: NextRequest) {
-  const policy = contentSecurityPolicy(newNonce(), {
-    development: process.env.NODE_ENV === 'development',
-  })
-  const responseHeaders = securityHeaders(policy)
-
-  const result = checkRequest({
-    method: request.method,
-    host: request.headers.get('host'),
-    origin: request.headers.get('origin'),
-    fetchSite: request.headers.get('sec-fetch-site'),
-    scheme: schemeOf(request),
-    allowedHosts: allowedHosts(),
-  })
+  const { policy, headers: responseHeaders } = newSecurityHeaders()
+  const result = guardRequest(request, request.nextUrl.protocol)
 
   if (!result.allowed) {
-    return new NextResponse('Forbidden', {
-      status: 403,
-      headers: {
-        ...responseHeaders,
-        'content-type': 'text/plain; charset=utf-8',
-        'cache-control': 'no-store',
-      },
-    })
+    const refusal = forbidden(responseHeaders)
+    return new NextResponse(refusal.body, refusal.init)
   }
 
   // The renderer takes the nonce for its script tags from the request's
@@ -69,4 +38,22 @@ export function proxy(request: NextRequest) {
   const response = NextResponse.next({ request: { headers: requestHeaders } })
   for (const [name, value] of Object.entries(responseHeaders)) response.headers.set(name, value)
   return response
+}
+
+/**
+ * Every path but one. `/setup/restore` takes the upload of a backup file,
+ * up to 50 MB. For a request that passes the proxy, Next.js copies the
+ * body into memory (twice) so that the proxy and the route can both read
+ * it, and it does so before the proxy has answered: a refused upload would
+ * be held in memory all the same. Outside the proxy, the route reads the
+ * body as a stream, and reads none of it when it refuses the request.
+ *
+ * The route therefore has no proxy in front of it and applies the same
+ * guard and the same headers itself, with the same functions
+ * (`src/app/setup/restore/route.ts`). The exception is that exact path and
+ * nothing else: anything under it, or beside it, still passes the proxy.
+ * `src/app/setup/__tests__/restore-route.test.ts` holds both to this.
+ */
+export const config = {
+  matcher: ['/((?!setup/restore$).*)'],
 }

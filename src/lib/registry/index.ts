@@ -18,6 +18,7 @@ import { getDb } from '@/lib/db'
 import { getBrokerRow } from '@/lib/db/repositories/brokers'
 import { loadRegistry, type Registry } from './load'
 import {
+  channelTakes,
   isVerified,
   offeredChannels,
   type BrokerEntry,
@@ -27,7 +28,7 @@ import {
 } from './schema'
 import { syncRegistry } from './sync'
 
-export { isVerified, offeredChannels } from './schema'
+export { channelTakes, isVerified, offeredChannels } from './schema'
 export type {
   BrokerEntry,
   Channel,
@@ -128,24 +129,36 @@ export function regimeOf(jurisdiction: string): string {
 export type LetterChannel = Extract<Channel, { type: 'post' | 'email' }>
 export type WebFormChannel = Extract<Channel, { type: 'web_form' }>
 
-/** The channels a letter to this broker can go by: email first, then post. None for an unverified entry. */
-export function letterChannels(broker: BrokerEntry): LetterChannel[] {
-  const offered = offeredChannels(broker)
+/**
+ * The channels a letter to this broker can go by: email first, then post.
+ * None for an unverified entry.
+ *
+ * @param kind with a kind of request: only the channels that take it
+ *   (`kinds` in the entry). Without: every letter channel, for a letter
+ *   that is not a request of a kind (a complaint).
+ */
+export function letterChannels(broker: BrokerEntry, kind?: string): LetterChannel[] {
+  const offered = offeredChannels(broker).filter((channel) => kind === undefined || channelTakes(channel, kind))
   return [
     ...offered.filter((channel) => channel.type === 'email'),
     ...offered.filter((channel) => channel.type === 'post'),
   ]
 }
 
-/** The broker's own web form, when it has one and the entry is verified. */
-export function webFormChannel(broker: BrokerEntry): WebFormChannel | null {
-  return offeredChannels(broker).find((channel) => channel.type === 'web_form') ?? null
+/** Every web form of the entry. An entry may have one for each kind of request. None for an unverified entry. */
+export function webFormChannels(broker: BrokerEntry): WebFormChannel[] {
+  return offeredChannels(broker).filter((channel) => channel.type === 'web_form')
 }
 
 /**
- * The channel a letter to this broker would use when none is chosen, or
- * `null` when the broker takes no letters (for example only its web form).
+ * The broker's own web form **for one kind of request**: the web form
+ * whose `kinds` lists the kind, or the one that lists none. `null` when no
+ * form takes that kind (or the entry is not verified).
+ *
+ * An entry may carry several web forms; the registry check makes sure no
+ * two of them could take the same kind, so this is never a choice between
+ * forms. There is deliberately no "the entry's web form" without a kind.
  */
-export function letterChannel(broker: BrokerEntry): LetterChannel | null {
-  return letterChannels(broker)[0] ?? null
+export function webFormChannel(broker: BrokerEntry, kind: string): WebFormChannel | null {
+  return webFormChannels(broker).find((channel) => channelTakes(channel, kind)) ?? null
 }

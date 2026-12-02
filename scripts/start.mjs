@@ -5,14 +5,23 @@
  *   npm start -- --port 3001
  *   npm start -- --hostname 0.0.0.0   # only with REMOVE_ME_ALLOWED_HOSTS, on a network you trust
  *
- * The standalone server changes its working directory to .next/standalone,
- * so two defaults are pinned here first:
- * - it listens on 127.0.0.1 (the standalone default is every interface);
+ * It runs `.next/standalone/server.js`, the same file the Docker image
+ * runs. Since M4 that is this project's own server
+ * (scripts/standalone-server.cjs, put there by `npm run build`): one
+ * process in which every request passes a guard before Next.js sees it
+ * (the Host and Origin checks, the cap on a body's size, the one form of
+ * a path; src/lib/security/front.ts), and which refuses to start on a
+ * Node.js older than 24.15.
+ *
+ * The server changes its working directory to .next/standalone, so two
+ * defaults are pinned here first:
+ * - it listens on 127.0.0.1 unless `--hostname` says otherwise, whatever
+ *   the shell's HOSTNAME is;
  * - the data directory is ./data where the command is run (beside
  *   package.json for `npm start`), not inside the build folder, where the
  *   next build would delete it.
  */
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -30,6 +39,15 @@ function option(name) {
 
 if (!existsSync(server) || !existsSync(join(root, '.next', 'standalone', '.next', 'static'))) {
   console.error('No production build found. Run `npm run build` first.')
+  process.exit(1)
+}
+
+// A build that stopped half-way can leave Next.js's own server.js in place,
+// which would start the app without the front guard. Start only the
+// project's own server (scripts/standalone-server.cjs, put in place by
+// scripts/prepare-standalone.mjs).
+if (!readFileSync(server, 'utf8').includes("require('./front/server/standalone.js')")) {
+  console.error('The production build is incomplete: its server is not this project\'s own. Run `npm run build` again.')
   process.exit(1)
 }
 

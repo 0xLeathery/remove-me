@@ -7,6 +7,8 @@
  *   handlers, server components, server actions) and every dev-mode reload
  *   shares it.
  * - The file is `remove-me.db` in `REMOVE_ME_DATA_DIR` (default `./data`).
+ * - Every open is defensive (`./defensive.ts`): defensive mode on and
+ *   `trusted_schema` off, whoever wrote the file.
  *
  * Repositories call `getDb()` inside each function. Personal data goes only
  * into `sealed` columns, sealed by `src/lib/vault`.
@@ -14,6 +16,7 @@
 import 'server-only'
 import { chmodSync, closeSync, existsSync, mkdirSync, openSync, rmSync } from 'node:fs'
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite'
+import { hardenConnection } from './defensive'
 import { getDataDir, getDbPath } from './location'
 import { migrate } from './migrations'
 
@@ -123,8 +126,20 @@ function open(path: string): OpenDatabase {
   }
   const raw = new DatabaseSync(path)
   try {
+    // Before anything in the file is read: the file may not be one this
+    // app wrote (a restored backup, or one changed on disk). Throws on a
+    // runtime that cannot do it, and the connection is then closed unused.
+    hardenConnection(raw)
     raw.exec('PRAGMA journal_mode = DELETE')
     raw.exec('PRAGMA foreign_keys = ON')
+    // Wait a little for a lock another process holds on the file (a backup
+    // tool, a sync client, a test changing it), instead of failing at once
+    // with "database is locked".
+    raw.exec('PRAGMA busy_timeout = 5000')
+    // What is deleted is overwritten with zeros, not just marked as free:
+    // a discarded draft, and a person removed from the vault, leave nothing
+    // in the file's unused space (their rows' plaintext columns included).
+    raw.exec('PRAGMA secure_delete = ON')
     migrate(raw)
   } catch (error) {
     raw.close()

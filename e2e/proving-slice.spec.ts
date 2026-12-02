@@ -302,7 +302,8 @@ test('R12: "I\'ve sent it" shows the request as sent and due in 30 days; sent 31
   await expect(row(first.ref).getByTestId('request-due')).toHaveText(long(day(30)))
   await expect(row(first.ref).getByText('Overdue')).toHaveCount(0)
   await expect(page.getByTestId('count-waiting')).toHaveText('1')
-  await expect(page.getByTestId('count-overdue')).toHaveText('0')
+  await expect(page.getByTestId('count-needs-you')).toHaveText('0')
+  await expect(page.getByTestId('attention-empty')).toHaveText('Nothing needs your attention.')
   await page.screenshot({ path: evidence('R12a-sent-with-due-date.png'), fullPage: true })
 
   // A second request, with an edited subject, sent 31 days ago.
@@ -345,8 +346,11 @@ test('R12: "I\'ve sent it" shows the request as sent and due in 30 days; sent 31
   await expect(row(second.ref).getByTestId('request-due')).toContainText(long(day(-1)))
   await expect(row(second.ref).getByText('Overdue')).toBeVisible()
   await expect(row(first.ref).getByText('Overdue')).toHaveCount(0)
+  // Since M3 an overdue request is counted under "Needs you" and listed under "Needs your attention".
   await expect(page.getByTestId('count-waiting')).toHaveText('1')
-  await expect(page.getByTestId('count-overdue')).toHaveText('1')
+  await expect(page.getByTestId('count-needs-you')).toHaveText('1')
+  await expect(page.getByTestId('attention-row')).toHaveCount(1)
+  await expect(page.getByTestId('attention-row')).toHaveAttribute('data-ref', second.ref)
   await page.screenshot({ path: evidence('R12b-sent-31-days-ago-is-overdue.png'), fullPage: true })
 
   // Overdue is derived when the page is rendered: the database holds only the state and the dates.

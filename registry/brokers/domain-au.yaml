@@ -9,8 +9,11 @@ channels:
     address: support@domain.com.au
   - type: web_form
     url: https://privacy.costar.com/DSAR-submission/
+    form_note: The form first asks only for your email address and sends a link, valid for 24 hours, to continue. The later steps have not been recorded.
+    form_fields:
+      - { label: Enter your email to begin, value: email }
 honours: [access, correction]
-notes: The owner's global privacy notice has a section for Australian residents that names the rights to access and to correct personal information, and says to use its online form (linked here) or the contact for the service concerned. For Domain.com.au and Allhomes.com.au that contact is this email address. The same notice lists a separate address for Pricefinder (support@pricefinder.com.au). The form's fields have not been recorded.
+notes: The owner's global privacy notice has a section for Australian residents that names the rights to access and to correct personal information, and says to use its online form (linked here) or the contact for the service concerned. For Domain.com.au and Allhomes.com.au that contact is this email address. The same notice lists a separate address for Pricefinder (support@pricefinder.com.au).
 verification:
   status: verified
   last_verified: 2026-12-01

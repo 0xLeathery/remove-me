@@ -3,6 +3,7 @@
 import { useState, useTransition } from 'react'
 import { Loader2, Pencil } from 'lucide-react'
 import { createProfileAction } from '@/app/(app)/onboarding/actions'
+import { addPersonAction } from '@/app/(app)/people/actions'
 import {
   AddressList,
   EmailList,
@@ -11,6 +12,7 @@ import {
   PhoneList,
   PlaceSummary,
 } from '@/components/profile/details'
+import { PersonChangedReload, usePersonMark } from '@/components/profile/person-mark'
 import { Button } from '@/components/ui/button'
 import { noteDocumentLeaving } from '@/components/vault/browser-state'
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -50,15 +52,27 @@ function Section({
  * The last step: everything entered, and the one button that stores it.
  * Nothing has been saved before this point.
  */
-export function ReviewStep({ countries }: { countries: readonly CountryOption[] }) {
+export function ReviewStep({
+  countries,
+  adding,
+}: {
+  countries: readonly CountryOption[]
+  /** For "Add a person": how many people the vault held when the page was opened. */
+  adding?: { held: number }
+}) {
   const { entries, setStep, reset } = useWizardStore()
   const [saving, startTransition] = useTransition()
   const [problems, setProblems] = useState<string[]>([])
+  // The page's person mark: the save is refused once the session has moved on from this page.
+  const mark = usePersonMark()
 
   const save = () => {
     setProblems([])
     startTransition(async () => {
-      const result = await createProfileAction(entries)
+      // The first profile of the vault, or one more person beside those it holds.
+      const result = adding
+        ? await addPersonAction(entries, adding.held, mark)
+        : await createProfileAction(entries, mark)
       if (result.ok) {
         // Saved: leave without the "unsaved entries" prompt, by a full page
         // load so that nothing typed into the wizard stays in the tab's memory.
@@ -77,7 +91,9 @@ export function ReviewStep({ countries }: { countries: readonly CountryOption[] 
       <div>
         <h2 className="text-lg font-semibold">Review and save</h2>
         <p className="text-muted-foreground text-sm">
-          Nothing has been saved yet. Check your details, then save them into the vault.
+          {adding
+            ? 'Nothing has been saved yet. Check these details, then save them into the vault as this person’s profile.'
+            : 'Nothing has been saved yet. Check your details, then save them into the vault.'}
         </p>
       </div>
 
@@ -105,6 +121,7 @@ export function ReviewStep({ countries }: { countries: readonly CountryOption[] 
           <p key={problem}>{problem}</p>
         ))}
       </div>
+      <PersonChangedReload answers={problems.map((error) => ({ error }))} />
 
       <div className="flex justify-between pt-2">
         <Button type="button" variant="outline" onClick={() => setStep(5)} disabled={saving}>

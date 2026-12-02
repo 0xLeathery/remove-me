@@ -387,13 +387,26 @@ test.describe('with the registry as shipped', () => {
     const section = (article: import('@playwright/test').Locator, title: string) =>
       article.locator('dt', { hasText: title }).locator('xpath=following-sibling::dd[1]')
 
-    const listed: Array<{ name: string; kinds: string[]; channels: string[]; href: string }> = []
+    // Each channel with the kinds its "Only for: ..." line names, or null when it takes every kind listed.
+    const listed: Array<{
+      name: string
+      kinds: string[]
+      channels: Array<{ label: string; onlyFor: string | null }>
+      href: string
+    }> = []
     for (const article of await page.getByRole('article').all()) {
       const name = (await article.getByRole('heading').innerText()).trim()
       listed.push({
         name,
         kinds: await section(article, 'What you can ask for').getByRole('listitem').allInnerTexts(),
-        channels: await section(article, 'How to reach it').locator('p.font-medium').allInnerTexts(),
+        channels: await section(article, 'How to reach it')
+          .locator('p.font-medium')
+          .evaluateAll((labels) =>
+            labels.map((label) => ({
+              label: (label.textContent ?? '').trim(),
+              onlyFor: label.parentElement?.querySelector('[data-testid="channel-kinds"]')?.textContent?.toLowerCase() ?? null,
+            }))
+          ),
         href: (await article.getByRole('link', { name: `Prepare request for ${name}` }).getAttribute('href')) ?? '',
       })
     }
@@ -403,7 +416,10 @@ test.describe('with the registry as shipped', () => {
     for (const broker of listed) {
       expect(broker.kinds.length, broker.name).toBeGreaterThan(0)
       expect(broker.channels.length, broker.name).toBeGreaterThan(0)
-      const expected = [...new Set(broker.channels.map((channel) => CHANNEL_CHOICE[channel.trim()]))].sort()
+      // The stop-marketing request also asks for the source, so "name the source" goes wherever that request goes.
+      const takes = (channel: { onlyFor: string | null }, kind: string) =>
+        channel.onlyFor === null ||
+        channel.onlyFor.includes((kind === 'Name the source of your information' ? 'Stop direct marketing' : kind).toLowerCase())
 
       await page.goto(broker.href)
       await expect(page.getByRole('button', { name: 'Prepare request' })).toBeEnabled()
@@ -419,6 +435,10 @@ test.describe('with the registry as shipped', () => {
           (await how.getByRole('radio').count()) > 0
             ? (await how.locator('label').allInnerTexts()).map((text) => text.trim())
             : [(await how.locator('p').first().innerText()).replace(` ${ONLY_WAY}`, '').replace(/\.$/, '').trim()]
+        const expected = [
+          ...new Set(broker.channels.filter((channel) => takes(channel, kind)).map((channel) => CHANNEL_CHOICE[channel.label])),
+        ].sort()
+        expect(expected.length, `${broker.name}: ${kind}`).toBeGreaterThan(0)
         expect([...offered].sort(), `${broker.name}: ${kind}`).toEqual(expected)
         // "No other way" is said only when there is no other way.
         await expect(how.getByText(ONLY_WAY), `${broker.name}: ${kind}`).toHaveCount(expected.length === 1 ? 1 : 0)
@@ -437,7 +457,7 @@ test.describe('with the registry as shipped', () => {
         'Broker | kind listed under "What you can ask for" | channels the prepare form offers for it',
         ...lines,
         '',
-        'For every broker the channels offered for each kind equal the channels under "How to reach it".',
+        'For every broker the channels offered for each kind equal the channels under "How to reach it" that take that kind.',
         '',
       ].join('\n')
     )
@@ -790,7 +810,8 @@ test.describe('with the registry as shipped', () => {
       ['Secondary Email Address', null],
       ['First Name', PERSONA.firstName],
       ['Last Name', PERSONA.lastName],
-      ['Mobile Phone', PERSONA.mobile],
+      // In international form, as a letter writes it.
+      ['Mobile Phone', MOBILE_INTERNATIONAL],
       ['Address', ADDRESS_LINE],
       ['Comments', null],
     ]
@@ -898,7 +919,16 @@ test.describe('with the registry as shipped', () => {
     await expect(page.getByLabel('Letter')).toHaveCount(0)
     await expect(page.getByTestId('form-link')).toHaveAttribute('href', LIVERAMP_FORM)
     await expect(page.getByTestId('form-link')).toHaveAttribute('rel', 'noreferrer noopener')
-    await expect(page.getByTestId('fields-not-recorded')).toBeVisible()
+    // The form's fields were read from the form itself: its note and its eight fields, in the form's order.
+    await expect(page.getByTestId('fields-not-recorded')).toHaveCount(0)
+    await expect(page.getByTestId('form-note')).toContainText('Under "Type of Request" pick the line that matches your request.')
+    const fields = page.getByTestId('form-field')
+    await expect(fields).toHaveCount(8)
+    await expect(fields.nth(1)).toContainText('First name')
+    await expect(fields.nth(1).getByTestId('field-value')).toHaveText(PERSONA.firstName)
+    await expect(fields.nth(5)).toContainText('Resident of')
+    await expect(fields.nth(5).getByTestId('field-value')).toHaveText('Australia')
+    await expect(fields.nth(6).getByTestId('field-value')).toHaveText(PERSONA.email)
 
     // What is being asked, in plain words, and the correction text with a Copy button.
     await expect(page.getByTestId('form-asks')).toHaveText('a correction')
@@ -959,10 +989,11 @@ test.describe('with the registry as shipped', () => {
     await page.getByRole('radio', { name: KIND_CHOICE['Give access to your information'] }).check()
     const how = page.getByRole('group', { name: 'How it will go' })
     await expect(how.getByRole('radio')).toHaveCount(2)
-    await expect(how.getByRole('radio', { name: 'By post' })).toBeChecked()
-    await expect(how.getByRole('radio', { name: CHANNEL_CHOICE['Web form'] })).not.toBeChecked()
+    // With no email address, the web form is listed first and chosen to begin with; post comes last.
+    await expect(how.getByRole('radio').first()).toHaveAccessibleName(CHANNEL_CHOICE['Web form'])
+    await expect(how.getByRole('radio', { name: CHANNEL_CHOICE['Web form'] })).toBeChecked()
+    await expect(how.getByRole('radio', { name: 'By post' })).not.toBeChecked()
     await expect(page.getByText(ONLY_WAY)).toHaveCount(0)
-    await how.getByRole('radio', { name: CHANNEL_CHOICE['Web form'] }).check()
     await expect(page.getByText('No letter is written for a web form.')).toBeVisible()
     await page.screenshot({ path: fixEvidence('I3-d-acxiom-access-post-or-form.png'), fullPage: true })
     await page.getByRole('button', { name: 'Prepare request' }).click()
@@ -986,8 +1017,8 @@ test.describe('with the registry as shipped', () => {
     writeFileSync(
       fixEvidence('I3-acxiom-post-or-form.log'),
       [
-        `${ACXIOM}, access: the prepare form offers "By post" (first) and "${CHANNEL_CHOICE['Web form']}", and does not say "${ONLY_WAY}"`,
-        `Chosen: the web form. Request ${ref}: kind access, APP 12, channel web_form.`,
+        `${ACXIOM}, access: the prepare form offers "${CHANNEL_CHOICE['Web form']}" (first, and selected to begin with) and "By post", and does not say "${ONLY_WAY}"`,
+        `Left as it was: the web form. Request ${ref}: kind access, APP 12, channel web_form.`,
         `Its page says "This request goes through ${ACXIOM}’s own web form." and not that the form is the only way. Form link read, never opened: ${href}`,
         '',
       ].join('\n')
@@ -1195,7 +1226,7 @@ test.describe('with the made-up broker of test-fixtures/registry', () => {
       ['First name', PERSONA.firstName],
       ['Last name', PERSONA.lastName],
       ['Email', PERSONA.email],
-      ['Phone', PERSONA.mobile],
+      ['Phone', MOBILE_INTERNATIONAL],
     ]
     for (const [index, [label, value]] of expected.entries()) {
       await expect(details.nth(index)).toContainText(`${label}:`)

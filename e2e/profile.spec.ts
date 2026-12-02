@@ -10,8 +10,27 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test'
-import { HOST, PASSPHRASE, PERSONA, PORT, REPO_ROOT, evidence, startApp, type AppServer } from './support/app'
+import {
+  expect,
+  test,
+  type Browser,
+  type BrowserContext,
+  type Dialog,
+  type Locator,
+  type Page,
+  type Route,
+} from '@playwright/test'
+import {
+  HOST,
+  PASSPHRASE,
+  PERSONA,
+  PORT,
+  REPO_ROOT,
+  evidence,
+  m3FixEvidence,
+  startApp,
+  type AppServer,
+} from './support/app'
 import { nextStep, setUpVault } from './support/flows'
 
 test.describe.configure({ mode: 'serial' })
@@ -86,6 +105,59 @@ test('A-R1: a new vault goes to /onboarding, and every screen that needs a profi
   await page.goto('/settings')
   await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible()
   expect(query('SELECT id FROM profiles')).toHaveLength(0)
+})
+
+test('M3 fix round: the wizard\'s first step takes nothing until the page\'s scripts have loaded, so a name typed the instant it appears is not lost', async () => {
+  // Hold the page's scripts back, as a slow machine would. The wizard's
+  // first step is in the server's HTML, so it is on screen before they run.
+  let release!: () => void
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const holdScripts = async (route: Route) => {
+    if (route.request().resourceType() === 'script') await held
+    await route.continue()
+  }
+  await page.route('**/_next/static/**', holdScripts)
+  try {
+    await page.goto('/onboarding', { waitUntil: 'commit' })
+    await expect(page.getByRole('heading', { name: 'Your name', exact: true })).toBeVisible()
+    const first = page.getByLabel('First name')
+    const last = page.getByLabel('Last name')
+    const next = page.getByRole('button', { name: 'Next', exact: true })
+
+    // Before the scripts: the boxes and the button are off. Typed into now,
+    // a box would hold a value the script never hears of, and the script
+    // would write its own empty value back over it.
+    await expect(next).toBeDisabled()
+    for (const box of [first, page.getByLabel('Middle name'), last]) await expect(box).toBeDisabled()
+    await expect(first.fill(PERSONA.firstName, { timeout: 500 })).rejects.toThrow()
+    await expect(first).toHaveValue('')
+    await page.screenshot({ path: m3FixEvidence('onboarding-a-boxes-off-until-scripts-load.png'), fullPage: true })
+
+    // The scripts arrive. What is typed from here on stays, whatever is typed next.
+    release()
+    await expect(next).toBeEnabled()
+    await first.fill(PERSONA.firstName)
+    await last.fill(PERSONA.lastName)
+    await expect(first).toHaveValue(PERSONA.firstName)
+    await nextStep(page, 'Where you live')
+    await page.getByRole('button', { name: 'Back', exact: true }).click()
+    await expect(first).toHaveValue(PERSONA.firstName)
+    await expect(last).toHaveValue(PERSONA.lastName)
+    await page.screenshot({ path: m3FixEvidence('onboarding-b-name-kept.png'), fullPage: true })
+  } finally {
+    release()
+    // Lets the requests still held go through before the hold is taken off.
+    await page.unrouteAll({ behavior: 'wait' })
+  }
+
+  // Leave the wizard, agreeing to lose what was typed, so the next check starts it afresh.
+  const agree = (dialog: Dialog) => void dialog.accept()
+  page.on('dialog', agree)
+  await page.goto('/settings')
+  await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible()
+  page.off('dialog', agree)
 })
 
 test('A-R1: the wizard takes the persona, rejects a five-digit Australian postcode and an invalid mobile, and saves', async () => {
@@ -305,7 +377,10 @@ test('A-R2: /profile shows every section with what the wizard saved', async () =
     'Addresses',
     'Phone numbers',
     'Email addresses',
+    // Since M3c: the foot of the page. For the only person in a vault it offers nothing to press.
+    'Remove this person',
   ])
+  await expect(page.getByTestId('remove-person-last')).toContainText('is the only person in this vault')
   await page.screenshot({ path: evidence('A-R2a-profile-every-section.png'), fullPage: true })
 })
 

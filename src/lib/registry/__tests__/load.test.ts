@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { getTemplate } from '@/lib/requests/templates'
+import { getComplaintTemplate, getRegulatorTemplate, getTemplate } from '@/lib/requests/templates'
 import { RegistryError, loadRegistry, registryDir } from '../load'
 import { offeredChannels } from '../schema'
 
@@ -154,17 +154,24 @@ describe('the registry shipped with the app', () => {
 
   it('gives its verified entries only the web forms and postal addresses read from the companies\' own sites', () => {
     const forms = verified.flatMap((entry) =>
-      entry.channels.flatMap((channel) => (channel.type === 'web_form' ? [`${entry.slug} ${channel.url}`] : []))
+      entry.channels.flatMap((channel) =>
+        channel.type === 'web_form' ? [`${entry.slug} ${channel.url}${channel.kinds ? ` [${channel.kinds.join(', ')}]` : ''}`] : []
+      )
     )
     expect(forms).toEqual([
       'acxiom-au https://enterpriseot-privacy.my.onetrust.com/webform/c0a325be-6f68-46be-a0de-e4a750890f7d/237d294b-49ff-4d3c-a728-f4839c8d081b',
-      'apollo-au https://www.apollo.io/company/privacy-center',
+      'apollo-au https://www.apollo.io/privacy-policy/remove [stop_marketing]',
+      'apollo-au https://www.apollo.io/privacy-policy/information-claim [access]',
       'domain-au https://privacy.costar.com/DSAR-submission/',
       'experian-au https://www.experian.com.au/data-and-marketing/consumer-opt-out',
       'liveramp-au https://submit-irm.trustarc.com/services/validation/5cd95301-1855-4698-8929-3b7e5e14750b',
-      'lusha-au https://www.lusha.com/privacy-center/',
+      'lusha-au https://www.lusha.com/privacy-center/request-removal/ [stop_marketing]',
+      'lusha-au https://www.lusha.com/privacy-center/request-access-data/ [access]',
+      'lusha-au https://www.lusha.com/privacy-center/edit-my-profile/ [correction]',
       'rocketreach-au https://rocketreach.co/remove-profile',
-      'zoominfo-au https://www.zoominfo.com/trust-center/your-privacy',
+      'zoominfo-au https://privacyrequest.zoominfo.com/remove/verify [stop_marketing]',
+      'zoominfo-au https://privacyrequest.zoominfo.com/access/verify [access]',
+      'zoominfo-au https://privacyrequest.zoominfo.com/update/verify [correction]',
     ])
     const post = verified.flatMap((entry) =>
       entry.channels.flatMap((channel) => (channel.type === 'post' ? [`${entry.slug}: ${channel.address.trim()}`] : []))
@@ -201,7 +208,10 @@ describe('the registry shipped with the app', () => {
   })
 
   it('holds the Australian rule pack', () => {
-    expect(registry.rules).toEqual([
+    // What it says about complaints, the regulator's form and one-off
+    // actions is pinned in `schema.test.ts`.
+    expect(registry.rules).toHaveLength(1)
+    expect(registry.rules).toMatchObject([
       {
         regime: 'AU',
         request_kinds: ['stop_marketing', 'source', 'access', 'correction'],
@@ -223,6 +233,19 @@ describe('the registry shipped with the app', () => {
         expect(getTemplate(id)?.kind, `${pack.regime} ${kind}`).toBe(kind)
       }
     }
+  })
+
+  it('names a complaint template and a regulator template the app carries', () => {
+    for (const pack of registry.rules) {
+      if (pack.complaint_template) {
+        expect(getComplaintTemplate(pack.complaint_template), `${pack.regime} complaint`).not.toBeNull()
+      }
+      if (pack.regulator_complaint) {
+        expect(getRegulatorTemplate(pack.regulator_complaint.template), `${pack.regime} regulator`).not.toBeNull()
+      }
+    }
+    expect(registry.rules[0].complaint_template).toBe('au-complaint')
+    expect(registry.rules[0].regulator_complaint?.template).toBe('au-oaic-complaint')
   })
 
   it('gives every broker a content hash that changes with its content', () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addDays, clientToday, formatLongDate, isIsoDate, oneYearBefore, todayIso } from '../dates'
+import { addDays, clientToday, daysBetween, formatLongDate, isIsoDate, oneYearBefore, todayIso } from '../dates'
 
 describe('isIsoDate', () => {
   it('accepts a real calendar date in the form YYYY-MM-DD', () => {
@@ -21,6 +21,21 @@ describe('todayIso', () => {
     expect(todayIso(new Date(2026, 11, 1, 0, 5))).toBe('2026-12-01')
     expect(todayIso(new Date(2026, 11, 1, 23, 55))).toBe('2026-12-01')
     expect(todayIso(new Date(2027, 0, 9, 12, 0))).toBe('2027-01-09')
+  })
+})
+
+describe('daysBetween', () => {
+  it('counts calendar days, across month ends, leap days and daylight saving', () => {
+    expect(daysBetween('2026-10-31', '2026-12-01')).toBe(31)
+    expect(daysBetween('2026-12-01', '2026-12-01')).toBe(0)
+    expect(daysBetween('2028-02-28', '2028-03-01')).toBe(2)
+    // Clocks change in Australia in early October and early April.
+    expect(daysBetween('2026-10-01', '2026-10-08')).toBe(7)
+    expect(daysBetween('2026-12-01', '2026-11-30')).toBe(-1)
+  })
+
+  it('undoes addDays', () => {
+    expect(daysBetween('2026-12-01', addDays('2026-12-01', 400))).toBe(400)
   })
 })
 

@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { PersonPage } from '@/components/profile/person-mark'
 import { Button } from '@/components/ui/button'
 import { formatLongDate } from '@/lib/dates'
 import { requireProfile } from '@/lib/profile/guard'
@@ -20,12 +21,21 @@ import {
   listInWords,
 } from '@/lib/requests/labels'
 import { requestOptions } from '@/lib/requests/prepare'
-import { requireUnlocked } from '@/lib/vault'
 
 export const metadata = { title: 'Brokers | remove-me' }
 
 const externalLink = 'underline underline-offset-4 break-all'
 const term = 'text-muted-foreground text-xs tracking-wide uppercase'
+
+/** Which kinds of request a channel takes, when its entry says (otherwise it takes all the entry honours). */
+function ChannelKinds({ channel }: { channel: Channel }) {
+  if (!channel.kinds) return null
+  return (
+    <p data-testid="channel-kinds" className="text-muted-foreground mt-1">
+      Only for: {listInWords(channel.kinds.map((kind) => KIND_LABELS[kind].toLowerCase()))}.
+    </p>
+  )
+}
 
 function ChannelDetails({ channel }: { channel: Channel }) {
   if (channel.type === 'post') {
@@ -33,6 +43,7 @@ function ChannelDetails({ channel }: { channel: Channel }) {
       <div>
         <p className="font-medium">{CHANNEL_LABELS.post}</p>
         <address className="text-muted-foreground mt-1 whitespace-pre-line not-italic">{channel.address}</address>
+        <ChannelKinds channel={channel} />
       </div>
     )
   }
@@ -41,6 +52,7 @@ function ChannelDetails({ channel }: { channel: Channel }) {
       <div>
         <p className="font-medium">{CHANNEL_LABELS.email}</p>
         <p className="text-muted-foreground mt-1 break-all">{channel.address}</p>
+        <ChannelKinds channel={channel} />
       </div>
     )
   }
@@ -60,6 +72,8 @@ function ChannelDetails({ channel }: { channel: Channel }) {
       ) : (
         <p className="text-muted-foreground mt-1">The fields of this form have not been recorded.</p>
       )}
+      <ChannelKinds channel={channel} />
+      {channel.form_note && <p className="text-muted-foreground mt-1">{channel.form_note}</p>}
     </div>
   )
 }
@@ -223,41 +237,42 @@ function UnverifiedEntries({ entries }: { entries: BrokerEntry[] }) {
 }
 
 export default async function BrokersPage() {
-  const vault = await requireUnlocked()
-
   // First run: no profile yet, so start with the onboarding wizard.
-  const profile = await requireProfile(vault)
+  const { profile, mark } = await requireProfile()
 
   // Only entries checked against the company's own site, for the law that
-  // applies where the person lives.
+  // applies where the active person lives: two people of one household may
+  // live under different laws, and each sees their own list.
   const regime = regimeOf(profile.jurisdiction)
   const brokers = listVerifiedBrokers(regime)
   const rules = getRulePack(regime)
   const unverified = listUnverifiedBrokers()
 
   return (
-    <section aria-labelledby="page-heading">
-      <h1 id="page-heading" className="text-2xl font-bold tracking-tight">
-        Brokers
-      </h1>
-      <p className="text-muted-foreground mt-2 max-w-2xl">
-        Companies this app can help you write to. Each contact detail was read from the
-        company&apos;s own site on the date shown. Links open the company&apos;s site in a new
-        tab; this app never contacts a broker itself.
-      </p>
-      {rules && <p className="text-muted-foreground mt-2 text-sm">{rules.notice}</p>}
+    <PersonPage mark={mark}>
+      <section aria-labelledby="page-heading">
+        <h1 id="page-heading" className="text-2xl font-bold tracking-tight">
+          Brokers
+        </h1>
+        <p className="text-muted-foreground mt-2 max-w-2xl">
+          Companies this app can help you write to. Each contact detail was read from the
+          company&apos;s own site on the date shown. Links open the company&apos;s site in a new
+          tab; this app never contacts a broker itself.
+        </p>
+        {rules && <p className="text-muted-foreground mt-2 text-sm">{rules.notice}</p>}
 
-      {brokers.length === 0 ? (
-        <p className="mt-6">No checked broker covers where your profile says you live yet.</p>
-      ) : (
-        <ul className="mt-6 space-y-4">
-          {brokers.map((broker) => (
-            <BrokerItem key={broker.slug} broker={broker} rules={rules} />
-          ))}
-        </ul>
-      )}
+        {brokers.length === 0 ? (
+          <p className="mt-6">No checked broker covers where your profile says you live yet.</p>
+        ) : (
+          <ul className="mt-6 space-y-4">
+            {brokers.map((broker) => (
+              <BrokerItem key={broker.slug} broker={broker} rules={rules} />
+            ))}
+          </ul>
+        )}
 
-      {unverified.length > 0 && <UnverifiedEntries entries={unverified} />}
-    </section>
+        {unverified.length > 0 && <UnverifiedEntries entries={unverified} />}
+      </section>
+    </PersonPage>
   )
 }

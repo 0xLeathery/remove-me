@@ -79,3 +79,17 @@ Former names stored as identifier rows; cards and wizard rewritten with native s
 ## Not checked by anyone
 
 Opening the `.eml` in a real mail app; clicking the `mailto:` link; the guided fields against the live Experian form; Docker and the new CI steps (nothing pushed yet); browsers other than Chromium; Windows; the real 15-minute idle limit; `next dev` beyond smoke runs.
+
+## Minor findings fixed in M3 Part B (2026-12-01, not yet re-checked by the verifier or the reviewer)
+
+From the tables above, by row:
+
+- Requests and sending: the first email rather than the contact one (`disclosed.ts`); a body of invisible characters only; the link without a body not length-checked; Acxiom's prepare form selecting post first (the order is now email, web form, post); the phone to copy on the guided form in national form (now international everywhere); the prepare screen not showing `limits`.
+- Registry: the hand-kept list of fields barred on an unverified entry (now held to the schema by a test).
+- Security hardening: `/healthz` writing on every request (now at most once in 30 seconds); the "recovery key not saved" screen lost after a lock or restart (now a warning on every screen until the key is confirmed or replaced).
+- Tests and tooling: `.evidence/` not ignored by lint; the test that repeated its constant (removed); the fixture copied into the build output (the test server now runs from a stand-in folder outside the build, and `test-fixtures/` no longer travels with the build).
+- Code and copy: unused `fullName`, `letterChannel` and `createRequest` removed; one `CORRECTION_MAX_LENGTH` (`src/lib/requests/limits.ts`); the comment in `security/headers.ts` now names only the library that needs inline styles.
+
+Fixed in M3 Part A: the draft recipient never re-checked against the registry; the sent request following later profile edits; "overdue" on the server's date.
+
+Still open from those tables: the `mailto:` and clipboard rows for the M4 threat model; letters addressed to a display name with a parenthesis; the registry rows other than the field list; the GET-from-another-port and reverse-proxy rows; `next dev` reloading once; one-line fields rejecting the zero-width non-joiner; the "removal" wording in registry notes.

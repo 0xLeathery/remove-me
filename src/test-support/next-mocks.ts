@@ -12,6 +12,8 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { PERSON_FIELD } from '@/lib/profile/mark'
+import { sessionPerson } from '@/lib/vault/core'
 
 export const jar = new Map<string, string>()
 
@@ -42,9 +44,29 @@ export const cacheMock = {
   },
 }
 
-/** Builds the form a browser would post. */
-export function form(fields: Record<string, string>): FormData {
+/** The session cookie's name (`SESSION_COOKIE` in `@/lib/vault`, which cannot be imported from its own mock). */
+const SESSION_COOKIE = 'rm_session'
+
+/**
+ * The person mark a page rendered just now would carry: the mark of the
+ * session in `jar`, or an empty string when there is none.
+ */
+export function pageMark(): string {
+  return sessionPerson(jar.get(SESSION_COOKIE))?.mark ?? ''
+}
+
+/**
+ * Builds the form a browser would post from a page rendered just now: the
+ * fields given, and the person mark every form of the app carries
+ * (`PERSON_FIELD`), as the session has it at this moment.
+ *
+ * `person` says otherwise: a string is sent as the mark (a page rendered
+ * before a switch), and `false` sends none.
+ */
+export function form(fields: Record<string, string>, options: { person?: string | false } = {}): FormData {
   const data = new FormData()
+  const person = options.person ?? pageMark()
+  if (person !== false && person.length > 0) data.set(PERSON_FIELD, person)
   for (const [name, value] of Object.entries(fields)) data.set(name, value)
   return data
 }

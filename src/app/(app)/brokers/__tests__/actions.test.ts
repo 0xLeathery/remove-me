@@ -12,7 +12,7 @@ import { createProfile } from '@/lib/db/repositories/profiles'
 import { getRequest, listRequestSummaries } from '@/lib/db/repositories/requests'
 import { SESSION_COOKIE } from '@/lib/vault'
 import { createVault, lockVault } from '@/lib/vault/core'
-import { jar, useTestDataDir, type TestDataDir } from '@/test-support/next-mocks'
+import { form as pageForm, jar, useTestDataDir, type TestDataDir } from '@/test-support/next-mocks'
 import { FIXTURE_BROKER, useFixtureRegistry, type FixtureRegistry } from '@/test-support/registry'
 import { prepareRequestAction } from '../actions'
 
@@ -40,9 +40,9 @@ afterEach(() => {
   data.cleanup()
 })
 
-/** The form as the browser posts it. A field may appear more than once. */
+/** The form as the browser posts it, from a page rendered just now. A field may appear more than once. */
 function posted(fields: Record<string, string | string[]>): FormData {
-  const form = new FormData()
+  const form = pageForm({})
   for (const [name, value] of Object.entries(fields)) {
     for (const item of Array.isArray(value) ? value : [value]) form.append(name, item)
   }
@@ -102,7 +102,7 @@ describe('prepareRequestAction', () => {
     const form = equifax()
     form.delete('today')
     expect((await prepareRequestAction({}, form)).error).toMatch(/date on this device/i)
-    expect(listRequestSummaries()).toHaveLength(0)
+    expect(listRequestSummaries(vault)).toHaveLength(0)
   })
 
   it('passes the correction text into the letter', async () => {
@@ -122,7 +122,7 @@ describe('prepareRequestAction', () => {
     const first = await opened(equifax())
     const second = await opened(equifax({ channel: 'post', identifier: [details.phones[0].id] }))
     expect(second.id).toBe(first.id)
-    expect(listRequestSummaries()).toHaveLength(1)
+    expect(listRequestSummaries(vault)).toHaveLength(1)
   })
 
   it('says why when nothing can be prepared, and never calls it a deletion', async () => {
@@ -141,7 +141,7 @@ describe('prepareRequestAction', () => {
       expect(state.error, JSON.stringify(fields)).toMatch(message)
       expect(state.error).not.toMatch(/delet|eras/i)
     }
-    expect(listRequestSummaries()).toHaveLength(0)
+    expect(listRequestSummaries(vault)).toHaveLength(0)
   })
 
   it('ignores a file sent where text belongs', async () => {

@@ -15,9 +15,13 @@ import {
 } from '../identifiers'
 import {
   ProfileExistsError,
+  ProfileLimitError,
+  ProfilesChangedError,
+  countProfiles,
   createProfile,
-  getProfile,
+  getFirstProfile,
   getProfileById,
+  listProfiles,
   profileExists,
   updateProfileJurisdiction,
   updateProfileName,
@@ -27,6 +31,8 @@ import {
   MINIMAL_PROFILE,
   PERSONA,
   PERSONA_SECRETS,
+  SECOND_PROFILE,
+  SECOND_SECRETS,
   containsText,
   createTestVault,
   vault,
@@ -43,10 +49,10 @@ afterEach(() => {
   test.cleanup()
 })
 
-describe('getProfile', () => {
+describe('getFirstProfile', () => {
   it('returns null when nothing has been saved', async () => {
     expect(profileExists()).toBe(false)
-    expect(await getProfile(vault)).toBeNull()
+    expect(await getFirstProfile(vault)).toBeNull()
     expect(await getProfileById(vault, 'no-such-id')).toBeNull()
   })
 })
@@ -57,7 +63,7 @@ describe('createProfile', () => {
     expect(saved.id).toMatch(/^[0-9a-f-]{36}$/)
     expect(profileExists()).toBe(true)
 
-    expect(await getProfile(vault)).toMatchObject({
+    expect(await getFirstProfile(vault)).toMatchObject({
       id: saved.id,
       firstName: 'Zebediah',
       middleName: undefined,
@@ -89,7 +95,7 @@ describe('createProfile', () => {
       ...MINIMAL_PROFILE,
       name: { firstName: 'Zebediah', middleName: 'Orlando', lastName: 'Quartermaine' },
     })
-    expect(await getProfile(vault)).toMatchObject({ middleName: 'Orlando' })
+    expect(await getFirstProfile(vault)).toMatchObject({ middleName: 'Orlando' })
   })
 
   it('writes everything or nothing', async () => {
@@ -104,7 +110,7 @@ describe('createProfile', () => {
     expect(getDb().all('SELECT id FROM identifiers')).toHaveLength(0)
   })
 
-  it('refuses a second profile', async () => {
+  it('refuses a second profile when it is saved as the first', async () => {
     const first = await createProfile(vault, MINIMAL_PROFILE)
     await expect(createProfile(vault, FULL_PROFILE)).rejects.toBeInstanceOf(ProfileExistsError)
     expect(getDb().all('SELECT id FROM profiles')).toEqual([{ id: first.id }])
@@ -128,6 +134,62 @@ describe('createProfile', () => {
     expect(rows).toHaveLength(1)
     // Every identifier belongs to the profile that won.
     expect(getDb().all('SELECT id FROM identifiers WHERE profile_id <> ?', rows[0].id)).toHaveLength(0)
+  })
+
+  it('adds another person to a vault that is read as holding one', async () => {
+    const first = await createProfile(vault, FULL_PROFILE)
+    expect(countProfiles()).toBe(1)
+
+    const second = await createProfile(vault, SECOND_PROFILE, { after: 1 })
+    expect(second.id).not.toBe(first.id)
+    expect(countProfiles()).toBe(2)
+
+    // In the order they were created: the first one made is the one a session starts with.
+    expect((await listProfiles(vault)).map((profile) => [profile.id, profile.firstName, profile.jurisdiction])).toEqual([
+      [first.id, 'Zebediah', 'AU-QLD'],
+      [second.id, 'Marigold', 'AU-NSW'],
+    ])
+    expect((await getFirstProfile(vault))?.id).toBe(first.id)
+
+    // Each has their own details and nobody else's.
+    const hers = await listProfileDetails(vault, second.id)
+    expect(hers.emails.map((email) => email.value)).toEqual(['marigold.q@example.test'])
+    expect(hers.phones.map((phone) => phone.value)).toEqual(['+61491570157'])
+    expect(hers.formerNames).toEqual([])
+    const his = await listProfileDetails(vault, first.id)
+    expect(his.emails.map((email) => email.value)).toEqual(['zeb.quartermaine@example.test', 'zq.old@example.test'])
+    expect(await getContactMailbox(vault, second.id)).toMatchObject({ value: 'marigold.q@example.test' })
+    expect(await getContactMailbox(vault, first.id)).toMatchObject({ value: 'zeb.quartermaine@example.test' })
+  })
+
+  it('adds nobody when the vault does not hold the number of people the page read', async () => {
+    // "Add a person" pressed twice, or in two tabs: the second finds one more than it read.
+    await createProfile(vault, FULL_PROFILE)
+    const saves = await Promise.allSettled([
+      createProfile(vault, SECOND_PROFILE, { after: 1 }),
+      createProfile(vault, SECOND_PROFILE, { after: 1 }),
+    ])
+    expect(saves.filter((save) => save.status === 'fulfilled')).toHaveLength(1)
+    const [refused] = saves.filter((save) => save.status === 'rejected')
+    expect(refused.reason).toBeInstanceOf(ProfilesChangedError)
+    expect(countProfiles()).toBe(2)
+
+    await expect(createProfile(vault, SECOND_PROFILE, { after: 1 })).rejects.toBeInstanceOf(ProfilesChangedError)
+    // An empty vault takes no "other" person: the first is saved as the first.
+    test.cleanup()
+    test = await createTestVault()
+    await expect(createProfile(vault, SECOND_PROFILE, { after: 0 })).rejects.toBeInstanceOf(ProfilesChangedError)
+    expect(countProfiles()).toBe(0)
+  })
+
+  it('holds eight people and no more', async () => {
+    await createProfile(vault, MINIMAL_PROFILE)
+    for (let held = 1; held < 8; held += 1) await createProfile(vault, SECOND_PROFILE, { after: held })
+    expect(countProfiles()).toBe(8)
+
+    await expect(createProfile(vault, SECOND_PROFILE, { after: 8 })).rejects.toBeInstanceOf(ProfileLimitError)
+    expect(countProfiles()).toBe(8)
+    expect(getDb().all('SELECT DISTINCT profile_id FROM identifiers')).toHaveLength(8)
   })
 
   it('refuses more than the limits allow', async () => {
@@ -172,6 +234,40 @@ describe('what the database file holds', () => {
   })
 })
 
+describe('two people in one file', () => {
+  it('keeps both people\'s details out of the file', async () => {
+    await createProfile(vault, FULL_PROFILE)
+    await createProfile(vault, SECOND_PROFILE, { after: 1 })
+    const bytes = test.fileBytes()
+    for (const secret of [...PERSONA_SECRETS, ...SECOND_SECRETS]) {
+      expect(containsText(bytes, secret), secret).toBe(false)
+    }
+  })
+
+  it('changes one person and leaves the other as they were', async () => {
+    const first = await createProfile(vault, FULL_PROFILE)
+    const second = await createProfile(vault, SECOND_PROFILE, { after: 1 })
+
+    await updateProfileName(vault, second.id, { firstName: 'Mari', lastName: 'Quartermaine' })
+    updateProfileJurisdiction(second.id, 'AU-VIC')
+    await replacePhones(vault, second.id, [])
+
+    expect(await getProfileById(vault, second.id)).toMatchObject({ firstName: 'Mari', jurisdiction: 'AU-VIC' })
+    expect(await getProfileById(vault, first.id)).toMatchObject({ firstName: 'Zebediah', jurisdiction: 'AU-QLD' })
+    expect((await listProfileDetails(vault, first.id)).phones).toHaveLength(1)
+    expect((await listProfileDetails(vault, second.id)).phones).toHaveLength(0)
+  })
+
+  it('does not find one person\'s details under the other\'s ID', async () => {
+    const first = await createProfile(vault, FULL_PROFILE)
+    const second = await createProfile(vault, SECOND_PROFILE, { after: 1 })
+    const his = (await listIdentifiers(vault, first.id)).map((identifier) => identifier.id)
+    expect(his.length).toBeGreaterThan(0)
+    expect(await getIdentifiersByIds(vault, second.id, his)).toEqual([])
+    expect(await getIdentifiersByIds(vault, first.id, his)).toHaveLength(his.length)
+  })
+})
+
 describe('updating one section', () => {
   it('changes the name and nothing else', async () => {
     const saved = await createProfile(vault, FULL_PROFILE)
@@ -180,7 +276,7 @@ describe('updating one section', () => {
     expect(
       await updateProfileName(vault, saved.id, { firstName: 'Zeb', middleName: 'Orlando', lastName: 'Quartermaine' })
     ).toBe(true)
-    expect(await getProfile(vault)).toMatchObject({
+    expect(await getFirstProfile(vault)).toMatchObject({
       id: saved.id,
       firstName: 'Zeb',
       middleName: 'Orlando',
@@ -193,7 +289,7 @@ describe('updating one section', () => {
   it('changes the jurisdiction', async () => {
     const saved = await createProfile(vault, FULL_PROFILE)
     expect(updateProfileJurisdiction(saved.id, 'AU-NSW')).toBe(true)
-    expect(await getProfile(vault)).toMatchObject({ firstName: 'Zebediah', jurisdiction: 'AU-NSW' })
+    expect(await getFirstProfile(vault)).toMatchObject({ firstName: 'Zebediah', jurisdiction: 'AU-NSW' })
     expect(updateProfileJurisdiction('no-such-id', 'AU-NSW')).toBe(false)
   })
 
@@ -297,6 +393,9 @@ describe('a vault made by the first version (a name and one contact email)', () 
     closeDb()
     const raw = new DatabaseSync(path)
     raw.exec('ALTER TABLE identifiers DROP COLUMN position')
+    // What later versions added to other tables goes too.
+    raw.exec('ALTER TABLE requests DROP COLUMN complaint_sent_at')
+    raw.exec('ALTER TABLE requests DROP COLUMN complaint_due_at')
     raw.exec('PRAGMA user_version = 1')
     raw
       .prepare(
@@ -324,7 +423,7 @@ describe('a vault made by the first version (a name and one contact email)', () 
     // Opening the database migrates it.
     expect(getDb().get<{ user_version: number }>('PRAGMA user_version')?.user_version).toBe(migrations.length)
     expect(profileExists()).toBe(true)
-    expect(await getProfile(vault)).toMatchObject({
+    expect(await getFirstProfile(vault)).toMatchObject({
       id: profileId,
       firstName: 'Zebediah',
       middleName: undefined,
@@ -358,7 +457,7 @@ describe('a vault made by the first version (a name and one contact email)', () 
     await replacePhones(vault, profileId, [{ number: '+61491570156' }])
     await replaceFormerNames(vault, profileId, [{ name: 'Zebediah Ashgrove' }])
 
-    expect(await getProfile(vault)).toMatchObject({ id: profileId, middleName: 'Orlando' })
+    expect(await getFirstProfile(vault)).toMatchObject({ id: profileId, middleName: 'Orlando' })
     const details = await listProfileDetails(vault, profileId)
     expect(details.emails.map((email) => email.id)[0]).toBe(emailId)
     expect(details.emails).toHaveLength(2)

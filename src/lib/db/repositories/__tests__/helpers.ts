@@ -6,8 +6,9 @@
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { closeDb, getDbPath } from '@/lib/db'
+import { closeDb, getDb, getDbPath } from '@/lib/db'
 import type { NewProfile } from '@/lib/db/repositories/profiles'
+import { forProfile, type ProfileVault } from '@/lib/profile/scope'
 import type { UnlockedVault } from '@/lib/vault'
 import { createVault, lockVault, openSealed, seal } from '@/lib/vault/core'
 
@@ -68,7 +69,68 @@ export const PERSONA_SECRETS = [
   PERSONA.address.locality,
 ] as const
 
-export const vault: UnlockedVault = { seal, open: openSealed }
+/** The second person of the household in tests. */
+export const SECOND_PERSONA = {
+  firstName: 'Marigold',
+  lastName: 'Quartermaine',
+  email: 'marigold.q@example.test',
+  mobile: '0491 570 157',
+  mobileE164: '+61491570157',
+  address: {
+    line1: '7 Wattle Lane',
+    locality: 'Newtown',
+    region: 'NSW',
+    postcode: '2042',
+    country: 'AU',
+    label: 'home',
+  },
+  jurisdiction: 'AU-NSW',
+} as const
+
+/** The second persona's whole profile, as "Add a person" saves it. */
+export const SECOND_PROFILE: NewProfile = {
+  name: { firstName: SECOND_PERSONA.firstName, lastName: SECOND_PERSONA.lastName },
+  jurisdiction: SECOND_PERSONA.jurisdiction,
+  formerNames: [],
+  addresses: [{ ...SECOND_PERSONA.address }],
+  phones: [{ number: SECOND_PERSONA.mobileE164 }],
+  emails: [{ address: SECOND_PERSONA.email, isContact: true }],
+}
+
+/** What is the second persona's alone (the two share a last name). */
+export const SECOND_SECRETS = [
+  SECOND_PERSONA.firstName,
+  SECOND_PERSONA.email,
+  SECOND_PERSONA.mobileE164,
+  '491570157',
+  'Wattle',
+  SECOND_PERSONA.address.locality,
+] as const
+
+/** The sealing handle with no profile to it, as `requireUnlocked()` gives it. */
+export const unscoped: UnlockedVault = { seal, open: openSealed }
+
+/**
+ * The handle most tests use, as a session that has not switched person has
+ * it: for the rows of the first profile created (the app's own rule for
+ * who is active after an unlock). Before any profile exists it names a
+ * profile that is not there, so every scoped read finds nothing.
+ *
+ * A test about two people makes a handle for each with `actingAs`.
+ */
+export const vault: ProfileVault = {
+  seal,
+  open: openSealed,
+  get profileId(): string {
+    const first = getDb().get<{ id: string }>('SELECT id FROM profiles ORDER BY created_at, rowid LIMIT 1')
+    return first?.id ?? 'no-profile-yet'
+  },
+}
+
+/** The handle for one person's rows, as the app's guard gives it once that person is active. */
+export function actingAs(profile: { id: string } | string): ProfileVault {
+  return forProfile(unscoped, typeof profile === 'string' ? profile : profile.id)
+}
 
 export interface TestVault {
   dir: string

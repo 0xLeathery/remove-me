@@ -1,13 +1,17 @@
 'use client'
 
 import { useActionState, useState } from 'react'
+import { ScriptFields } from '@/components/forms/script-fields'
+import { PersonField } from '@/components/profile/person-mark'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { withArticle } from '@/lib/requests/labels'
+import { DETAILS_FIELD, VERSION_FIELD } from '@/lib/requests/version'
 import { useHydrated } from '@/lib/use-hydrated'
 import { useToday } from '@/lib/use-today'
 import { markSubmittedAction, type LetterState } from '../actions'
+import { ChangedElsewhere } from './changed-elsewhere'
 import { CopyValueButton } from './copy-value-button'
 
 /** One field of the broker's form, with what the person chose to put in it. */
@@ -22,6 +26,12 @@ export interface GuideField {
   takes: string
   /** The person's matching details chosen for this request. Often one, sometimes none. */
   values: string[]
+  /**
+   * With no values: what to say in place of "You did not choose ... for
+   * this request", for a field that is empty for another reason (a middle
+   * name the form does not require, an address with no second line).
+   */
+  note?: string
 }
 
 export interface GuideDetail {
@@ -31,6 +41,20 @@ export interface GuideDetail {
 
 interface WebFormGuideProps {
   id: string
+  /**
+   * The request as the page read it (`versionOf`). It goes back with "I've
+   * submitted it"; the server records nothing when the request has changed
+   * since. Unlike the letter editor this page holds no wording of its own:
+   * what it shows and the version come from the same render.
+   */
+  version: string
+  /**
+   * The stamp of the details this page shows (`detailsStamp`). It goes
+   * back with "I've submitted it": what is recorded as disclosed is the
+   * list the page showed, and when the profile has been edited since, the
+   * server records nothing and says to reload.
+   */
+  detailsShown: string
   brokerName: string
   /**
    * True when the web form is the only way the broker's entry gives for
@@ -44,6 +68,8 @@ interface WebFormGuideProps {
   correction?: string
   /** The broker's form. `null` when the registry no longer has it. */
   formUrl: string | null
+  /** One sentence the registry records about this form (plain text), or `null`. */
+  formNote: string | null
   /** The form's fields in the form's order, or `null` when they have not been recorded. */
   fields: GuideField[] | null
   /** Details chosen for this request that no recorded field takes (all of them when `fields` is `null`). */
@@ -61,11 +87,14 @@ const initialState: LetterState = {}
  */
 export function WebFormGuide({
   id,
+  version,
+  detailsShown,
   brokerName,
   onlyChannel,
   asks,
   correction,
   formUrl,
+  formNote,
   fields,
   details,
   serverToday,
@@ -103,6 +132,11 @@ export function WebFormGuide({
           </p>
         ) : (
           <p className="mt-1">The registry no longer lists a form for this broker.</p>
+        )}
+        {formUrl && formNote && (
+          <p role="note" data-testid="form-note" className="mt-2 rounded-lg border p-3">
+            <span className="font-medium">About this form:</span> {formNote}
+          </p>
         )}
       </div>
 
@@ -147,6 +181,8 @@ export function WebFormGuide({
                   <p className="text-muted-foreground mt-1">
                     Nothing from your profile goes here. Leave it empty, or write your own.
                   </p>
+                ) : field.values.length === 0 && field.note ? (
+                  <p className="text-muted-foreground mt-1">{field.note}</p>
                 ) : field.values.length === 0 ? (
                   <p className="text-muted-foreground mt-1">
                     You did not choose {withArticle(field.takes)} for this request.
@@ -203,8 +239,12 @@ export function WebFormGuide({
       <form action={formAction} method="post">
         <input type="hidden" name="id" value={id} />
         <input type="hidden" name="today" value={today} />
-        <fieldset className="rounded-xl border p-6">
-          <legend className="px-2 text-sm font-semibold">{asks ? '4' : '3'}. After you have submitted it</legend>
+        <input type="hidden" name={VERSION_FIELD} value={version} />
+        <input type="hidden" name={DETAILS_FIELD} value={detailsShown} />
+        <ScriptFields labelledBy="submitted-legend" className="rounded-xl border p-6">
+          <legend id="submitted-legend" className="px-2 text-sm font-semibold">
+            {asks ? '4' : '3'}. After you have submitted it
+          </legend>
           <p className="text-muted-foreground text-sm">
             Record the date you submitted the form. The reply is then due after the usual time,
             and the dashboard shows when it is late.
@@ -226,9 +266,11 @@ export function WebFormGuide({
             </Button>
           </div>
           <p role="alert" aria-live="assertive" className="text-destructive mt-3 min-h-5 text-sm">
-            {!pending ? state.error : ''}
+            {!pending && !state.stale ? state.error : ''}
           </p>
-        </fieldset>
+          <PersonField answers={[pending ? null : state]} />
+          {!pending && state.stale && state.error && <ChangedElsewhere message={state.error} />}
+        </ScriptFields>
       </form>
     </div>
   )

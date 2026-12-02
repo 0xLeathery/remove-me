@@ -11,6 +11,7 @@ npm run dev         # start the app on localhost
 npm run typecheck   # tsc --noEmit
 npm run lint        # eslint
 npm test            # vitest (unit tests)
+npm run registry:check  # validate every file in registry/
 npm run build       # production build
 npm run e2e         # build, start on a spare port, run Playwright tests
 ```

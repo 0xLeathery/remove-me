@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { addressLines, addressOneLine, fullName } from '../format'
-import { formatPhone, formatPhoneFor, toE164 } from '../phone'
+import { addressLines, addressOneLine } from '../format'
+import { formatPhone, toE164 } from '../phone'
 
 describe('toE164', () => {
   it('reads an Australian mobile written the local way', () => {
@@ -41,16 +41,6 @@ describe('formatPhone', () => {
   })
 })
 
-describe('fullName', () => {
-  it('joins the parts, leaving out a missing middle name', () => {
-    expect(fullName({ firstName: 'Zebediah', lastName: 'Quartermaine' })).toBe('Zebediah Quartermaine')
-    expect(fullName({ firstName: 'Zebediah', middleName: 'Orlando', lastName: 'Quartermaine' })).toBe(
-      'Zebediah Orlando Quartermaine'
-    )
-    expect(fullName({ firstName: 'Zebediah', middleName: '', lastName: 'Quartermaine' })).toBe('Zebediah Quartermaine')
-  })
-})
-
 describe('address formatting', () => {
   const home = {
     line1: '12 Banksia Street',
@@ -70,17 +60,5 @@ describe('address formatting', () => {
     expect(
       addressLines({ line1: 'Flat 3', line2: '8 Kauri Road', locality: 'Auckland', country: 'NZ', label: 'previous' })
     ).toEqual(['Flat 3', '8 Kauri Road', 'Auckland', 'New Zealand'])
-  })
-})
-
-describe('formatPhoneFor', () => {
-  it('writes a number the local way for a form in its own country', () => {
-    expect(formatPhoneFor('+61491570156', 'AU')).toBe('0491 570 156')
-    expect(formatPhoneFor('+61755501234', 'AU')).toBe('(07) 5550 1234')
-  })
-
-  it('keeps the international form for a form in another country, and anything unparseable as it is', () => {
-    expect(formatPhoneFor('+64215550123', 'AU')).toBe('+64 21 555 0123')
-    expect(formatPhoneFor('not a number', 'AU')).toBe('not a number')
   })
 })

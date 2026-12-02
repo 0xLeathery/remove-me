@@ -3,6 +3,7 @@
 import { useRef, useState, type MouseEvent } from 'react'
 import { Download, Mail } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { letterText } from '@/lib/requests/letter-text'
 import { buildEml, emlFileName, mailtoLink } from '@/lib/requests/mail'
 
 interface MailActionsProps {
@@ -12,6 +13,8 @@ interface MailActionsProps {
   refToken: string
   subject: string
   body: string
+  /** What the letter is, for the name of the file. Default: a request. */
+  what?: 'request' | 'complaint'
 }
 
 /**
@@ -20,18 +23,20 @@ interface MailActionsProps {
  * not involved and nothing is sent.
  *
  * - "Open in mail app" is a `mailto:` link, followed only when the person
- *   presses it. It always carries the broker's address and the subject. It
- *   is the one place the letter itself can leave the page as part of an
- *   address, and it does so only while the whole link is short enough to
- *   arrive whole (`MAILTO_MAX_LENGTH`): mail apps cut longer links short
- *   without warning. A longer letter, which is every letter as written,
- *   is copied to the clipboard instead and the mail app is opened with the
- *   address and subject, for the person to paste the letter in. If the
- *   copy fails the mail app is not opened: an empty message with no letter
- *   to paste would be a dead end.
+ *   presses it. It always carries the broker's address. It is the one place
+ *   the letter itself can leave the page as part of an address, and it does
+ *   so only while the whole link is short enough to arrive whole
+ *   (`MAILTO_MAX_LENGTH`): mail apps cut longer links short without
+ *   warning. A longer letter, which is every letter as written, is copied
+ *   to the clipboard instead and the mail app is opened with the address
+ *   and subject, for the person to paste the letter in. When the subject
+ *   alone would make the link too long, the link carries the address only
+ *   and the subject is copied with the letter. If the copy fails the mail
+ *   app is not opened: an empty message with no letter to paste would be a
+ *   dead end.
  * - "Download .eml" saves an unsent message that mail apps open as a draft.
  */
-export function MailActions({ to, refToken, subject, body }: MailActionsProps) {
+export function MailActions({ to, refToken, subject, body, what = 'request' }: MailActionsProps) {
   const [message, setMessage] = useState('')
   const link = mailtoLink(to, subject, body)
   const anchor = useRef<HTMLAnchorElement>(null)
@@ -44,7 +49,7 @@ export function MailActions({ to, refToken, subject, body }: MailActionsProps) {
       const url = URL.createObjectURL(file)
       const saver = document.createElement('a')
       saver.href = url
-      saver.download = emlFileName(refToken)
+      saver.download = emlFileName(refToken, what)
       saver.click()
       // The browser has taken the file by now; do not keep the letter in memory under a URL.
       setTimeout(() => URL.revokeObjectURL(url), 10_000)
@@ -65,15 +70,19 @@ export function MailActions({ to, refToken, subject, body }: MailActionsProps) {
 
     event.preventDefault()
     try {
-      // The body only: the subject is already in the link.
-      await navigator.clipboard.writeText(body)
+      // The body only when the subject is already in the link.
+      await navigator.clipboard.writeText(link.carriesSubject ? body : letterText(subject, body))
     } catch {
       setMessage(
         'The letter could not be copied in this browser, so your mail app was not opened. Use “Copy letter” or “Download .eml” instead.'
       )
       return
     }
-    setMessage('Letter copied. Paste it into the message your mail app opens, check it, and send it from there.')
+    setMessage(
+      link.carriesSubject
+        ? 'Letter copied. Paste it into the message your mail app opens, check it, and send it from there.'
+        : 'Subject and letter copied. Paste them into the message your mail app opens, move the subject to its own line, check it, and send it from there.'
+    )
     copied.current = true
     anchor.current?.click()
   }
@@ -107,8 +116,9 @@ export function MailActions({ to, refToken, subject, body }: MailActionsProps) {
       </div>
       {link && !link.carriesBody && (
         <p id="mailto-copies" data-testid="mailto-copies" className="text-muted-foreground text-sm">
-          This letter is too long to pass to your mail app, so it will be copied: paste it into the
-          message.
+          {link.carriesSubject
+            ? 'This letter is too long to pass to your mail app, so it will be copied: paste it into the message.'
+            : 'The subject and the letter are too long to pass to your mail app, so both will be copied: paste them into the message.'}
         </p>
       )}
       {!link && (

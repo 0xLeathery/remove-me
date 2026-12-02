@@ -4,12 +4,18 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Button } from '@/components/ui/button'
 import {
+  announcePersonChanged,
   hasUnsavedWork,
+  hidePage as hide,
+  isPersonSwitching,
   noteDocumentLeaving,
+  notePersonSwitching,
   noteVaultContentShown,
   onVaultCheckRequested,
   onVaultClosedElsewhere,
+  readDocumentAgain,
 } from './browser-state'
+import { FramePersonContext } from './frame-person'
 
 const STATUS_URL = '/vault/status'
 /** Check this long after the moment the server said the idle lock is due. */
@@ -22,12 +28,14 @@ const ANSWER_TIMEOUT_MS = 2_500
 const RETRIES = 3
 /** ...this far apart: three retries take about ten seconds in all. */
 const RETRY_GAP_MS = 3_000
-/** Marks the page as hidden (see `globals.css`). */
-const HIDDEN_ATTRIBUTE = 'data-vault-hidden'
 
 type Answer =
-  /** The server confirms the session, with the time left before the idle lock. */
-  | { kind: 'unlocked'; leftMs: number }
+  /**
+   * The server confirms the session, with the time left before the idle
+   * lock and the mark of whose profile the session works on now (`null`
+   * when the answer carries none: then there is nothing to compare).
+   */
+  | { kind: 'unlocked'; leftMs: number; person: string | null }
   /** The server says the vault is not unlocked for this browser. */
   | { kind: 'locked' }
   /** No usable answer: the request failed, timed out, or came back as something else. */
@@ -45,25 +53,19 @@ async function askStatus(): Promise<Answer> {
       signal: 'timeout' in AbortSignal ? AbortSignal.timeout(ANSWER_TIMEOUT_MS) : undefined,
     })
     if (!response.ok) return { kind: 'none' }
-    const answer = (await response.json()) as { state?: unknown; idleRemainingMs?: unknown }
+    const answer = (await response.json()) as { state?: unknown; idleRemainingMs?: unknown; person?: unknown }
     if (answer.state === 'unlocked' && typeof answer.idleRemainingMs === 'number') {
-      return { kind: 'unlocked', leftMs: answer.idleRemainingMs }
+      return {
+        kind: 'unlocked',
+        leftMs: answer.idleRemainingMs,
+        person: typeof answer.person === 'string' ? answer.person : null,
+      }
     }
     if (answer.state === 'locked') return { kind: 'locked' }
     return { kind: 'none' }
   } catch {
     return { kind: 'none' }
   }
-}
-
-/**
- * Takes everything on the page off the screen, or puts it back. The whole
- * page goes, not just the screen's own content: dialogs and toasts are
- * rendered outside it, at the end of `<body>`. Only the notice below stays.
- * Nothing is unmounted, so what has been typed is still there afterwards.
- */
-function hide(hidden: boolean): void {
-  document.documentElement.toggleAttribute(HIDDEN_ATTRIBUTE, hidden)
 }
 
 /**
@@ -84,6 +86,20 @@ function hide(hidden: boolean): void {
  *   asking the server. The page is hidden first and shown again only when
  *   the server confirms the session.
  * - A lock in another tab of this browser triggers a check here at once.
+ * - A household keeps several people in one vault and the session works on
+ *   one of them. `person` is the mark of that choice as it was when the
+ *   server rendered this page; every answer carries the mark as it is now.
+ *   When they differ, someone switched person (in another tab, or this page
+ *   came back with Back): the page shows a person the session no longer
+ *   works on. It is hidden and read again from the server, which then
+ *   shows the right person's page, or "not found" for a request that is
+ *   someone else's. The mark is a random value; it names nobody.
+ * - Between two checks, a link inside the app brings a page the server
+ *   rendered just now under the frame (the header that names the person)
+ *   this tab rendered earlier. `person` is handed down to every page, and
+ *   a page whose own mark is another shows nothing and reads the document
+ *   again (`PersonPage` in `src/components/profile/person-mark.tsx`): the
+ *   header never names anyone but the person whose page is shown.
  *
  * Leaving is a full page load of /unlock, so the document that held the
  * data is thrown away (see `FreshDocument`).
@@ -91,10 +107,26 @@ function hide(hidden: boolean): void {
  * This is a second layer. The gate is on the server: `requireUnlocked()`
  * in every page and server action, and the idle limit enforced there.
  */
-export function VaultWatch({ children }: { children: React.ReactNode }) {
+export function VaultWatch({
+  person,
+  children,
+}: {
+  /** The mark of whose profile the session worked on when the server rendered this page. */
+  person: string
+  children: React.ReactNode
+}) {
   const [unreachable, setUnreachable] = useState(false)
   const checkNow = useRef<() => void>(() => {})
   const leaveNow = useRef<() => void>(() => {})
+  const shownPerson = useRef(person)
+
+  useEffect(() => {
+    // A page for this choice of person is on the screen: a switch this tab
+    // made has arrived. Other tabs may still show the person before.
+    shownPerson.current = person
+    notePersonSwitching(false)
+    announcePersonChanged()
+  }, [person])
 
   useEffect(() => {
     noteVaultContentShown()
@@ -116,6 +148,14 @@ export function VaultWatch({ children }: { children: React.ReactNode }) {
       window.location.replace('/unlock')
     }
 
+    // The session works on someone else now: nothing here may stay on
+    // the screen, and nothing typed here could be saved for them.
+    const readAgain = () => {
+      stopped = true
+      window.clearTimeout(timer)
+      readDocumentAgain()
+    }
+
     const check = async () => {
       if (stopped) return
       const thisCheck = ++latestCheck
@@ -134,6 +174,11 @@ export function VaultWatch({ children }: { children: React.ReactNode }) {
         if (unanswered > RETRIES) setUnreachable(true)
         timer = window.setTimeout(check, unanswered > RETRIES ? LONGEST_WAIT_MS : RETRY_GAP_MS)
         return
+      }
+
+      // Not while this tab's own switch is on its way: its new page is coming.
+      if (answer.person !== null && answer.person !== shownPerson.current && !isPersonSwitching()) {
+        return readAgain()
       }
 
       unanswered = 0
@@ -188,7 +233,8 @@ export function VaultWatch({ children }: { children: React.ReactNode }) {
 
   return (
     <>
-      {children}
+      {/* Each page compares the mark it was rendered with against this one (`PersonPage`). */}
+      <FramePersonContext value={person}>{children}</FramePersonContext>
       {unreachable &&
         createPortal(
           // Rendered beside the page, and exempt from the rule that hides it.

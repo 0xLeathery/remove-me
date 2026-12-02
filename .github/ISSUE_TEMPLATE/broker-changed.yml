@@ -1,0 +1,51 @@
+name: A broker changed its process
+description: An entry in the registry no longer matches what the company's own site says.
+title: 'Registry: <broker> changed its process'
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for keeping the registry right.
+
+        **Details come only from the company's own site.** An entry is changed only to what the company's own privacy page or form says, never from a forum, a list on another site or a guess. Give the page that shows the change.
+
+        **No personal information belongs in an issue.** Issues are public. Do not write your name, email address, phone number, postal address, a reference code or anything a broker wrote back to you. Describe the company's process, not your request.
+  - type: input
+    id: entry
+    attributes:
+      label: Which entry
+      description: The broker's name as the app shows it, or the file name in `registry/brokers/` (for example `equifax-marketing-au.yaml`).
+    validations:
+      required: true
+  - type: textarea
+    id: changed
+    attributes:
+      label: What changed
+      description: What the entry says now, and what the company's own site says instead (a new email address for privacy requests, a form that moved or asks for other fields, a postal address, a kind of request it no longer takes).
+    validations:
+      required: true
+  - type: input
+    id: page
+    attributes:
+      label: The page that shows it
+      description: The address of the page on the company's own site where you read this.
+      placeholder: https://
+    validations:
+      required: true
+  - type: input
+    id: date
+    attributes:
+      label: The date you read it
+      description: In the form YYYY-MM-DD.
+      placeholder: '2026-12-01'
+    validations:
+      required: true
+  - type: checkboxes
+    id: rules
+    attributes:
+      label: Before you send it
+      options:
+        - label: What I wrote comes from the company's own site, on the page above.
+          required: true
+        - label: This issue holds no personal information, mine or anyone else's.
+          required: true

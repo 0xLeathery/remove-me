@@ -20,8 +20,9 @@
  * - Seal and open only through the handle a guard returns. The row ID must
  *   exist before sealing (use `crypto.randomUUID()`), because the sealed
  *   value is bound to `table:rowId:keyVersion`.
- * - Nothing here ever logs or returns a secret except `setUpVault`, which
- *   returns the recovery key exactly once.
+ * - Nothing here ever logs or returns a secret except `setUpVault` and
+ *   `replaceRecoveryKey`, each of which returns a new recovery key exactly
+ *   once.
  * - These guards are the gate. The browser adds a second layer on top (see
  *   `src/components/vault/vault-watch.tsx`): it moves a page that is no
  *   longer unlocked to the unlock screen, and drops what the tab remembers.
@@ -30,30 +31,42 @@ import 'server-only'
 import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
 import {
+  chooseSessionPerson,
   createVault,
   lockVault,
   openSealed,
   seal,
+  sessionPerson,
   sessionTimeLeftMs,
+  sessionUnlockedWith,
+  settleSessionPerson,
   unlockVault,
   vaultStatus,
   type SealedTable,
+  type SessionPerson,
+  type UnlockMethod,
   type VaultStatus,
 } from './core'
 
 export {
   PASSPHRASE_MAX_LENGTH,
   PASSPHRASE_MIN_LENGTH,
+  SealedValueError,
   VaultExistsError,
   VaultLockedError,
   WeakPassphraseError,
+  changePassphrase,
+  changePassphraseWithRecoveryKey,
   confirmRecoveryKey,
+  isSealedValueError,
   lockVault,
   passphraseProblem,
   recoveryKeyPending,
+  replaceRecoveryKey,
+  secretOpensVault,
   vaultExists,
 } from './core'
-export type { PassphraseProblem, SealedTable, VaultStatus } from './core'
+export type { PassphraseProblem, RekeyFailure, SealedTable, SessionPerson, UnlockMethod, VaultStatus } from './core'
 
 export const SESSION_COOKIE = 'rm_session'
 
@@ -105,6 +118,57 @@ export async function getVaultStatus(): Promise<VaultStatus> {
  */
 export async function getSessionTimeLeftMs(): Promise<number | null> {
   return sessionTimeLeftMs(await readSessionToken())
+}
+
+/**
+ * How this browser's session was unlocked (`passphrase`, which includes
+ * setting the vault up, or `recovery_key`), or `null` when the vault is
+ * not unlocked for this request. The server remembers it in memory with
+ * the key; it is in no cookie and no file. Does not count as activity:
+ * call it after a guard.
+ */
+export async function getUnlockMethod(): Promise<UnlockMethod | null> {
+  return sessionUnlockedWith(await readSessionToken())
+}
+
+/**
+ * Whose profile this browser's session works on (a profile's ID, or `null`
+ * for the first profile created) and the mark of that choice, or `null`
+ * when the vault is not unlocked for this request. The server keeps it in
+ * memory with the key; it is in no cookie, no URL and no file. Does not
+ * count as activity: call it after a guard.
+ *
+ * Pages and actions do not call this: they ask `src/lib/profile/guard.ts`
+ * for the active profile, which also checks that the profile exists.
+ */
+export async function getSessionPerson(): Promise<SessionPerson | null> {
+  return sessionPerson(await readSessionToken())
+}
+
+/**
+ * Chooses whose profile this browser's session works on from now. Call
+ * from a server action only, after checking that the profile exists. A
+ * change of person gives the choice a new mark; choosing the person the
+ * session already works on changes nothing.
+ *
+ * @returns the mark of the choice as it now stands, or `null` when the
+ *   vault is not unlocked for this request
+ */
+export async function chooseProfile(profileId: string | null): Promise<string | null> {
+  const token = await readSessionToken()
+  if (!chooseSessionPerson(token, profileId)) return null
+  return sessionPerson(token)?.mark ?? null
+}
+
+/**
+ * Records that the pages rendered under `mark` were rendered for
+ * `profileId`, for a session that had chosen nobody (see
+ * `settleSessionPerson`). Only `src/lib/profile/guard.ts` calls this.
+ *
+ * @returns whether the session is at `mark` and works on `profileId`
+ */
+export async function settleProfile(mark: string, profileId: string): Promise<boolean> {
+  return settleSessionPerson(await readSessionToken(), mark, profileId)
 }
 
 /**

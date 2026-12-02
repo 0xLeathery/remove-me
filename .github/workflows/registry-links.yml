@@ -1,0 +1,43 @@
+name: Registry links
+
+# Asks for every address the registry relies on (each verified entry's
+# source page and web forms, and the rule pack's pages) and writes a table
+# of what each answered to the job summary. See scripts/registry-links.mjs.
+#
+# Weekly, and on demand from the Actions tab. Never on a push or a pull
+# request: it asks other companies' servers for pages, and only this
+# workflow does that. It names itself and this repository in its
+# User-Agent, sends no cookies and nothing about anyone, and waits between
+# two requests to the same host.
+#
+# The job fails only when an address is gone (no such host, 404, 410). A
+# server that refuses automated clients (401, 403, 429) is listed as
+# "could not check", for someone to look at by hand.
+
+on:
+  schedule:
+    # Mondays at 03:17 UTC.
+    - cron: '17 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: registry-links
+  cancel-in-progress: false
+
+jobs:
+  links:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: npm
+      # The check needs only the YAML reader; no install scripts are run.
+      - run: npm ci --ignore-scripts
+      - name: Check the registry's links
+        run: node scripts/registry-links.mjs

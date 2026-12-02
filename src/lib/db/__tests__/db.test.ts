@@ -65,6 +65,31 @@ describe('getDb', () => {
     expect(db.get<{ journal_mode: string }>('PRAGMA journal_mode')?.journal_mode).toBe('delete')
   })
 
+  it('opens the vault file with defensive settings: the schema is not trusted, and cannot be rewritten by SQL', () => {
+    const db = getDb()
+    expect(db.get('PRAGMA trusted_schema')).toEqual({ trusted_schema: 0 })
+
+    // Defensive mode: with it off, `writable_schema` would let a statement rewrite a table's definition.
+    db.exec('PRAGMA writable_schema = ON')
+    expect(() => db.run("UPDATE sqlite_schema SET sql = 'CREATE TABLE settings (x)' WHERE name = 'settings'")).toThrow(
+      /may not be modified/
+    )
+    db.exec('PRAGMA writable_schema = OFF')
+
+    // And every time it is opened, not only the first.
+    closeDb()
+    expect(getDb().get('PRAGMA trusted_schema')).toEqual({ trusted_schema: 0 })
+  })
+
+  it('still does everything the app does under those settings', () => {
+    const db = getDb()
+    db.run("INSERT INTO settings (key, value, updated_at) VALUES ('probe', '1', 'now')")
+    expect(db.get("SELECT value FROM settings WHERE key = 'probe'")).toEqual({ value: '1' })
+    // A function in a query (not in the schema) is the app's own SQL, and stays allowed.
+    expect(db.get("SELECT json_extract('{\"name\":\"x\"}', '$.name') AS name")).toEqual({ name: 'x' })
+    expect(() => db.run("INSERT INTO vault_meta (id, kdf, kdf_params, salt, wrapped_dek, recovery_wrapped_dek, key_version, created_at) VALUES (2, 'k', '{}', 's', 'w', 'r', 1, 'now')")).toThrow()
+  })
+
   it('reopens after closeDb and keeps the data', () => {
     getDb().run("INSERT INTO settings (key, value, updated_at) VALUES ('k', 'v', 'now')")
     closeDb()
@@ -204,6 +229,38 @@ describe('migrations', () => {
     expect(
       raw.prepare('SELECT id, profile_id, kind, sealed, is_contact_mailbox, position FROM identifiers').all()
     ).toEqual([{ id: 'i1', profile_id: 'p1', kind: 'email', sealed: 's1.email', is_contact_mailbox: 1, position: 0 }])
+    raw.close()
+  })
+
+  it('adds the complaint dates to a database made by the second version, keeping its requests', () => {
+    const raw = new DatabaseSync(':memory:')
+    raw.exec('PRAGMA foreign_keys = ON')
+    expect(migrate(raw, migrations.slice(0, 2))).toBe(2)
+    raw.exec(`
+      INSERT INTO profiles (id, jurisdiction, sealed, onboarding_completed, created_at, updated_at)
+        VALUES ('p1', 'AU-QLD', 's1.name', 1, '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z');
+      INSERT INTO brokers (slug, source, data, content_hash, verify_status, created_at, updated_at)
+        VALUES ('b1', 'registry', '{}', 'h', 'verified', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z');
+      INSERT INTO requests (id, profile_id, broker_slug, kind, legal_basis, channel, status, ref_token,
+          template_id, template_version, sealed, sent_at, due_at, created_at, updated_at)
+        VALUES ('r1', 'p1', 'b1', 'access', 'APP 12', 'email', 'sent', 'RM-222222', 'au-app12', 1, 's1.letter',
+          '2026-12-01', '2026-12-31', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z');
+    `)
+
+    expect(migrate(raw)).toBe(migrations.length)
+    expect(
+      raw.prepare('SELECT id, status, sealed, sent_at, due_at, complaint_sent_at, complaint_due_at FROM requests').all()
+    ).toEqual([
+      {
+        id: 'r1',
+        status: 'sent',
+        sealed: 's1.letter',
+        sent_at: '2026-12-01',
+        due_at: '2026-12-31',
+        complaint_sent_at: null,
+        complaint_due_at: null,
+      },
+    ])
     raw.close()
   })
 

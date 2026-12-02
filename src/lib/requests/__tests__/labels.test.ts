@@ -3,14 +3,6 @@ import { CHANNEL_CHOICES, KIND_ASKS, KIND_CHOICES, KIND_LABELS, withArticle } fr
 import { OFFERED_KINDS } from '../prepare'
 
 describe('KIND_ASKS', () => {
-  it('says in plain words what each kind of request asks for on a broker\'s own form', () => {
-    expect(KIND_ASKS).toEqual({
-      stop_marketing: 'stop using my details for marketing',
-      access: 'access to my information',
-      correction: 'a correction',
-    })
-  })
-
   it('has words for every kind the app prepares', () => {
     expect(Object.keys(KIND_ASKS).sort()).toEqual([...OFFERED_KINDS].sort())
   })

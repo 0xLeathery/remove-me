@@ -14,6 +14,8 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // Parked modules, outside the build:
     "extras/**",
+    // Screenshots, logs and downloads the browser tests leave as evidence:
+    ".evidence/**",
   ]),
 ]);
 

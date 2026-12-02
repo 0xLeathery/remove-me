@@ -7,10 +7,11 @@ vi.mock('next/cache', async () => (await import('@/test-support/next-mocks')).ca
 import { closeDb, getDb } from '@/lib/db'
 import { PERSONA, vault } from '@/lib/db/repositories/__tests__/helpers'
 import { listProfileDetails } from '@/lib/db/repositories/identifiers'
-import { getProfile } from '@/lib/db/repositories/profiles'
+import { getFirstProfile } from '@/lib/db/repositories/profiles'
 import { SESSION_COOKIE } from '@/lib/vault'
 import { createVault, lockVault } from '@/lib/vault/core'
-import { jar, useTestDataDir, type TestDataDir } from '@/test-support/next-mocks'
+import { jar, pageMark, useTestDataDir, type TestDataDir } from '@/test-support/next-mocks'
+import { PERSON_CHANGED } from '@/lib/profile/mark'
 import { createProfileAction } from '../actions'
 
 let data: TestDataDir
@@ -44,9 +45,9 @@ afterEach(() => {
 
 describe('createProfileAction', () => {
   it("saves the persona's whole profile in one go, with the mobile in E.164", async () => {
-    expect(await createProfileAction(entries)).toEqual({ ok: true })
+    expect(await createProfileAction(entries, pageMark())).toEqual({ ok: true })
 
-    const profile = await getProfile(vault)
+    const profile = await getFirstProfile(vault)
     expect(profile).toMatchObject({ firstName: 'Zebediah', lastName: 'Quartermaine', jurisdiction: 'AU-QLD' })
     const details = await listProfileDetails(vault, profile!.id)
     expect(details.phones.map((phone) => phone.value)).toEqual(['+61491570156'])
@@ -65,7 +66,7 @@ describe('createProfileAction', () => {
       ...entries,
       addresses: [{ ...entries.addresses[0], postcode: '40644' }],
       phones: [{ number: '0491 570 15' }],
-    })
+    }, pageMark())
     expect(result).toEqual({
       ok: false,
       error: 'Some entries need another look.',
@@ -81,27 +82,37 @@ describe('createProfileAction', () => {
 
   it('rejects anything that is not the wizard\'s shape', async () => {
     for (const bad of [undefined, null, 'text', 42, [], {}, { ...entries, place: 'AU' }]) {
-      expect((await createProfileAction(bad)).ok, JSON.stringify(bad)).toBe(false)
+      expect((await createProfileAction(bad, pageMark())).ok, JSON.stringify(bad)).toBe(false)
     }
     expect(getDb().all('SELECT id FROM profiles')).toHaveLength(0)
   })
 
   it('does nothing for a caller with no session', async () => {
     jar.clear()
-    expect(await createProfileAction(entries)).toMatchObject({ ok: false, error: expect.stringMatching(/locked/i) })
+    expect(await createProfileAction(entries, pageMark())).toMatchObject({ ok: false, error: expect.stringMatching(/locked/i) })
     expect(getDb().all('SELECT id FROM profiles')).toHaveLength(0)
   })
 
   it('refuses when a profile already exists, and leaves it as it was', async () => {
-    expect(await createProfileAction(entries)).toEqual({ ok: true })
-    const second = await createProfileAction({ ...entries, name: { ...entries.name, firstName: 'Zeb' } })
+    expect(await createProfileAction(entries, pageMark())).toEqual({ ok: true })
+    const second = await createProfileAction({ ...entries, name: { ...entries.name, firstName: 'Zeb' } }, pageMark())
     expect(second).toEqual({ ok: false, error: 'A profile already exists. Change it on the Profile page.' })
-    expect(await getProfile(vault)).toMatchObject({ firstName: 'Zebediah' })
+    expect(await getFirstProfile(vault)).toMatchObject({ firstName: 'Zebediah' })
     expect(getDb().all('SELECT id FROM profiles')).toHaveLength(1)
   })
 
+  it('saves nothing from a page that is not the session’s current one', async () => {
+    // The wizard's page carries the session's person mark like every other: without it, or with another, nobody is created.
+    for (const sent of [undefined, '', 'not-the-mark', 7, [pageMark()]]) {
+      expect(await createProfileAction(entries, sent)).toEqual({ ok: false, error: PERSON_CHANGED })
+    }
+    expect(getDb().all('SELECT id FROM profiles')).toEqual([])
+    expect(getDb().all('SELECT id FROM identifiers')).toEqual([])
+    expect(await createProfileAction(entries, pageMark())).toEqual({ ok: true })
+  })
+
   it('creates one profile when the wizard is finished twice at the same moment', async () => {
-    const results = await Promise.all([createProfileAction(entries), createProfileAction(entries)])
+    const results = await Promise.all([createProfileAction(entries, pageMark()), createProfileAction(entries, pageMark())])
     expect(results.filter((result) => result.ok)).toHaveLength(1)
     expect(getDb().all('SELECT id FROM profiles')).toHaveLength(1)
     expect(getDb().all('SELECT id FROM identifiers')).toHaveLength(5)

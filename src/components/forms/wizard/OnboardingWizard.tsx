@@ -15,8 +15,19 @@ import { WizardStepper } from './WizardStepper'
  *
  * Leaving the page loses them, so the person is warned first; a reload
  * starts the wizard again.
+ *
+ * With `adding` the same steps collect the details of one more person of
+ * the household ("Add a person"), and the last step saves them as another
+ * profile beside those the vault holds.
  */
-export function OnboardingWizard({ countries }: { countries: readonly CountryOption[] }) {
+export function OnboardingWizard({
+  countries,
+  adding,
+}: {
+  countries: readonly CountryOption[]
+  /** For "Add a person": how many people the vault held when the page was opened. */
+  adding?: { held: number }
+}) {
   const step = useWizardStore((state) => state.step)
   const started = useWizardStore((state) => state.started)
   const reset = useWizardStore((state) => state.reset)
@@ -34,7 +45,7 @@ export function OnboardingWizard({ countries }: { countries: readonly CountryOpt
       {step === 3 && <AddressesStep countries={countries} />}
       {step === 4 && <PhonesStep />}
       {step === 5 && <EmailsStep />}
-      {step === 6 && <ReviewStep countries={countries} />}
+      {step === 6 && <ReviewStep countries={countries} adding={adding} />}
     </div>
   )
 }

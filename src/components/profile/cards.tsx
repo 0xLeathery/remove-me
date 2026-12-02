@@ -41,7 +41,7 @@ export function NameCard({ name }: Pick<ProfileEntries, 'name'>) {
       values={{ name }}
       schema={nameCardSchema}
       section="name"
-      save={(values) => saveNameAction(values.name)}
+      save={(values, mark) => saveNameAction(values.name, mark)}
       view={<NameSummary name={name} />}
       edit={(form) => <NameFields form={form} />}
     />
@@ -58,7 +58,7 @@ export function FormerNamesCard({ formerNames }: Pick<ProfileEntries, 'formerNam
       values={{ formerNames }}
       schema={formerNamesCardSchema}
       section="formerNames"
-      save={(values) => saveFormerNamesAction(values.formerNames)}
+      save={(values, mark) => saveFormerNamesAction(values.formerNames, mark)}
       view={<FormerNameList names={formerNames} />}
       edit={(form) => <FormerNamesEditor form={form} />}
     />
@@ -75,7 +75,7 @@ export function PlaceCard({ place }: Pick<ProfileEntries, 'place'>) {
       values={{ place }}
       schema={placeCardSchema}
       section="place"
-      save={(values) => saveJurisdictionAction(values.place)}
+      save={(values, mark) => saveJurisdictionAction(values.place, mark)}
       view={<PlaceSummary place={place} />}
       edit={(form) => <PlaceFields form={form} />}
     />
@@ -99,7 +99,7 @@ export function AddressesCard({
       values={{ addresses }}
       schema={addressesCardSchema}
       section="addresses"
-      save={(values) => saveAddressesAction(values.addresses)}
+      save={(values, mark) => saveAddressesAction(values.addresses, mark)}
       view={<AddressList addresses={addresses} countries={countries} />}
       edit={(form) => <AddressesEditor form={form} countries={countries} defaultCountry={defaultCountry} />}
     />
@@ -120,7 +120,7 @@ export function PhonesCard({
       values={{ phones }}
       schema={z.object({ phones: phonesSchema(defaultCountry) })}
       section="phones"
-      save={(values) => savePhonesAction(values.phones)}
+      save={(values, mark) => savePhonesAction(values.phones, mark)}
       view={<PhoneList phones={phones} />}
       edit={(form) => <PhonesEditor form={form} />}
     />
@@ -137,7 +137,7 @@ export function EmailsCard({ emails }: Pick<ProfileEntries, 'emails'>) {
       values={{ emails }}
       schema={emailsCardSchema}
       section="emails"
-      save={(values) => saveEmailsAction(values.emails)}
+      save={(values, mark) => saveEmailsAction(values.emails, mark)}
       view={<EmailList emails={emails} />}
       edit={(form) => <EmailsEditor form={form} />}
     />

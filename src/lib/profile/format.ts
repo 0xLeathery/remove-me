@@ -2,12 +2,7 @@
  * Turning stored details into text for the screen and for letters.
  */
 import { countryName } from '@/lib/countries'
-import type { Address, ProfileName } from './types'
-
-/** `Zebediah Quartermaine`, with the middle name between when there is one. */
-export function fullName(name: ProfileName): string {
-  return [name.firstName, name.middleName, name.lastName].filter(Boolean).join(' ')
-}
+import type { Address } from './types'
 
 /**
  * An address as lines, the way it is written on an envelope:

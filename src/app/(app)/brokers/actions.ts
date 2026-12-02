@@ -3,8 +3,9 @@
 import { redirect } from 'next/navigation'
 import { clientToday, todayIso } from '@/lib/dates'
 import { DEVICE_DATE_MESSAGE } from '@/lib/requests/messages'
-import { CORRECTION_MAX_LENGTH, prepareRequest, type PrepareFailure } from '@/lib/requests/prepare'
-import { requireUnlockedForAction } from '@/lib/vault'
+import { CORRECTION_MAX_LENGTH } from '@/lib/requests/limits'
+import { prepareRequest, type PrepareFailure } from '@/lib/requests/prepare'
+import { requireProfileForAction } from '@/lib/profile/guard'
 
 export interface PrepareState {
   error?: string
@@ -34,10 +35,13 @@ function text(value: FormDataEntryValue | null): string {
  * Form fields: `slug`, `kind`, `channel` (when there is a choice), one
  * `identifier` per ticked detail (an identifier ID), `correction` (for a
  * correction), and `today`, the browser's own date.
+ *
+ * The request is the active person's. An identifier ID that is not one of
+ * theirs (another person's of the same vault included) is ignored.
  */
 export async function prepareRequestAction(_previous: PrepareState, formData: FormData): Promise<PrepareState> {
-  const guard = await requireUnlockedForAction()
-  if (!guard.ok) return { error: guard.error }
+  const guard = await requireProfileForAction(formData)
+  if (!guard.ok) return { error: guard.reason === 'no_profile' ? MESSAGES.no_profile : guard.error }
 
   const slug = text(formData.get('slug'))
   if (slug.length === 0 || slug.length > 100) return { error: MESSAGES.unknown_broker }
